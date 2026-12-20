@@ -1,0 +1,147 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace DeadlockReport
+{
+    /// <summary>
+    /// Usage: dmr-tests.exe [fixtures folder] [image output folder]
+    /// Fixtures are pairs of NAME.in (compressed) and NAME.out (expected bytes), used to check the decompressors.
+    /// </summary>
+    static class Tests
+    {
+        static int failed, passed;
+        static void Ok(bool c, string what) { if (c) passed++; else { failed++; Console.WriteLine("FAIL " + what); } }
+
+        static int Main(string[] a)
+        {
+            Program.Demo = Environment.GetEnvironmentVariable("DMR_DEMO") == "1";     // anonymised images for the README
+            if (a.Length > 0)
+                foreach (var f in Directory.GetFiles(a[0], "*.in"))
+                {
+                    string r;
+                    try { r = Decompress.Auto(File.ReadAllBytes(f)).SequenceEqual(File.ReadAllBytes(Path.ChangeExtension(f, ".out"))) ? "" : "different bytes"; }
+                    catch (Exception e) { r = e.Message; }
+                    Ok(r == "", Path.GetFileName(f) + ": " + r);
+                }
+
+            Ok(Discord.IsWebhook("https://discord.com/api/webhooks/1/abc"), "real webhook accepted");
+            foreach (var u in new[] { "http://discord.com/api/webhooks/1/a", "https://discord.com.evil.example/api/webhooks/1/a", "https://x@discord.com/api/webhooks/1/a", "https://discord.com/other", "", "junk" })
+                Ok(!Discord.IsWebhook(u), "rejects " + u);
+            Webhook();
+            Looks();
+            // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
+            using (var pic = new System.Drawing.Bitmap(184, 120)) using (var g = System.Drawing.Graphics.FromImage(pic))
+            {
+                g.Clear(System.Drawing.Color.Red); var ico = Ui.IconFile(pic);
+                using (var i16 = new System.Drawing.Icon(new MemoryStream(ico), 16, 16)) Ok(i16.Width == 16, "icon has 16 px");
+                using (var i256 = new System.Drawing.Icon(new MemoryStream(ico), 256, 256)) using (var b = i256.ToBitmap()) Ok(b.Width >= 128 && b.GetPixel(b.Width / 2, b.Height / 2).R > 200 && b.GetPixel(0, 0).A == 0, "large icon with rounded corners");   // .NET stops at 128; Explorer reads the 256 entry
+            }
+            string av = SteamData.AvatarFile(SteamData.FindRoot());
+            Console.WriteLine("Avatar: " + (av ?? "none"));
+            if (av != null) using (var img = System.Drawing.Image.FromFile(av)) using (var i = new System.Drawing.Icon(new MemoryStream(Ui.IconFile(img)))) Ok(i.Width > 0, "icon from Steam avatar");
+
+            string store = Path.Combine(Path.GetTempPath(), "dmr-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                // also check matches the app has saved, from a copy so the originals are never touched
+                string saved = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"DeadlockMatchReport\matches");
+                Directory.CreateDirectory(store);
+                if (Directory.Exists(saved)) foreach (var f in Directory.GetFiles(saved, "*.meta")) File.Copy(f, Path.Combine(store, Path.GetFileName(f)));
+                var s = new SteamData(SteamData.FindRoot(), store);
+                s.LoadNames();
+                var w = System.Diagnostics.Stopwatch.StartNew();
+                int n = s.Scan();
+                Console.WriteLine("Scan: " + n + " matches in " + w.ElapsedMilliseconds + " ms, unreadable " + s.Unreadable + ", missing " + s.Missing().Count);
+                w.Restart(); Ok(s.Scan() == 0, "second scan finds nothing new"); Console.WriteLine("Rescan: " + w.ElapsedMilliseconds + " ms");
+                Ok(s.Unreadable == 0, "all match files readable");
+                var st = new SteamData(SteamData.FindRoot(), store); st.LoadNames(); int sn = st.Scan(true);
+                Ok(sn == n && st.Matches.Count == 0 && st.Played.Count == 0, "background scan only stages its finds");
+                st.Commit(); Ok(st.Matches.Count == n && st.Played.Count == s.Played.Count, "commit adds them");
+                foreach (var m in s.Matches.Values.OrderBy(x => x.Start))
+                {
+                    Ok(m.Players.All(p => p.Score > 0 && p.Score <= 100), m.Id + " scores in range");
+                    Ok(m.Players.All(p => p.Deaths.Count == p.D), m.Id + " death list matches scoreboard");
+                    var me = s.Me(m) ?? m.Players[0];
+                    Console.WriteLine("\n" + m.Id + " " + m.ModeName + " " + Assets.Hero(me.Hero) + " " + me.K + "/" + me.D + "/" + me.A + " impact " + me.Score.ToString("0"));
+                    foreach (var i in Analysis.For(m, me)) Console.WriteLine("  " + (i.Good ? "+ " : "- ") + i.Title + ": " + i.Detail);
+                    foreach (var p in m.Players) Ok(Analysis.For(m, p).Count > 0, m.Id + " says something about everyone");
+                    if (a.Length > 1) using (var b = Canvas.ToBitmap(1.6f, c => c.Report(s, m, me, null), null)) b.Save(Path.Combine(a[1], m.Id + ".png"));
+                    for (int t = 0; t < Canvas.TabNames.Length; t++)
+                    {
+                        var hits = new List<Hit>(); int tab = t;
+                        using (var b = Canvas.ToBitmap(1, c => c.Report(s, m, me, q => { }, tab, x => { }), hits))
+                        {
+                            Ok(b.Height > 300, m.Id + " tab " + t + " drawn");
+                            Ok(hits.Count(h => h.Click != null) >= Canvas.TabNames.Length, m.Id + " tab " + t + " has clickable tabs");
+                            if (a.Length > 1 && m == s.Matches.Values.OrderByDescending(x => x.Start).First()) b.Save(Path.Combine(a[1], "tab" + t + ".png"));
+                        }
+                    }
+                }
+                if (a.Length > 1)
+                {
+                    foreach (var mode in new[] { "all", "brawl", "standard" })
+                    {
+                        var hits = new List<Hit>(); string md = mode;
+                        using (var b = Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Mode = md }, () => { }, x => { }), hits)) { b.Save(Path.Combine(a[1], "overview-" + mode + ".png")); Ok(hits.Count(h => h.Click != null) > 0, "overview " + mode + " clickable"); }
+                    }
+                    var big = s.Matches.Values.OrderByDescending(x => x.Players.Count).First(); var who = s.Me(big) ?? big.Players[0]; int k = 0;
+                    foreach (var p in Look.Presets)
+                    {
+                        Theme.Apply(new Look { C = p.C, Corners = k % 3, Density = (k + 1) % 3, Font = Look.Fonts()[k % Look.Fonts().Count] }); k++;
+                        using (var b = Canvas.ToBitmap(.8f, c => c.Report(s, big, who, null), null)) b.Save(Path.Combine(a[1], "theme-" + p.Name + ".png"));
+                    }
+                }
+                // every section and column can be switched off without breaking the drawing
+                foreach (var m in s.Matches.Values)
+                {
+                    var l = new Look(); foreach (var q in Look.SectionKeys) l.Hidden.Add(q); foreach (var q in Look.ColumnKeys) l.NoCols.Add(q);
+                    Theme.Apply(l); using (var b = Canvas.ToBitmap(1, c => c.Report(s, m, m.Players[0], null), null)) Ok(b.Height < 250, "all sections hidden");
+                    l.Hidden.Clear(); using (var b = Canvas.ToBitmap(1, c => c.Report(s, m, m.Players[0], null), null)) Ok(b.Height > 500, "no columns");
+                }
+            }
+            finally { Directory.Delete(store, true); }
+            Console.WriteLine("\n" + passed + " passed, " + failed + " failed");
+            return failed == 0 ? 0 : 1;
+        }
+
+        static void Looks()
+        {
+            foreach (var p in Look.Presets)
+            {
+                var l = new Look { C = p.C }; Ok(l.Problem() == null, p.Name + ": " + l.Problem());
+                Ok(Look.Contrast(p.C[3], p.C[1]) >= 4.5, p.Name + " secondary text contrast " + Look.Contrast(p.C[3], p.C[1]).ToString("0.0"));
+            }
+            var x = new Look { Density = 2, Corners = 0, SideRight = true, Bars = false, Font = "Verdana" }; x.C[4] = System.Drawing.Color.FromArgb(1, 2, 3);
+            x.Order.Reverse(); x.Hidden.Add("chart"); x.NoCols.Add("kp");
+            Ok(Look.Decode(x.Encode()).Encode() == x.Encode(), "theme code round trip");
+            foreach (var bad in new[] { null, "", "hello", "dmr1;bg=000000" }) Ok(Look.Decode(bad) == null, "rejects non-code");
+            Ok(Look.Decode("DMR1;bg=zzz;density=9;order=chart,chart,nope;hide=x;font=Nope;;=;a").Encode() == Look.Decode("DMR1;order=chart").Encode(), "damaged code keeps defaults");
+            Ok(Look.Decode("DMR1;order=chart").Order.Count == Look.SectionKeys.Length, "missing sections are added back");
+        }
+
+        /// <summary>Posts to a throwaway local server and checks what arrives. Nothing leaves the PC.</summary>
+        static void Webhook()
+        {
+            var l = new HttpListener(); l.Prefixes.Add("http://localhost:48123/"); l.Start();
+            string body = null, type = null;
+            var t = new Thread(() =>
+            {
+                var c = l.GetContext(); type = c.Request.ContentType;
+                using (var r = new StreamReader(c.Request.InputStream, Encoding.GetEncoding(28591))) body = r.ReadToEnd();
+                c.Response.StatusCode = 200; c.Response.Close();
+            });
+            t.Start();
+            Discord.Post("http://localhost:48123/api", "line \"1\"\n– @everyone", new byte[] { 137, 80, 78, 71, 0, 255 });
+            t.Join(); l.Stop();
+            Ok(type.StartsWith("multipart/form-data; boundary="), "multipart type");
+            Ok(body.Contains("{\"content\":\"line \\\"1\\\"\\u000a\\u2013 @everyone\",\"allowed_mentions\":{\"parse\":[]}}"), "payload json");
+            Ok(body.Contains("name=\"files[0]\"; filename=\"deadlock-report.png\"") && body.Contains("\u0089PNG\0ÿ\r\n--"), "png part");
+        }
+    }
+}

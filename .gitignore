@@ -1,0 +1,5 @@
+# built program (published on the Releases page instead)
+*.exe
+*.pdb
+# hero and item art from deadlock-api.com; the first build downloads it
+assets/pack.zip

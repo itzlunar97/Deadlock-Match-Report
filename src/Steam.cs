@@ -1,0 +1,255 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+using Rx = System.Text.RegularExpressions.Match;
+
+namespace DeadlockReport
+{
+    /// <summary>Reads what Steam and Deadlock already keep on this PC. Never writes to the Steam folder.</summary>
+    class SteamData
+    {
+        const string App = "1422450";
+        const long IdBase = 76561197960265728L;
+        public readonly string Root;
+        public readonly string Store;                           // our own copy, because Steam eventually clears its cache
+        public readonly List<long> MyAccounts = new List<long>();
+        public readonly Dictionary<long, string> Names = new Dictionary<long, string>();
+        public readonly Dictionary<long, Match> Matches = new Dictionary<long, Match>();
+        public readonly HashSet<long> Played = new HashSet<long>();
+        public int Unreadable { get { return broken.Count; } }
+        readonly Dictionary<string, long> seen = new Dictionary<string, long>();
+        readonly HashSet<string> broken = new HashSet<string>();
+        readonly Dictionary<long, Match> staged = new Dictionary<long, Match>(); readonly HashSet<long> playedStaged = new HashSet<long>();
+        static readonly Regex Url = new Regex(@"/" + App + @"/(\d+)_\d+\.meta", RegexOptions.Compiled);
+        static readonly Encoding L1 = Encoding.GetEncoding(28591);
+
+        public SteamData(string root, string store)
+        {
+            Root = root; Store = store;
+            Directory.CreateDirectory(store);
+        }
+
+        public static string FindRoot()
+        {
+            foreach (var k in new[] { @"HKEY_CURRENT_USER\Software\Valve\Steam|SteamPath", @"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam|InstallPath" })
+            {
+                var a = k.Split('|');
+                var v = Registry.GetValue(a[0], a[1], null) as string;
+                if (!string.IsNullOrEmpty(v) && Directory.Exists(v)) return Path.GetFullPath(v);
+            }
+            return null;
+        }
+
+        static FileStream Open(string path) { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+        static string ReadText(string path) { using (var r = new StreamReader(Open(path), Encoding.UTF8)) return r.ReadToEnd(); }
+        static byte[] ReadBytes(string path, int max)
+        {
+            using (var s = Open(path))
+            {
+                var d = new byte[(int)Math.Min(s.Length, max)]; int n = 0, r;
+                while (n < d.Length && (r = s.Read(d, n, d.Length - n)) > 0) n += r;
+                if (n < d.Length) Array.Resize(ref d, n);
+                return d;
+            }
+        }
+        static string Unesc(string s) { return Regex.Replace(s, @"\\(.)", "$1"); }
+        const string Str = "\"((?:[^\"\\\\]|\\\\.)*)\"";
+
+        /// <summary>Accounts signed in on this PC and the names of their Steam friends.</summary>
+        public void LoadNames()
+        {
+            if (Root == null) return;
+            MyAccounts.Clear();
+            try
+            {
+                foreach (Rx m in Regex.Matches(ReadText(Path.Combine(Root, @"config\loginusers.vdf")), @"""(7656\d{13})""\s*\{(.*?)\n\t\}", RegexOptions.Singleline))
+                {
+                    long id = long.Parse(m.Groups[1].Value) - IdBase;
+                    MyAccounts.Add(id);
+                    var n = Regex.Match(m.Groups[2].Value, "\"PersonaName\"\\s+" + Str);
+                    if (n.Success) Names[id] = Unesc(n.Groups[1].Value);
+                }
+                object active = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", 0);
+                long a = active is int ? (uint)(int)active : 0;
+                if (MyAccounts.Remove(a)) MyAccounts.Insert(0, a);
+            }
+            catch (IOException) { }
+            foreach (long me in MyAccounts)
+            {
+                try
+                {
+                    string t = ReadText(Path.Combine(Root, "userdata", me.ToString(), @"config\localconfig.vdf"));
+                    int i = t.IndexOf("\n\t\"friends\"", StringComparison.Ordinal);
+                    int e = i < 0 ? -1 : t.IndexOf("\n\t}", i, StringComparison.Ordinal);
+                    if (e < 0) continue;
+                    foreach (Rx m in Regex.Matches(t.Substring(i, e - i + 1), @"\n\t\t""(\d+)""\s*\{(.*?)\n\t\t\}", RegexOptions.Singleline))
+                    {
+                        var n = Regex.Match(m.Groups[2].Value, "\\n\\t\\t\\t\"name\"\\s+" + Str);
+                        long id;
+                        if (n.Success && long.TryParse(m.Groups[1].Value, out id) && !Names.ContainsKey(id)) Names[id] = Unesc(n.Groups[1].Value);
+                    }
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        /// <summary>
+        /// Looks for new matches and returns how many were found. Cheap to repeat: unchanged files are skipped.
+        /// With stage, finds wait for Commit, so a scan on another thread never changes lists the window is reading.
+        /// </summary>
+        public int Scan(bool stage = false)
+        {
+            int added = 0;
+            foreach (var f in Directory.GetFiles(Store, "*.meta"))
+            {
+                long id;
+                if (long.TryParse(Path.GetFileNameWithoutExtension(f), out id) && (Matches.ContainsKey(id) || staged.ContainsKey(id))) continue;
+                string path = f;
+                added += TryAdd(f, () => File.ReadAllBytes(path), false, stage);
+            }
+            string cache = Root == null ? null : Path.Combine(Root, @"appcache\httpcache");
+            if (cache != null && Directory.Exists(cache))
+                foreach (var fi in new DirectoryInfo(cache).EnumerateFiles("*", SearchOption.AllDirectories))
+                {
+                    string f = fi.FullName; long stamp = fi.LastWriteTimeUtc.Ticks ^ fi.Length, old;
+                    if (seen.TryGetValue(f, out old) && old == stamp) continue;
+                    if (fi.Length > 1024 && fi.Length < 16 << 20)
+                    {
+                        try { if (Url.IsMatch(L1.GetString(ReadBytes(f, 600)))) added += TryAdd(f + "|" + stamp, () => Payload(ReadBytes(f, 16 << 20)), true, stage); }
+                        catch (IOException) { continue; }       // still being written: try again next time
+                        catch (UnauthorizedAccessException) { continue; }
+                    }
+                    seen[f] = stamp;
+                }
+            FindPlayed();
+            if (!stage) Commit();
+            return added;
+        }
+        /// <summary>Moves what a staged scan found into Matches and Played. Call on the thread that reads them.</summary>
+        public void Commit()
+        {
+            foreach (var m in staged.Values) Matches[m.Id] = m;
+            staged.Clear();
+            Played.UnionWith(playedStaged); playedStaged.Clear();
+        }
+
+        /// <summary>A Steam cache entry is request and response headers followed by the body.</summary>
+        static byte[] Payload(byte[] d)
+        {
+            for (int i = 0; i < Math.Min(d.Length - 10, 16384); i++)
+                if ((d[i] == 0x28 && d[i + 1] == 0xB5 && d[i + 2] == 0x2F && d[i + 3] == 0xFD) ||
+                    (d[i] == 'B' && d[i + 1] == 'Z' && d[i + 2] == 'h' && d[i + 4] == '1' && d[i + 5] == 'A' && d[i + 6] == 'Y'))
+                { var b = new byte[d.Length - i]; Buffer.BlockCopy(d, i, b, 0, b.Length); return b; }
+            throw new InvalidDataException("No match data in cache entry");
+        }
+
+        int TryAdd(string key, Func<byte[]> get, bool keep, bool stage)
+        {
+            if (broken.Contains(key)) return 0;
+            try { return Add(get(), keep, stage) ? 1 : 0; }
+            catch (InvalidDataException) { broken.Add(key); }
+            catch (IndexOutOfRangeException) { broken.Add(key); }
+            catch (ArgumentException) { broken.Add(key); }
+            catch (OverflowException) { broken.Add(key); }
+            return 0;
+        }
+
+        /// <summary>Adds a match file; returns false if that match is already here.</summary>
+        public bool Add(byte[] raw, bool keep) { return Add(raw, keep, false); }
+        bool Add(byte[] raw, bool keep, bool stage)
+        {
+            var m = Match.Load(raw);
+            string file = Path.Combine(Store, m.Id + ".meta");
+            if (keep && !File.Exists(file)) File.WriteAllBytes(file, raw);
+            if (Matches.ContainsKey(m.Id) || staged.ContainsKey(m.Id)) return false;
+            Analysis.ScoreAll(m);
+            if (stage) staged[m.Id] = m; else Matches[m.Id] = m;
+            return true;
+        }
+
+        /// <summary>Match numbers from the game's session log, so the app can say which matches it has no file for.</summary>
+        void FindPlayed()
+        {
+            string list = Path.Combine(Store, "played.txt");
+            long id; var all = new HashSet<long>(Played); all.UnionWith(playedStaged);
+            if (File.Exists(list)) foreach (var l in File.ReadAllLines(list)) if (long.TryParse(l, out id)) all.Add(id);
+            int before = all.Count;
+            foreach (var lib in Libraries())
+            {
+                string log = Path.Combine(lib, @"steamapps\common\Deadlock\game\citadel\console.log");
+                if (!File.Exists(log)) continue;
+                try { foreach (Rx m in Regex.Matches(ReadText(log), @"Lobby \d+ for Match (\d+) destroyed")) all.Add(long.Parse(m.Groups[1].Value)); }
+                catch (IOException) { }
+            }
+            if (all.Count != before || !File.Exists(list)) File.WriteAllLines(list, all.Select(x => x.ToString()).ToArray());
+            all.ExceptWith(Played); playedStaged.UnionWith(all);
+        }
+        public List<long> Missing() { return Played.Where(x => !Matches.ContainsKey(x)).OrderByDescending(x => x).Take(20).ToList(); }
+
+        IEnumerable<string> Libraries()
+        {
+            var r = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Root == null) return r;
+            r.Add(Root);
+            try
+            {
+                foreach (Rx m in Regex.Matches(ReadText(Path.Combine(Root, @"steamapps\libraryfolders.vdf")), "\"path\"\\s+" + Str))
+                    r.Add(Path.GetFullPath(Unesc(m.Groups[1].Value)));
+            }
+            catch (IOException) { }
+            return r;
+        }
+
+        /// <summary>Optional: asks the community Deadlock API for a match file. Sends the match number and nothing about you.</summary>
+        public static byte[] Download(long id)
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;     // TLS 1.2
+            var rq = (HttpWebRequest)WebRequest.Create("https://api.deadlock-api.com/v1/matches/" + id.ToString(CultureInfo.InvariantCulture) + "/metadata/raw");
+            rq.UserAgent = "DeadlockMatchReport"; rq.Timeout = 45000;
+            using (var rs = rq.GetResponse())
+            using (var s = rs.GetResponseStream())
+            using (var o = new MemoryStream())
+            {
+                var b = new byte[65536]; int n;
+                while ((n = s.Read(b, 0, b.Length)) > 0) { o.Write(b, 0, n); if (o.Length > 16 << 20) throw new InvalidDataException("File too large"); }
+                return o.ToArray();
+            }
+        }
+
+        /// <summary>The Steam profile picture of the signed-in (or most recent) account, as Steam caches it, or null.</summary>
+        public static string AvatarFile(string root)
+        {
+            if (root == null) return null;
+            try
+            {
+                object active = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", 0);
+                long id = active is int ? (uint)(int)active : 0;
+                if (id == 0)
+                    foreach (Rx m in Regex.Matches(ReadText(Path.Combine(root, @"config\loginusers.vdf")), @"""(7656\d{13})""\s*\{(.*?)\n\t\}", RegexOptions.Singleline))
+                        if (id == 0 || Regex.IsMatch(m.Groups[2].Value, "\"MostRecent\"\\s+\"1\"")) id = long.Parse(m.Groups[1].Value) - IdBase;
+                string f = Path.Combine(root, @"config\avatarcache", (id + IdBase).ToString(CultureInfo.InvariantCulture) + ".png");
+                return id != 0 && File.Exists(f) ? f : null;
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+
+        public Player Me(Match m)
+        {
+            foreach (long a in MyAccounts) { var p = m.Players.FirstOrDefault(x => x.Account == a); if (p != null) return p; }
+            return null;
+        }
+        public string NameOf(Player p)
+        {
+            if (Program.Demo) return p.Account != 0 && MyAccounts.Contains(p.Account) ? "Lunar" : null;
+            string n; return p.Account != 0 && Names.TryGetValue(p.Account, out n) ? n : null;
+        }
+    }
+}

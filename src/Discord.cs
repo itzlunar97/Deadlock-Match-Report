@@ -1,0 +1,75 @@
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+
+namespace DeadlockReport
+{
+    static class Discord
+    {
+        /// <summary>Only real Discord webhook addresses are accepted, so a report can't be sent elsewhere by mistake.</summary>
+        public static bool IsWebhook(string url)
+        {
+            Uri u;
+            return Uri.TryCreate(url, UriKind.Absolute, out u) && u.Scheme == "https" && u.UserInfo == "" && u.IsDefaultPort
+                && new[] { "discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com" }.Contains(u.Host.ToLowerInvariant())
+                && u.AbsolutePath.StartsWith("/api/webhooks/", StringComparison.Ordinal);
+        }
+
+        /// <summary>Short message in Discord markdown.</summary>
+        public static string Summary(SteamData s, Match m, Player p)
+        {
+            bool? w = m.Won(p.Team);
+            string nm = s.NameOf(p), who = Assets.Hero(p.Hero) + (nm == null ? "" : " (" + Escape(nm) + ")");
+            return "**" + (w == null ? "No result" : w.Value ? "Victory" : "Defeat") + "** · " + m.ModeName
+                + (m.Rounds.Count > 0 ? " " + m.RoundWins(p.Team) + "–" + m.RoundWins(1 - p.Team) : "") + " · " + Analysis.Clock(m.Dur) + "\n"
+                + who + ": **" + p.K + "/" + p.D + "/" + p.A + "**, " + Analysis.N(p.Cur(St.Damage)) + " damage, "
+                + Analysis.Pct(Analysis.KillPart(m, p)) + " kill participation, impact " + p.Score.ToString("0");
+        }
+        public static string SummaryWithTips(SteamData s, Match m, Player p)
+        {
+            var sb = new StringBuilder(Summary(s, m, p));
+            foreach (var i in Analysis.For(m, p).Where(i => i.Good).Take(2)) sb.Append("\n✅ " + i.Title + ": " + i.Detail);
+            foreach (var i in Analysis.For(m, p).Where(i => !i.Good).Take(3)) sb.Append("\n🔸 " + i.Title + ": " + i.Detail);
+            return sb.ToString();
+        }
+        static string Escape(string s) { foreach (char c in "\\*_~`|>") s = s.Replace(c.ToString(), "\\" + c); return s; }
+
+        public static byte[] Png(Bitmap b) { using (var m = new MemoryStream()) { b.Save(m, ImageFormat.Png); return m.ToArray(); } }
+
+        static string Json(string s)
+        {
+            var b = new StringBuilder("\"");
+            foreach (char c in s)
+                if (c == '"' || c == '\\') b.Append('\\').Append(c);
+                else if (c < 32 || c > 126) b.Append("\\u").Append(((int)c).ToString("x4"));
+                else b.Append(c);
+            return b.Append('"').ToString();
+        }
+
+        public static void Post(string url, string text, byte[] png)
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+            string edge = "----report" + Guid.NewGuid().ToString("N");
+            var rq = (HttpWebRequest)WebRequest.Create(url);
+            rq.Method = "POST"; rq.Timeout = 30000; rq.UserAgent = "DeadlockMatchReport"; rq.AllowAutoRedirect = false;
+            rq.ContentType = "multipart/form-data; boundary=" + edge;
+            using (var m = new MemoryStream())
+            {
+                Action<string> w = t => { var b = Encoding.UTF8.GetBytes(t); m.Write(b, 0, b.Length); };
+                w("--" + edge + "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n");
+                w("{\"content\":" + Json(text) + ",\"allowed_mentions\":{\"parse\":[]}}\r\n");
+                w("--" + edge + "\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"deadlock-report.png\"\r\nContent-Type: image/png\r\n\r\n");
+                m.Write(png, 0, png.Length);
+                w("\r\n--" + edge + "--\r\n");
+                rq.ContentLength = m.Length;
+                using (var s = rq.GetRequestStream()) m.WriteTo(s);
+            }
+            using (var rs = (HttpWebResponse)rq.GetResponse())
+                if ((int)rs.StatusCode >= 300) throw new WebException("Discord answered " + (int)rs.StatusCode);
+        }
+    }
+}
