@@ -51,6 +51,15 @@ The home page sums up every match you have saved. Filter it by mode at the top.
 
 </details>
 
+Two more pages sit beside the overview:
+
+| Players | Personal bests |
+| --- | --- |
+| ![Players page](docs/images/players.png) | ![Personal bests page](docs/images/personal-bests.png) |
+| Your record and average grade with each Steam friend, next to your matches without one, and the enemy heroes you beat or lose to by kills and deaths. Only your Steam friends are named. | Your best numbers in each mode, what they beat, and the match behind each one. Click one to open it. |
+
+A match that sets a new personal best says so on its overview, in the shared image and in the Discord text, once you have six matches in that mode.
+
 ## Finding a match
 
 Type in the search box above the match list (`Ctrl+F`). Every word has to fit: `graves won`, `standard lost`, `december`, a friend's name or a match number.
@@ -59,7 +68,7 @@ Right-click a match to open it, copy its ID, or **remove it from the list** and 
 
 ## Match reports
 
-Every match has four tabs. `Ctrl+Tab` switches between them, and hovering over any stat, heading or chart point explains it.
+Every match has five tabs. `Ctrl+Tab` switches between them, and hovering over any stat, heading or chart point explains it.
 
 | Overview | Scoreboard |
 | --- | --- |
@@ -70,6 +79,15 @@ Every match has four tabs. `Ctrl+Tab` switches between them, and hovering over a
 | --- | --- |
 | ![Tips tab](docs/images/tips.png) | ![Build and items tab](docs/images/build-items.png) |
 | What went well and what to work on, with the numbers behind each point: getting burst down, dying to the same enemy, no healing reduction against a big healer, quiet stretches worth rewatching, and lane and farm advice in Standard matches. | Hero damage over time against the lobby (souls against your lane opponents in Standard), your final build in the order you bought it, and how each item played. |
+
+### Timeline
+
+![Timeline tab: kill lead, objectives, deaths, items and fights](docs/images/timeline.png)
+
+- **Kill lead** from start to finish, with objectives, your kills and deaths, and your item purchases on the same clock. Street Brawl rounds are shaded by who won them.
+- **Fights:** three or more deaths close together. Each shows who won, what you did, whether you died first and the objective it led to.
+
+Match files don't say when a Street Brawl round started, so the app works it out from when objectives fell. It can be a few seconds off.
 
 ### How your build played
 

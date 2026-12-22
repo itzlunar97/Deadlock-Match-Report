@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.4.0 (2026-12-21)
+
+**Feedback wanted.** What counts as a fight, and which records are worth keeping, are our first guess. If a fight is missing from your timeline or a personal best seems wrong or pointless, tell us with **More > Send feedback**.
+
+New:
+
+- **Timeline tab** on every match: the kill lead from start to finish, with objectives, your kills and deaths, and your items on the same clock. In Street Brawl each round is shaded by who won it.
+- **Fights:** deaths close together are grouped into fights, showing who won, whether you died first and which objective it led to.
+- **Players page** on the home page: your record and grade with each Steam friend and without them, and which enemy heroes you beat or lose to.
+- **Personal bests page** on the home page: your best numbers in each mode, what they beat, and the match behind each one.
+- A match that sets a new personal best says so on its overview, in the shared image and in the Discord text. This starts once you have six matches in a mode.
+
+Better:
+
+- `Ctrl+Tab` also switches between the home pages.
+
+Fixed:
+
+- A long "Main thing to fix" ran into the edge of its card.
+
 ## 1.3.0 (2026-12-21)
 
 **Feedback wanted.** The item ratings changed in this version. If one looks wrong for your game, tell us with **More > Send feedback**; the form now fills in your version for you.

@@ -27,7 +27,7 @@ namespace DeadlockReport
             return "**" + (w == null ? "No result" : w.Value ? "Victory" : "Defeat") + "** · " + m.ModeName
                 + (m.Rounds.Count > 0 ? " " + m.RoundWins(p.Team) + "–" + m.RoundWins(1 - p.Team) : "") + " · " + Analysis.Clock(m.Dur) + "\n"
                 + who + ": **" + p.K + "/" + p.D + "/" + p.A + "**, " + Analysis.N(p.Cur(St.Damage)) + " damage, "
-                + Analysis.Pct(Analysis.KillPart(m, p)) + " kill participation, impact " + p.Score.ToString("0");
+                + Analysis.Pct(Analysis.KillPart(m, p)) + " kill participation, impact " + p.Score.ToString("0") + Bests(s, m, p);
         }
         /// <summary>The home page as a short message: record, win rate and most played heroes.</summary>
         public static string OverviewSummary(SteamData s, OverviewState st)
@@ -39,6 +39,11 @@ namespace DeadlockReport
             return "**" + (nm == null ? "Overview" : Escape(nm)) + "** · " + ms.Count + " match" + (ms.Count == 1 ? "" : "es") + (st.Mode == "all" ? "" : " of " + Canvas.ModeLabel(st.Mode)) + "\n"
                 + "**" + w + "–" + l + "**" + (w + l > 0 ? " (" + Analysis.Pct(w / (double)(w + l)) + " won)" : "") + ", average grade " + Analysis.Grade(imp) + " (" + imp.ToString("0") + "). Most played: "
                 + string.Join(", ", ps.GroupBy(p => p.Hero).OrderByDescending(g => g.Count()).Take(3).Select(g => Assets.Hero(g.Key) + " ×" + g.Count()).ToArray());
+        }
+        static string Bests(SteamData s, Match m, Player p)
+        {
+            var l = p == s.Me(m) ? Records.Set(s, m) : new System.Collections.Generic.List<Best>();
+            return l.Count == 0 ? "" : "\n🏆 New personal best" + (l.Count == 1 ? "" : "s") + ": " + string.Join(", ", l.Take(3).Select(b => char.ToLowerInvariant(b.Label[0]) + b.Label.Substring(1) + " (" + b.Show + ")").ToArray()) + (l.Count > 3 ? " and " + (l.Count - 3) + " more" : "");
         }
         public static string SummaryWithTips(SteamData s, Match m, Player p)
         {

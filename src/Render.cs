@@ -9,15 +9,15 @@ namespace DeadlockReport
 {
     class Hit { public RectangleF R; public string Tip; public Action Click; }
 
-    /// <summary>What the overview page is showing: the mode filter and how heroes are sorted.</summary>
-    class OverviewState { public string Mode = "all", Sort = "net"; }
+    /// <summary>What the overview page is showing: the page (see Canvas.HomeNames), the mode filter and how heroes are sorted.</summary>
+    class OverviewState { public string Mode = "all", Sort = "net"; public int Page; }
 
     /// <summary>Draws reports in logical units (1000 wide). The window and the Discord image share this code.</summary>
-    class Canvas
+    partial class Canvas
     {
         public const int W = 1000;
         const int Pad = 24;
-        public static readonly string[] TabNames = { "Overview", "Scoreboard", "Tips", "Build & items" };
+        public static readonly string[] TabNames = { "Overview", "Scoreboard", "Tips", "Build & items", "Timeline" };
         readonly Graphics g;
         public readonly List<Hit> Hits = new List<Hit>();
         /// <summary>Set when drawing a picture to share: leaves out tabs and hover hints, which mean nothing there.</summary>
@@ -84,6 +84,14 @@ namespace DeadlockReport
             using (var b = new SolidBrush(c)) g.DrawString(s, f, b, new RectangleF(x, y, w, h + 4), StringFormat.GenericTypographic);
             return h;
         }
+        /// <summary>Shortens text by whole words until it wraps into the given height.</summary>
+        string Lines(string s, float w, float px, float h)
+        {
+            string t = s; var f = F(px, false);
+            while (t.LastIndexOf(' ') > 0 && g.MeasureString(t, f, new SizeF(w, 1000), StringFormat.GenericTypographic).Height > h)
+                t = t.Substring(0, t.TrimEnd('…').TrimEnd().LastIndexOf(' ')).TrimEnd(' ', ',', ';', '.', ':') + "…";
+            return t;
+        }
         void Box(float x, float y, float w, float h, float r, Color c)
         {
             if (w <= 0 || h <= 0) return;
@@ -131,6 +139,7 @@ namespace DeadlockReport
         {
             var me = s.Me(m); var look = Theme.Look; if (setTab == null) Still = true;
             float y = Banner(m, p, Pad) + Theme.Gap;
+            if (setTab == null) y = BestStrip(s, m, p, y);
             if (setTab != null)
             {
                 if (!Still) y = Tabs(y, m, p, tab, setTab) + Theme.Gap;
@@ -142,6 +151,7 @@ namespace DeadlockReport
                     y += Wrapped(Analysis.ScoreHelp(m) + (Still ? "" : " Click a player to see the report from their side."), Pad + 4, y, W - 2 * Pad - 8, 12, Theme.Dim);
                 }
                 else if (tab == 2) y = TipCards(m, p, y, 8, null);
+                else if (tab == 4) y = Timeline(s, m, p, y);
                 else
                 {
                     float was = y;
@@ -199,26 +209,7 @@ namespace DeadlockReport
             return y + H;
         }
 
-        float Tabs(float y, Match m, Player p, int tab, Action<int> set)
-        {
-            const float H = 52;
-            Card(y, H);
-            int tips = Analysis.For(m, p).Count;
-            float x = Pad + 8;
-            for (int i = 0; i < TabNames.Length; i++)
-            {
-                int n = i; bool on = i == tab;
-                string t = TabNames[i]; float w = Width(t, 14, true) + (i == 2 ? 58 : 36);
-                if (on) { Box(x, y + 8, w, H - 16, Math.Min(R, 12), Theme.Selected); Box(x + 16, y + H - 11, w - 32, 3, 1.5f, Theme.Accent); }
-                float tx = x + 18;
-                Text(t, tx, y + H / 2 - 1, 14, true, on ? Theme.Ink : Theme.Dim);
-                if (i == 2) { float cw = Width(tips.ToString(), 11, true) + 12; Box(tx + Width(t, 14, true) + 6, y + H / 2 - 10, cw, 18, 9, on ? Theme.Accent : Theme.Raised); Text(tips.ToString(), tx + Width(t, 14, true) + 6 + cw / 2, y + H / 2 - 1, 11, true, on ? Theme.OnAccent : Theme.Soft, 0); }
-                Hot(x, y + 6, w, H - 12, null, () => set(n));
-                x += w + 6;
-            }
-            Text("Ctrl+Tab to switch", W - Pad - 18, y + H / 2, 11.5f, false, Theme.Dim, 1);
-            return y + H;
-        }
+        float Tabs(float y, Match m, Player p, int tab, Action<int> set) { return TabStrip(y, TabNames, tab, set, 2, Analysis.For(m, p).Count); }
 
         // ---- overview tab ----
         class Stat { public string Key, Label; public int Better; public Func<Player, double> V; public Func<double, string> Fmt; }
@@ -256,6 +247,7 @@ namespace DeadlockReport
         float MatchOverview(SteamData s, Match m, Player p, Player me, float y, Action<Player> pick, Action allTips, Action openBuild)
         {
             const float H = 220, GW = 300;
+            y = BestStrip(s, m, p, y);
             // grade
             Panel(Pad, y, GW, H);
             string nm = s.NameOf(p); Color gc = GradeColor(p.Score);
@@ -898,7 +890,7 @@ namespace DeadlockReport
             float qx = cx, qw = W - Pad - 16 - qx;
             Text("Main thing to fix", qx, y + 64, 11.5f, false, Theme.Dim);
             if (issue == null) Text("Nothing stood out", qx, y + 84, 14, true, Theme.Win, -1, qw);
-            else { Wrapped(issue.Length > 120 ? issue.Substring(0, 117).TrimEnd() + "…" : issue, qx, y + 76, qw, 12.5f, Theme.Ink); Hot(qx, y + 56, qw, H - 60, issue, open); }
+            else { Wrapped(Lines(issue, qw, 12.5f, 58), qx, y + 76, qw, 12.5f, Theme.Ink); Hot(qx, y + 56, qw, H - 60, issue, open); }
             return y + H;
         }
 
@@ -998,12 +990,16 @@ namespace DeadlockReport
             }
             y += H + Theme.Gap;
 
+            if (changed != null) y = TabStrip(y, HomeNames, st.Page, i => { st.Page = i; changed(); }) + Theme.Gap;
             // mode filter
             if (changed != null && modes.Count > 1)
             {
                 var keys = new[] { "all" }.Concat(modes).ToList();
                 y = Pills(Pad, y, keys.Select(k => ModeLabel(k) + "  " + (k == "all" ? all.Count : all.Count(m => ModeKey(m) == k))).ToList(), keys.IndexOf(mode), i => { st.Mode = keys[i]; changed(); }, 13) + Theme.Gap;
             }
+
+            if (st.Page == 1) return PlayersPage(s, ms, y) + Pad;
+            if (st.Page == 2) return BestsPage(s, ms, y, open) + Pad;
 
             // playstyle and net wins
             const float LW = 330, RH = 316;

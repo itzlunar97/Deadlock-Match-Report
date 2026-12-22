@@ -581,9 +581,11 @@ namespace DeadlockReport
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys k)
         {
-            if ((k & Keys.KeyCode) == Keys.Tab && (k & Keys.Control) != 0 && cur != null && !showTrends)
+            if ((k & Keys.KeyCode) == Keys.Tab && (k & Keys.Control) != 0 && Ready)
             {
-                int n = Canvas.TabNames.Length; tab = (tab + ((k & Keys.Shift) != 0 ? n - 1 : 1)) % n; Redraw(false); return true;
+                int n = showTrends ? Canvas.HomeNames.Length : Canvas.TabNames.Length, by = (k & Keys.Shift) != 0 ? n - 1 : 1;
+                if (showTrends) ov.Page = (ov.Page + by) % n; else tab = (tab + by) % n;
+                Redraw(false); return true;
             }
             return base.ProcessCmdKey(ref msg, k);
         }

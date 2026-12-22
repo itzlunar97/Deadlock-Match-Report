@@ -87,6 +87,7 @@ namespace DeadlockReport
             Webhook();
             Looks();
             Files();
+            Stories();
             Updates();
             // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
             using (var pic = new System.Drawing.Bitmap(184, 120)) using (var g = System.Drawing.Graphics.FromImage(pic))
@@ -124,6 +125,11 @@ namespace DeadlockReport
                     Console.WriteLine("\n" + m.Id + " " + m.ModeName + " " + Assets.Hero(me.Hero) + " " + me.K + "/" + me.D + "/" + me.A + " impact " + me.Score.ToString("0"));
                     foreach (var i in Analysis.For(m, me)) Console.WriteLine("  " + (i.Good ? "+ " : "- ") + i.Title + ": " + i.Detail);
                     foreach (var p in m.Players) Ok(Analysis.For(m, p).Count > 0, m.Id + " says something about everyone");
+                    var rounds = Story.Rounds(m); int dead = m.Players.Where(p => p.Team == me.Team).Sum(p => p.D), killed = m.Players.Where(p => p.Team != me.Team).Sum(p => p.D);
+                    Ok(rounds.Count == m.Rounds.Count && rounds.All(q => q.A >= 0 && q.A <= q.B && q.B <= m.Dur) && rounds.Skip(1).Select((q, i) => q.A >= rounds[i].B).All(q => q), m.Id + " rounds are in order");
+                    if (m.Brawl) { var mk = Story.Marks(m, me.Team); Ok(mk.Count(q => q.For) <= m.RoundWins(me.Team) && mk.Count(q => !q.For) <= m.RoundWins(1 - me.Team), m.Id + " no more objectives than rounds"); }
+                    Ok(Story.Lead(m, me.Team).Last().Value == killed - dead, m.Id + " kill lead ends at the scoreboard difference");
+                    Ok(Story.Fights(m, me).All(q => q.Mine + q.Theirs >= 3 && q.B >= q.A), m.Id + " fights");
                     Ok(m.HasMatrix, m.Id + " has damage records");
                     Ok(m.Players.All(p => p.Got(Mx.Damage, "Bullet") + p.Got(Mx.Damage, "Ability") <= p.Cur(St.Damage) * 1.25 + 500), m.Id + " damage records agree with the scoreboard");
                     foreach (var p in m.Players)
@@ -153,6 +159,7 @@ namespace DeadlockReport
                         var hits = new List<Hit>(); string md = mode;
                         using (var b = Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Mode = md }, () => { }, x => { }), hits)) { b.Save(Path.Combine(a[1], "overview-" + mode + ".png")); Ok(hits.Count(h => h.Click != null) > 0, "overview " + mode + " clickable"); }
                     }
+                    for (int t = 1; t < Canvas.HomeNames.Length; t++) { int pg = t; using (var b = Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = pg }, () => { }, x => { }), null)) b.Save(Path.Combine(a[1], "home" + t + ".png")); }
                     var big = s.Matches.Values.OrderByDescending(x => x.Players.Count).First(); var who = s.Me(big) ?? big.Players[0]; int k = 0;
                     foreach (var p in Look.Presets)
                     {
@@ -189,7 +196,7 @@ namespace DeadlockReport
                         var who = s.Me(m) ?? m.Players[0]; look(c => c.Report(s, m, who, null));
                         for (int t = 0; t < Canvas.TabNames.Length; t++) { int tab = t; look(c => c.Report(s, m, who, q => { }, tab, q => { })); }
                     }
-                    look(c => c.Overview(s, new OverviewState(), () => { }, q => { }));
+                    for (int t = 0; t < Canvas.HomeNames.Length; t++) { int pg = t; look(c => c.Overview(s, new OverviewState { Page = pg }, () => { }, q => { })); }
                     Ok(bad == 0, font + " size " + z + ": " + bad + " text overlaps, such as " + first);
                 }
                 foreach (var p in Look.Presets) { Theme.Apply(new Look { C = p.C }); Ok(Look.Contrast(Theme.Dim, Theme.Card) >= 7, p.Name + " small text contrast " + Look.Contrast(Theme.Dim, Theme.Card).ToString("0.0")); }
@@ -205,6 +212,56 @@ namespace DeadlockReport
             finally { Directory.Delete(store, true); }
             Console.WriteLine("\n" + passed + " passed, " + failed + " failed");
             return failed == 0 ? 0 : 1;
+        }
+
+        static Match Made(long id, int mode, int day, int kills)
+        {
+            var m = new Match { Id = id, Mode = mode, MatchMode = 1, Dur = 600, Winner = 0, Start = new DateTime(2026, 1, day) };
+            for (int i = 0; i < 4; i++) m.Players.Add(new Player { Slot = i + 1, Team = i / 2, Account = 100 + i, Hero = i + 1, Score = 50, K = i == 0 ? kills : 0 });
+            return m;
+        }
+        /// <summary>Timeline, players and personal bests on hand-made matches, so they are checked without any saved ones.</summary>
+        static void Stories()
+        {
+            var m = Made(1, 1, 1, 3); var me = m.Players[0]; Player ally = m.Players[1], e1 = m.Players[2], e2 = m.Players[3];
+            Action<Player, int, int, float> die = (p, t, by, x) => p.Deaths.Add(new Death { T = t, Killer = by, Dur = 10, X = x });
+            die(e1, 100, 1, 0); die(e2, 110, 1, 500); die(ally, 124, 3, 900);           // a chain: each within 15 s of the one before
+            die(me, 300, 3, 0); die(ally, 305, 4, 100); die(e1, 310, 1, 9000);          // the third death is far away
+            m.Objectives.Add(new Objective { T = 130, Id = 5, Team = 1 }); m.Objectives.Add(new Objective { T = 1, Id = 6, Team = 0 }); m.MidBosses.Add(new MidBoss { T = 400, Team = 1 });
+            var f = Story.Fights(m, me);
+            Ok(f.Count == 1 && f[0].Mine == 2 && f[0].Theirs == 1 && f[0].MyKills == 2 && !f[0].Died && f[0].Then == "Took a Walker", "one fight on the big map, with the walker it led to");
+            m.Mode = 4; f = Story.Fights(m, me); Ok(f.Count == 2 && f[1].DiedFirst && f[1].Net == -1 && f[1].Then == "", "in Street Brawl distance doesn't split a fight");
+            Ok(Story.Fights(m, e1)[0].Net == -1 && Story.Fights(m, e1)[0].DiedFirst, "the same fight from the other side");
+            var marks = Story.Marks(m, 0); Ok(marks.Count == 2 && marks[0].For && !marks[1].For && marks[1].Name == "Mid boss", "objectives never in play are left out, and the mid boss goes to who claimed it");
+            Ok(Story.Lead(m, 0).Select(k => k.Value).SequenceEqual(new[] { 0, 1, 2, 1, 0, -1, 0 }), "kill lead");
+            m.Rounds.Add(new Round { Dur = 200, Winner = 0 }); m.Rounds.Add(new Round { Dur = 150, Winner = 1 }); m.Rounds.Add(new Round { Dur = 100, Winner = 0 });
+            m.Objectives.Add(new Objective { T = 460, Id = 1, Team = 0 });
+            var r = Story.Rounds(m); Ok(r.Count == 3 && r[2].A == 500 && r[2].B == 600 && r[1].B == 460 && r[1].A == 310 && r[0].B == 260 && r[0].A == 60, "rounds end when an objective falls, or after the usual break");
+            m.Objectives.Add(new Objective { T = 463, Id = 1, Team = 1 }); marks = Story.Marks(m, 0); Ok(marks.Count(k => k.T == 460 && !k.For) == 1 && marks.All(k => k.T != 463), "the arena reset after a round is not an objective taken");
+
+            string dir = Path.Combine(Path.GetTempPath(), "dmr-story-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); bool demo = Program.Demo; Program.Demo = false;
+            try
+            {
+                var s = new SteamData(null, dir) { MyAccounts = new List<long> { 100 } }; s.Names[101] = "Pal"; int[] kills = { 3, 5, 5, 2, 4, 5, 9 };
+                s.Matches[1] = m; for (int i = 1; i < 7; i++) { var x = Made(i + 1, 4, i + 1, kills[i]); if (i == 6) x.Players[1].Account = 999; x.Players[2].Deaths.Add(new Death { T = 50, Killer = 1, Dur = 5 }); s.Matches[i + 1] = x; }
+                var ms = s.Matches.Values.OrderBy(x => x.Start).ToList(); m.Rounds.Clear();
+                var mates = People.Mates(s, ms); Ok(mates.Count == 2 && mates[0].Name == "Pal" && mates[0].Games == 6 && mates[0].W == 6 && mates[1].Name == null && mates[1].Games == 1, "friends are counted, strangers are not named");
+                Program.Demo = true; Ok(People.Mates(s, ms)[0].Name == "Friend 1", "demo hides friends' names"); Program.Demo = false;
+                var foe = People.Foes(s, ms).First(v => v.Hero == 3); Ok(foe.Games == 7 && foe.Kills == 8 && foe.Deaths == 1 && foe.W == 7, "record against an enemy hero");
+                var most = Records.All(s, ms).First(b => b.Label == "Most kills"); Ok(most.Value == 9 && most.Was == 5 && most.M == ms[6], "personal best and what it beat");
+                Ok(Records.All(s, ms.Take(6).ToList()).First(b => b.Label == "Most kills").M == ms[1], "a tie keeps the earlier match");
+                Ok(Records.Set(s, ms[4]).Count == 0 && Records.Set(s, ms[6]).Any(b => b.Label == "Most kills") && !Records.Set(s, ms[5]).Any(b => b.Label == "Most kills"), "records need five earlier matches and a better number");
+                Ok(Records.All(s, ms).All(b => b.Label != "Most last hits"), "no farm records in Street Brawl");
+                string text = Discord.Summary(s, ms[6], s.Me(ms[6])); Ok(text.Contains("best KDA ratio (") && text.Contains("most kills (9)") && !Discord.Summary(s, ms[6], ms[6].Players[1]).Contains("personal best"), "bests in the Discord text, for you only");
+                foreach (int page in new[] { 0, 1, 2 }) { int k = page; using (var b = Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = k }, () => { }, q => { }), null)) Ok(b.Height > 300, "home page " + k + " from few matches"); }
+                using (var b = Canvas.ToBitmap(1, c => c.Report(s, ms[6], s.Me(ms[6]), q => { }, 4, q => { }), null)) Ok(b.Height > 300, "timeline with no fights");
+                ms[6].Players[2].Deaths.Clear(); using (var b = Canvas.ToBitmap(1, c => c.Report(s, ms[6], s.Me(ms[6]), q => { }, 4, q => { }), null)) Ok(b.Height > 200, "timeline with no deaths");
+                var hits = new List<Hit>(); int opened = 0; using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 2 }, () => { }, q => opened++), hits)) { hits.Last(h => h.Click != null).Click(); Ok(opened == 1, "clicking a best opens its match"); }
+                hits.Clear(); using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 2 }, null, null), hits)) Ok(hits.All(h => h.Click == null), "the shared bests page has nothing to click");
+                for (int i = 0; i < 2000; i++) { var x = Made(1000 + i, 4, 1 + i % 28, i % 9); s.Matches[x.Id] = x; }
+                var w = System.Diagnostics.Stopwatch.StartNew(); Records.Set(s, s.Matches[2999]); Console.WriteLine("Personal bests over 2,000 matches: " + w.ElapsedMilliseconds + " ms"); Ok(w.ElapsedMilliseconds < 1000, "personal bests stay quick with many matches");
+            }
+            finally { Program.Demo = demo; Directory.Delete(dir, true); }
         }
 
         /// <summary>Settings and match files: safe writes, a damaged file, removing and restoring, and search.</summary>

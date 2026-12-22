@@ -124,6 +124,8 @@ namespace DeadlockReport
     }
 
     class Objective { public int T, Team, Id; }
+    /// <summary>A mid boss kill; Team is the side that got the reward.</summary>
+    class MidBoss { public int T, Team; }
     class Round { public int Dur, Winner; }
 
     class Match
@@ -131,6 +133,7 @@ namespace DeadlockReport
         public long Id; public int Dur, Outcome, Winner, Mode, MatchMode; public DateTime Start;
         public List<Player> Players = new List<Player>();
         public List<Objective> Objectives = new List<Objective>();
+        public List<MidBoss> MidBosses = new List<MidBoss>();
         public List<Round> Rounds = new List<Round>();
         public float PathStep, PathRes;
 
@@ -182,6 +185,7 @@ namespace DeadlockReport
             }
             if (m.Dur <= 0 || m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
             foreach (var o in i.Subs(11)) m.Objectives.Add(new Objective { T = (int)o.U(2), Id = (int)o.U(9), Team = (int)o.U(10) });
+            foreach (var o in i.Subs(19)) m.MidBosses.Add(new MidBoss { Team = (int)o.U(2), T = (int)o.U(3) });
             foreach (var r in i.Subs(33)) m.Rounds.Add(new Round { Dur = (int)r.U(1), Winner = (int)r.U(2) });
             Matrix(m, i.Sub(13));
             var paths = i.Sub(12);
