@@ -10,7 +10,7 @@ namespace DeadlockReport
     class Hit { public RectangleF R; public string Tip; public Action Click; }
 
     /// <summary>What the overview page is showing: the page (see Canvas.HomeNames), the mode filter and how heroes are sorted.</summary>
-    class OverviewState { public string Mode = "all", Sort = "net"; public int Page, Hero; public bool AllHeroes; }
+    class OverviewState { public string Mode = "all", Sort = "net", Period = "all"; public int Page, Hero; public bool AllHeroes; }
 
     /// <summary>Draws reports in logical units (1000 wide). The window and the Discord image share this code.</summary>
     partial class Canvas
@@ -225,7 +225,7 @@ namespace DeadlockReport
             add("dead", "Time dead", -1, q => Analysis.DeadTime(m, q), v => Analysis.Clock((int)v));
             if (!m.Brawl) { add("spm", "Souls / min", 1, q => q.Net / mins, Analysis.N); add("lh", "Last hits", 1, q => q.LastHits, Analysis.N); }
             if (Analysis.Accuracy(p) >= 0) add("accuracy", "Accuracy", 1, Analysis.Accuracy, Analysis.Pct);
-            add("healing", "Healing done", 1, q => q.Cur(St.Healing), Analysis.N);
+            add("healing", "Healing done", 0, q => q.Cur(St.Healing), Analysis.N);
             add("tpm", "Damage taken / min", 0, q => q.Cur(St.Taken) / mins, Analysis.N);
             return l.Take(8).ToList();
         }
@@ -247,7 +247,7 @@ namespace DeadlockReport
         float MatchOverview(SteamData s, Match m, Player p, Player me, float y, Action<Player> pick, Action allTips, Action openBuild)
         {
             const float H = 220, GW = 300;
-            y = BestStrip(s, m, p, y);
+            y = FocusStrip(s, m, p, y); y = BestStrip(s, m, p, y);
             // grade
             Panel(Pad, y, GW, H);
             string nm = s.NameOf(p); Color gc = GradeColor(p.Score);
@@ -283,6 +283,7 @@ namespace DeadlockReport
             }
             y += H + Theme.Gap;
 
+            y = AgainstUsual(s, m, p, y);
             y = TipCards(m, p, y, 2, allTips) + Theme.Gap;
             float bp = BuildPeek(s, m, p, y, openBuild);
             if (bp > y) y = bp + Theme.Gap;
@@ -940,12 +941,13 @@ namespace DeadlockReport
         public static string ModeKey(Match m) { return m.Brawl ? "brawl" : m.Mode == 1 ? "standard" : "other"; }
         public static string ModeLabel(string k) { return k == "brawl" ? "Street Brawl" : k == "standard" ? "Standard" : k == "other" ? "Other modes" : "All modes"; }
 
-        /// <summary>Your matches under the page's mode filter, newest first.</summary>
-        public static List<Match> Mine(SteamData s, OverviewState st)
+        static List<Match> InMode(SteamData s, OverviewState st)
         {
             var all = s.Matches.Values.Where(m => s.Me(m) != null).OrderByDescending(m => m.Start).ToList();
             return st.Mode == "all" || !all.Any(m => ModeKey(m) == st.Mode) ? all : all.Where(m => ModeKey(m) == st.Mode).ToList();
         }
+        /// <summary>Your matches under the page's mode and time filters, newest first. A filter that leaves nothing is ignored.</summary>
+        public static List<Match> Mine(SteamData s, OverviewState st) { var l = InMode(s, st); var p = InPeriod(l, st.Period); return p.Count > 0 ? p : l; }
 
         /// <summary>The home page: totals, playstyle, form, calendar, heroes, stat tables and habits.</summary>
         public float Overview(SteamData s, OverviewState st, Action changed, Action<Match> open)
@@ -961,7 +963,7 @@ namespace DeadlockReport
             }
             var modes = all.GroupBy(ModeKey).OrderByDescending(q => q.Count()).Select(q => q.Key).ToList();
             string mode = st.Mode != "all" && !modes.Contains(st.Mode) ? "all" : st.Mode;
-            var ms = all.Where(m => mode == "all" || ModeKey(m) == mode).ToList(); var ps = ms.Select(s.Me).ToList(); int n = ms.Count;
+            var inMode = InMode(s, st); var ms = Mine(s, st); string period = ms.Count < inMode.Count ? st.Period : "all"; var ps = ms.Select(s.Me).ToList(); int n = ms.Count;
             int wins = ms.Where((m, i) => m.Won(ps[i].Team) == true).Count(), losses = ms.Where((m, i) => m.Won(ps[i].Team) == false).Count();
             double imp = ps.Average(p => p.Score);
 
@@ -972,7 +974,7 @@ namespace DeadlockReport
             var fav = ps.GroupBy(p => p.Hero).OrderByDescending(q => q.Count()).First().Key;
             Icon(Assets.HeroIcon(fav), Pad + 20, y + 20, 92, Assets.Hero(fav));
             Text(s.NameOf(ps[0]) ?? "Your overview", Pad + 132, y + 50, 28, true, Theme.Ink, -1, 330);
-            Text(n + " match" + (n == 1 ? "" : "es") + "  ·  " + ModeLabel(mode) + "  ·  " + ms[n - 1].Start.ToString("d MMM") + " – " + ms[0].Start.ToString("d MMM yyyy"), Pad + 132, y + 86, 13.5f, false, Theme.Dim, -1, 330);
+            Text(n + " match" + (n == 1 ? "" : "es") + "  ·  " + ModeLabel(mode) + "  ·  " + (period == "session" ? ms[n - 1].Start.ToString("ddd d MMM") : ms[n - 1].Start.ToString("d MMM") + " – " + ms[0].Start.ToString("d MMM yyyy")), Pad + 132, y + 86, 13.5f, false, Theme.Dim, -1, 330);
             var big = new[]
             {
                 new[] { wins + "–" + losses, "Record", "Wins and losses" + (n - wins - losses > 0 ? ", plus " + (n - wins - losses) + " without a result" : "") + "." },
@@ -992,13 +994,18 @@ namespace DeadlockReport
             y += H + Theme.Gap;
 
             if (changed != null) y = TabStrip(y, HomeNames, st.Page, i => { st.Page = i; changed(); }) + Theme.Gap;
-            // mode filter
-            if (changed != null && modes.Count > 1)
+            if (changed != null && st.Page == GuidePageIndex) return GuidePage(y) + Pad;
+            // mode and time filters, on one line when they fit
+            if (changed != null)
             {
-                var keys = new[] { "all" }.Concat(modes).ToList();
-                y = Pills(Pad, y, keys.Select(k => ModeLabel(k) + "  " + (k == "all" ? all.Count : all.Count(m => ModeKey(m) == k))).ToList(), keys.IndexOf(mode), i => { st.Mode = keys[i]; changed(); }, 13) + Theme.Gap;
+                var keys = new[] { "all" }.Concat(modes).ToList(); var names = keys.Select(k => ModeLabel(k) + "  " + Mine(s, new OverviewState { Mode = k, Period = period }).Count).ToList();
+                var times = periods.Where(k => { int c = InPeriod(inMode, k).Count; return k == "all" || c > 0 && c < inMode.Count; }).ToList(); var tn = times.Select(k => PeriodLabel(k)).ToList();
+                Func<List<string>, float, float> wide = (l, px) => l.Sum(q => Width(q, px, true) + 28) + 8 * (l.Count - 1); bool both = modes.Count > 1 && times.Count > 1, line = both && wide(names, 13) + wide(tn, 13) + 24 <= W - 2 * Pad; float top = y;
+                if (modes.Count > 1) y = Pills(Pad, y, names, keys.IndexOf(mode), i => { st.Mode = keys[i]; changed(); }, 13) + (both && !line ? 8 : Theme.Gap);
+                if (times.Count > 1) y = Pills(Pad, line ? top : y, tn, Math.Max(0, times.IndexOf(period)), i => { st.Period = times[i]; changed(); }, 13, 34, line ? 1 : -1, W - Pad) + Theme.Gap;
             }
 
+            if (changed != null && st.Page == 0) y = HomeCards(s, inMode, y, st, changed, open) + Theme.Gap;
             if (st.Page == HeroPageIndex) return HeroPage(s, ms, y, st, changed, open) + Pad;
             if (st.Page == 2) return PlayersPage(s, ms, y) + Pad;
             if (st.Page == 3) return BestsPage(s, ms, y, open) + Pad;
@@ -1025,26 +1032,22 @@ namespace DeadlockReport
             y = Form(ms, ps, y, open) + Theme.Gap;
 
             // what keeps coming up
-            var ins = ms.SelectMany((m, i) => Analysis.For(m, ps[i])).ToList();
-            float half = (W - 2 * Pad - Theme.Gap) / 2;
-            int most = Math.Max(1, ins.GroupBy(i => i.Good).Select(q => Math.Min(5, q.GroupBy(i => i.Key).Count(z => z.Count() > 1 || n < 4))).DefaultIfEmpty(1).Max());
+            var habits = Patterns.Find(ms, ps).OrderByDescending(q => q.Games).ToList(); float half = (W - 2 * Pad - Theme.Gap) / 2; int most = Math.Max(1, Math.Max(Math.Min(6, habits.Count(q => q.Good)), Math.Min(6, habits.Count(q => !q.Good))));
             float h = 58 + most * 30;
             for (int side = 0; side < 2; side++)
             {
-                bool good = side == 0;
-                var top = ins.Where(i => i.Good == good).GroupBy(i => i.Key).Select(q => new { q.Key, C = q.Count() }).Where(q => q.C > 1 || n < 4).OrderByDescending(q => q.C).Take(5).ToList();
-                float bx2 = Pad + side * (half + Theme.Gap);
+                bool good = side == 0; var top = habits.Where(q => q.Good == good).Take(6).ToList(); float bx2 = Pad + side * (half + Theme.Gap);
                 Panel(bx2, y, half, h);
-                Header(bx2, y, half, good ? "Strengths that keep showing up" : "Keeps coming up: work on these");
+                Header(bx2, y, half, good ? "Strengths that keep showing up" : "Keeps coming up", good || changed == null ? null : "click one to make it your focus");
                 float ty = y + 64;
                 if (top.Count == 0) Text("No repeated pattern yet.", bx2 + 16, ty, 13, false, Theme.Dim);
                 foreach (var q in top)
                 {
-                    Text(Label(q.Key, good), bx2 + 16, ty, 13.5f, false, Theme.Ink, -1, half - 230);
-                    Box(bx2 + half - 196, ty - 4, 120, 8, 4, Theme.Raised);
-                    Box(bx2 + half - 196, ty - 4, Math.Max(8, 120f * q.C / n), 8, 4, good ? Theme.Win : Theme.Award);
-                    Text(q.C + " of " + n, bx2 + half - 16, ty, 13, false, Theme.Dim, 1);
-                    Hot(bx2, ty - 14, half, 28, "Came up in " + q.C + " of these " + n + " matches.", null);
+                    string key = q.Key, count = q.Games + " of " + q.Of + (q.Where == "games" ? "" : " Standard"); var a = HeroReport.Advice(key, good);
+                    Text(Label(key, good), bx2 + 16, ty, 13.5f, !good && key == Focus.Key && changed != null, Theme.Ink, -1, half - 260);
+                    Box(bx2 + half - 226, ty - 4, 100, 8, 4, Theme.Raised); Box(bx2 + half - 226, ty - 4, Math.Max(8, 100f * q.Games / q.Of), 8, 4, good ? Theme.Win : Theme.Award);
+                    Text(count, bx2 + half - 16, ty, Fit(count, 13, false, 104), false, Theme.Dim, 1);
+                    Hot(bx2, ty - 14, half, 28, a[0] + (a[1] == "" ? "" : "\nTry: " + a[1]) + "\nRecord when it happened: " + q.W + "–" + q.L, good || changed == null ? (Action)null : () => { Focus.Set(key); changed(); });
                     ty += 30;
                 }
             }
@@ -1341,7 +1344,7 @@ namespace DeadlockReport
                 float ry = y + 46 + 6;
                 foreach (var r in gr.Rows)
                 {
-                    Text(r[0], x + 16, ry + 15, 12, false, Theme.Dim, -1, cw - 100);
+                    Text(r[0], x + 16, ry + 15, Fit(r[0], 12, false, cw - 100), false, Theme.Dim);
                     Text(r[1], x + cw - 16, ry + 15, 12.5f, true, Theme.Ink, 1, 110);
                     if (r[2] != null) Hot(x, ry, cw, 30, r[2], null);
                     ry += 30;

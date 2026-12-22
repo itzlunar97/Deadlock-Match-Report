@@ -199,6 +199,11 @@ namespace DeadlockReport
                     foreach (var q in HeroReport.Played(s, Canvas.Mine(s, new OverviewState())))
                     { int hero = q.Key; look(c => c.Overview(s, new OverviewState { Page = Canvas.HeroPageIndex, Hero = hero }, () => { }, v => { })); look(c => c.Overview(s, new OverviewState { Page = Canvas.HeroPageIndex, Hero = hero }, null, null)); }
                     for (int t = 0; t < Canvas.HomeNames.Length; t++) { int pg = t; look(c => c.Overview(s, new OverviewState { Page = pg }, () => { }, q => { })); }
+                    var fk = Focus.Key; var newest = s.Matches.Values.OrderByDescending(q => q.Start).ToList(); if (newest.Count > 6)
+                    {
+                        Focus.Key = "deadobj"; Focus.Since = newest[6].Start.AddMinutes(-1); look(c => c.Overview(s, new OverviewState { Period = "session" }, () => { }, q => { })); look(c => c.Overview(s, new OverviewState { Page = Canvas.HeroPageIndex }, () => { }, q => { }));
+                        Focus.Key = "nemesis"; foreach (var m in newest.Take(4)) { var who = s.Me(m) ?? m.Players[0]; look(c => { c.OpenHero = h => { }; return c.Report(s, m, who, q => { }, 0, q => { }); }); } Focus.Key = fk;
+                    }
                     Ok(bad == 0, font + " size " + z + ": " + bad + " text overlaps, such as " + first);
                 }
                 foreach (var p in Look.Presets) { Theme.Apply(new Look { C = p.C }); Ok(Look.Contrast(Theme.Dim, Theme.Card) >= 7, p.Name + " small text contrast " + Look.Contrast(Theme.Dim, Theme.Card).ToString("0.0")); }
@@ -261,6 +266,7 @@ namespace DeadlockReport
                 var hits = new List<Hit>(); int opened = 0; using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 3 }, () => { }, q => opened++), hits)) { hits.Last(h => h.Click != null).Click(); Ok(opened == 1, "clicking a best opens its match"); }
                 hits.Clear(); using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 3 }, null, null), hits)) Ok(hits.All(h => h.Click == null), "the shared bests page has nothing to click");
                 HeroPages(s, ms);
+                Work(s);
                 for (int i = 0; i < 2000; i++) { var x = Made(1000 + i, 4, 1 + i % 28, i % 9); s.Matches[x.Id] = x; }
                 var w = System.Diagnostics.Stopwatch.StartNew(); Records.Set(s, s.Matches[2999]); Console.WriteLine("Personal bests over 2,000 matches: " + w.ElapsedMilliseconds + " ms"); Ok(w.ElapsedMilliseconds < 1000, "personal bests stay quick with many matches");
                 w.Restart(); var lots = HeroReport.For(s, Canvas.Mine(s, new OverviewState()), 1); Console.WriteLine("Hero report over 2,000 matches: " + w.ElapsedMilliseconds + " ms"); Ok(lots.Games > 1900 && w.ElapsedMilliseconds < 3000, "hero report stays quick with many matches");
@@ -304,15 +310,54 @@ namespace DeadlockReport
             Ok(Discord.OverviewSummary(s, st).Contains("**Results:**"), "hero page as text");
         }
 
+        /// <summary>The focus, sessions, time filters and a match against your usual.</summary>
+        static void Work(SteamData real)
+        {
+            string key = Focus.Key; var since = Focus.Since; var saved = Focus.Changed; int saves = 0; var s = new SteamData(null, real.Store) { MyAccounts = new List<long> { 100 } }; var now = DateTime.Now;
+            try
+            {
+                // ten matches: five in one sitting an hour ago, two on the day before, three last month; the player's damage is low in every other one
+                double[] hoursAgo = { 1, 1.5, 2, 2.5, 3, 26, 27, 900, 901, 902 };
+                for (int i = 0; i < 10; i++)
+                {
+                    var m = Made(i + 1, i == 1 ? 1 : 4, 1, 2); m.Start = now.AddHours(-hoursAgo[i]); m.Winner = i % 2;
+                    foreach (var p in m.Players) { Stat(p, St.Damage, 3000); p.K = 2; } if (i % 2 == 0) Stat(m.Players[0], St.Damage, 600); m.Players[0].Score = i % 2 == 0 ? 40 : 60; s.Matches[m.Id] = m;
+                }
+                var all = Canvas.Mine(s, new OverviewState());
+                var x = Session.For(s, all); Ok(x.Ms.Count == 5 && x.W == 3 && x.L == 2 && x.Earlier == 5 && x.Best.Id == 2 && x.Length.TotalMinutes > 49 && x.Length.TotalMinutes < 51, "a session is a run of matches without a long break, and its time leaves the breaks out");
+                Ok(Canvas.Mine(s, new OverviewState { Period = "session" }).Count == 5 && Canvas.Mine(s, new OverviewState { Period = "7" }).Count == 7 && Canvas.Mine(s, new OverviewState { Period = "30" }).Count == 7 && Canvas.Mine(s, new OverviewState { Period = "7", Mode = "standard" }).Count == 1, "time and mode filters");
+                using (var bmp = new System.Drawing.Bitmap(10, 10)) using (var g = System.Drawing.Graphics.FromImage(bmp)) { var c = new Canvas(g) { Texts = new List<KeyValuePair<string, System.Drawing.RectangleF>>() }; c.Overview(s, new OverviewState { Period = "session" }, () => { }, q => { }); Ok(c.Texts.Any(q => q.Key == "All modes  5"), "mode buttons count only the chosen time"); }
+                foreach (var m in s.Matches.Values) m.Start = m.Start.AddDays(-60); Ok(Canvas.Mine(s, new OverviewState { Period = "7" }).Count == 10, "a filter that leaves nothing is ignored"); foreach (var m in s.Matches.Values) m.Start = m.Start.AddDays(60);
+                Ok(Discord.OverviewSummary(s, new OverviewState { Period = "session" }).Contains("in one session on") && Discord.OverviewSummary(s, new OverviewState { Period = "7" }).Contains("last 7 days") && !Discord.OverviewSummary(s, new OverviewState()).Contains("session"), "the text says which matches it covers");
+
+                Focus.Changed = () => saves++; Focus.Set("damage"); Ok(saves == 1 && Focus.Results(s, false).Count == 0 && Focus.Results(s, true).Count == 10, "a new focus starts from now");
+                Focus.Since = now.AddHours(-2.75); var after = Focus.Results(s, false); var before = Focus.Results(s, true);
+                Ok(after.Count == 4 && after.Count(r => r.CameUp) == 2 && after[0].CameUp && !after[1].CameUp && before.Count == 6 && before.Count(r => r.CameUp) == 3, "the focus is checked in every match since it was chosen");
+                Focus.Key = "lane"; Ok(Focus.Results(s, false).Count == 1 && Focus.Of(s, s.Matches[1]) == null, "a lane focus only counts Standard matches"); Focus.Key = "damage";
+                string code = Focus.Encode(); Focus.Key = ""; Focus.Decode(code); Ok(Focus.Key == "damage" && Math.Abs((Focus.Since - now.AddHours(-2.75)).TotalSeconds) < 1, "the focus is remembered");
+                foreach (string bad in new[] { "", "damage", "damage|x", "damage|-5", "nonsense|638000000000000000", "a|b|c", null }) { Focus.Decode(bad); Ok(Focus.Key == "", "a damaged focus setting is ignored: " + bad); }
+
+                var hits = new List<Hit>(); int redraws = 0; Action home = () => { using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState(), () => redraws++, q => { }), hits)) { } };
+                home(); hits.First(h => h.Tip != null && h.Tip.StartsWith(HeroReport.Advice("damage", false)[0]) && h.Click != null).Click(); Ok(Focus.Key == "damage" && redraws == 1, "a mistake can be picked from the home page");
+                Focus.Since = now.AddHours(-2.75); home(); Ok(hits.Count(h => h.Tip != null && h.Tip.EndsWith("avoided")) == 2, "the focus card marks each match"); hits.First(h => h.Tip != null && h.Tip.StartsWith("Clears this focus")).Click(); Ok(Focus.Key == "", "a focus can be cleared");
+                Focus.Set("damage"); using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState(), null, null), hits)) Ok(hits.All(h => h.Click == null && (h.Tip == null || !h.Tip.Contains("focus"))), "a shared overview keeps your focus to yourself");
+
+                int n; var us = HeroReport.Against(s, s.Matches[1], out n); var dmg = us.First(z => z.Name.StartsWith("Hero damage")); Ok(n == 8 && us[0].Name == "Impact" && dmg.Verdict == -1 && Math.Abs(dmg.Mine - 60) < .01 && Math.Abs(dmg.Lobby - 180) < .01, "a match against your usual, in the same mode");
+                Ok(HeroReport.Against(s, s.Matches[2], out n) == null && n == 0, "no comparison without three other games"); int opened = 0;
+                using (Canvas.ToBitmap(1, c => { c.OpenHero = h => opened = h; return c.Report(s, s.Matches[1], s.Matches[1].Players[0], q => { }, 0, q => { }); }, hits)) { } hits.Where(h => h.Click != null).ToList().ForEach(h => { if (h.R.Width < 220 && h.R.Height == 24) h.Click(); }); Ok(opened == 1, "the match page leads to the hero page");
+            }
+            finally { Focus.Key = key; Focus.Since = since; Focus.Changed = saved; }
+        }
+
         /// <summary>Settings and match files: safe writes, a damaged file, removing and restoring, and search.</summary>
         static void Files()
         {
             string dir = Path.Combine(Path.GetTempPath(), "dmr-files-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); bool demo = Program.Demo; Program.Demo = false; string log = ErrorLog.Dir; ErrorLog.Dir = dir;
             try
             {
-                var set = new Settings(dir) { SkipTag = "v9.9.9", Updates = 2, Webhook = "https://discord.com/api/webhooks/1/abc" }; bool failed = false; set.Failed = () => failed = true;
+                var set = new Settings(dir) { SkipTag = "v9.9.9", Updates = 2, Goal = "kp|638000000000000000", Webhook = "https://discord.com/api/webhooks/1/abc" }; bool failed = false; set.Failed = () => failed = true;
                 set.Save(); set.OnlineOk = true; set.Save(); var back = new Settings(dir);
-                Ok(!failed && back.SkipTag == "v9.9.9" && back.Updates == 2 && back.OnlineOk && back.Webhook == set.Webhook, "settings round trip");
+                Ok(!failed && back.SkipTag == "v9.9.9" && back.Goal == set.Goal && back.Updates == 2 && back.OnlineOk && back.Webhook == set.Webhook, "settings round trip");
                 Ok(!File.ReadAllText(Path.Combine(dir, "settings.txt")).Contains("webhooks/1/abc") && !File.Exists(Path.Combine(dir, "settings.txt.tmp")), "webhook is encrypted and no temporary file is left");
                 string sf = Path.Combine(dir, "settings.txt"), kept = File.ReadAllText(sf);
                 File.WriteAllText(sf, "look=DMR1;bg=000000;font=Segoe UI;side=left"); var up = new Settings(dir); Ok(up.Look.Font == Look.DefaultFont && up.Look.C[0].R == 0, "an old look gets the new font and keeps its colors");
@@ -337,6 +382,16 @@ namespace DeadlockReport
                 var s = new SteamData(null, store); Ok(s.Scan() == 2 && s.Unreadable == 1, "a damaged file doesn't stop the others");
                 Ok(s.Add(good, true) && s.Unreadable == 0 && File.ReadAllBytes(bad).SequenceEqual(good), "a good copy replaces the damaged file");
                 using (File.Open(bad, FileMode.Open, FileAccess.Read, FileShare.None)) { var locked = new SteamData(null, store); Ok(locked.Scan() == 2 && locked.Unreadable == 0, "a locked file is skipped, not called damaged"); }
+                // a long list is read on several cores and must give the same result; damaged ones must fail in a way the app handles
+                var many = Directory.GetFiles(saved, "*.meta").Take(14).ToList();
+                if (many.Count > 9)
+                {
+                    string wide = Path.Combine(dir, "wide"); Directory.CreateDirectory(wide); foreach (var f in many) File.Copy(f, Path.Combine(wide, Path.GetFileName(f))); File.WriteAllBytes(Path.Combine(wide, Path.GetFileName(many[3])), good.Take(700).ToArray());
+                    var fast = new SteamData(null, wide); Ok(fast.Scan(true) == many.Count - 1 && fast.Matches.Count == 0 && fast.Unreadable == 1, "reading many files at once"); fast.Commit(); Ok(fast.Scan() == 0 && fast.Matches.Values.All(q => q.Players.All(p2 => p2.Score > 0)), "each is scored and read once");
+                    var rnd = new Random(7); var plain = Decompress.Auto(good); int odd = 0, fine = 0;
+                    for (int i = 0; i < 1500; i++) { var d = (byte[])plain.Clone(); for (int k = 0; k < 3; k++) d[rnd.Next(i % 2 == 0 ? 400 : d.Length)] = (byte)rnd.Next(256); try { Match.Parse(d); fine++; } catch (InvalidDataException) { } catch (Exception e) { odd++; Console.WriteLine(e); } }
+                    Ok(odd == 0 && fine > 50, "damaged match data is refused cleanly (" + odd + " unexpected errors, " + fine + " still readable)");
+                }
                 var m = s.Matches.Values.First(); long id = m.Id;
                 s.Remove(id); Ok(!s.Matches.ContainsKey(id) && s.Scan() == 0, "a removed match stays away");
                 Ok(!s.Add(good, true) || m.Id != id, "adding a removed match again is refused");

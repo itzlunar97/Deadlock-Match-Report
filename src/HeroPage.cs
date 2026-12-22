@@ -24,7 +24,7 @@ namespace DeadlockReport
             y = Form(r.Ms, r.Ps, y, open);
             if (share) return y;
             y += Theme.Gap;
-            y = HeroHabits(r, false, y, open); y = HeroHabits(r, true, y, open);
+            y = HeroHabits(r, false, y, open, changed); y = HeroHabits(r, true, y, open, changed);
             y = HeroMoments(r, y) + Theme.Gap;
             float b = HeroBuild(s, r, y); if (b > y) y = b + Theme.Gap;
             y = FoePanels(s, r.Ms, y, "on " + r.Name) + Theme.Gap;
@@ -126,7 +126,7 @@ namespace DeadlockReport
         static string Signed(double rel) { if (rel >= 3) return rel.ToString("0.0") + "×"; double d = Math.Round((rel - 1) * 100); return (d > 0 ? "+" : d < 0 ? "−" : "") + Math.Abs(d).ToString("0") + "%"; }
 
         /// <summary>Patterns over several games: what it means, what to try, how those games went and a match to look at.</summary>
-        float HeroHabits(HeroReport r, bool good, float y, Action<Match> open)
+        float HeroHabits(HeroReport r, bool good, float y, Action<Match> open, Action changed)
         {
             var l = r.Habits.Where(q => q.Good == good).Take(good ? 3 : 4).ToList();
             float x0 = Pad + 16, x1 = W - Pad - 16, tw = 560; string title = good ? "What you keep doing well" : "What keeps going wrong, and what to try";
@@ -151,7 +151,8 @@ namespace DeadlockReport
                 float bx = x0 + tw + 40, bw = x1 - bx; Color c = good ? Theme.Win : Theme.Award;
                 Text("In " + q.Games + " of " + q.Of + " " + q.Where, bx, ry + 19, 13, true, Theme.Ink); Box(bx, ry + 32, bw, 8, 4, Theme.Raised); Box(bx, ry + 32, Math.Max(8, bw * q.Games / q.Of), 8, 4, c);
                 string rec = q.W + "–" + q.L + " when it happened" + (q.OtherW + q.OtherL > 0 ? ", " + q.OtherW + "–" + q.OtherL + " when not" : ""); Text(rec, bx, ry + 56, Fit(rec, 12, false, bw), false, Theme.Dim);
-                if (open != null) { string lk = "Open the latest match  →"; float lw = Width(lk, 12.5f, true); Text(lk, bx, ry + 76, 12.5f, true, Theme.Accent); var m = q.Last; Hot(bx - 4, ry + 64, lw + 8, 24, m.Start.ToString("ddd d MMM, HH:mm"), () => open(m)); }
+                if (open != null) { string lk = "Open the latest match  →"; float lw = Width(lk, 12.5f, true); Text(lk, bx, ry + 76, 12.5f, true, Theme.Accent); var m = q.Last; Hot(bx - 4, ry + 64, lw + 8, 24, m.Start.ToString("ddd d MMM, HH:mm"), () => open(m));
+                    if (!good && changed != null) { var key = q.Key; if (Focus.Key == key) Pill("Your focus", x1, ry + 19, Theme.Accent, 11.5f, 1); else { const string fo = "Focus on this"; float fx = Fit(fo, 12.5f, true, bw - lw - 16); Link(fo, x1, ry + 76, () => { Focus.Set(key); changed(); }, "Track this: after every match the app tells you whether you avoided it.", 1, fx); } } }
                 ry += hs[i];
             }
             return y + h + Theme.Gap;
@@ -236,17 +237,12 @@ namespace DeadlockReport
 
         float HeroGuide(HeroReport r, float y)
         {
-            var l = new[]
+            return Terms("How to read this page", new[]
             {
-                new[] { "Impact and grade", "One score for the whole match: damage, kills, staying alive, objectives, ally healing and, in Standard, souls. 50 is the average player in that lobby. S is 72 and up, A 60, B 48, C 38." },
-                new[] { "The lobby", "The other players in the same match. Comparing with them is fairer than fixed targets, because every match runs at a different pace." },
+                new[] { "Impact and grade", "One score for the whole match, where 50 is the average player in that lobby. S is 72 and up, A 60, B 48, C 38." },
                 new[] { "Reading", "15% or more better than the lobby is a Strength, 15% or more worse is Work on. Hero norm means it's low for the lobby but usual for " + r.Name + ", such as a support's damage. By items means it follows from what you buy." },
                 new[] { "Few games", "One match can swing an average a lot. Use this page to choose what to watch for next game, and check again after five more." }
-            };
-            float tx = Pad + 190, tw = W - Pad - 20 - tx; var hs = l.Select(q => Math.Max(20, Tall(q[1], tw, 12.5f)) + 12).ToList(); float h = 46 + 12 + hs.Sum() + 2, ry = y + 58;
-            Card(y, h); Header(Pad, y, W - 2 * Pad, "How to read this page");
-            for (int i = 0; i < l.Length; i++) { Text(l[i][0], Pad + 16, ry + 7, 13, true, Theme.Ink, -1, 160); Wrapped(l[i][1], tx, ry, tw, 12.5f, Theme.Soft); ry += hs[i]; }
-            return y + h;
+            }, y, "every term is explained on the Guide page");
         }
     }
 }

@@ -12,7 +12,20 @@ New:
   - **What keeps going wrong, and what to try:** repeated mistakes with an explanation, one thing to try, your record with and without them, and a link to the latest match. Lane and farm mistakes are counted against Standard games only.
   - When you deal your damage, when and how you die, your usual build in buying order, enemy heroes, and the main lesson from each game.
   - Every page says how far to trust it, based on how many games you have. Under three games it doesn't judge you at all.
+- **Your focus:** pick one mistake to work on, from the home page or a hero's page. After every match the app tells you whether you avoided it, and keeps score of the matches since you chose it.
+- **Last session:** how your latest sitting went next to your usual level, with your best match and what came up most.
+- **Time filter:** see the home pages for all time, the last 30 or 7 days, or only the last session. Copy image and Post to Discord share whatever you've picked.
+- **Against your usual:** the match overview compares the match with your average on the same hero and mode, once you have three other games.
+- **Guide page:** every grade, number and mistake the app talks about, explained in plain words in one place.
 - Copy image, Post to Discord and Copy as text work on the Heroes page too.
+
+Better:
+
+- **Faster with many matches.** With 600 saved, the home page draws about three times as fast, and match files are read on several processor cores at startup.
+- "Keeps coming up" no longer lists filler tips from good matches, counts lane and farm mistakes against Standard games only, and explains each mistake when you point at it.
+- Healing is no longer marked good or bad on the match overview, because it mostly follows from your items.
+- Page Up, Page Down, Home, End and the arrow keys scroll the page.
+- Damaged match files are always skipped cleanly, tested with tens of thousands of corrupted ones.
 
 ## 1.4.0 (2026-12-21)
 

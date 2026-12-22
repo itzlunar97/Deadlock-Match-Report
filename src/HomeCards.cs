@@ -1,0 +1,181 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+
+namespace DeadlockReport
+{
+    /// <summary>The home page's last session and focus cards, the time filter, the guide, and a match against your usual.</summary>
+    partial class Canvas
+    {
+        /// <summary>Set by the window: opens the Heroes page on a hero.</summary>
+        public Action<int> OpenHero;
+        public const int GuidePageIndex = 4;
+        static readonly string[] periods = { "all", "30", "7", "session" };
+        public static string PeriodLabel(string k) { return k == "30" ? "Last 30 days" : k == "7" ? "Last 7 days" : k == "session" ? "Last session" : "All time"; }
+        /// <summary>ms is newest first.</summary>
+        static List<Match> InPeriod(List<Match> ms, string k)
+        {
+            return k == "session" ? Session.Latest(ms) : k == "30" || k == "7" ? ms.Where(m => m.Start >= DateTime.Now.AddDays(k == "7" ? -7 : -30)).ToList() : ms;
+        }
+
+        /// <summary>A small link; returns its width.</summary>
+        float Link(string t, float x, float mid, Action click, string tip = null, int align = -1, float px = 12.5f)
+        {
+            float w = Width(t, px, true); if (align == 1) x -= w; Text(t, x, mid, px, true, Theme.Accent); Hot(x - 4, mid - 12, w + 8, 24, tip, click); return w;
+        }
+
+        /// <summary>Last session on the left, your focus on the right.</summary>
+        float HomeCards(SteamData s, List<Match> all, float y, OverviewState st, Action changed, Action<Match> open)
+        {
+            float half = (W - 2 * Pad - Theme.Gap) / 2, x2 = Pad + half + Theme.Gap;
+            float h = Math.Max(SessionCard(s, all, Pad, y, half, 0, st, changed, open), FocusCard(s, all, x2, y, half, 0, changed, open));
+            SessionCard(s, all, Pad, y, half, h, st, changed, open); FocusCard(s, all, x2, y, half, h, changed, open);
+            return y + h;
+        }
+
+        /// <summary>With h 0 only measures. The two cards are then drawn at the height of the taller one.</summary>
+        float SessionCard(SteamData s, List<Match> all, float x, float y, float w, float h, OverviewState st, Action changed, Action<Match> open)
+        {
+            var q = Session.For(s, all); int n = q.Ms.Count; float tw = w - 32; const float px = 13;
+            string when = q.Ms[n - 1].Start.ToString("dddd d MMM"), len = (q.Length.TotalHours >= 1 ? (int)q.Length.TotalHours + " h " : "") + q.Length.Minutes + " min"; double d = q.Score - q.Before;
+            var say = new List<string>();
+            if (q.Earlier >= 5) say.Add(Math.Abs(d) < 3 ? "You played at your usual level (" + q.Before.ToString("0") + " impact over the matches before)." : "Your impact was " + Math.Abs(d).ToString("0") + (d > 0 ? " above" : " below") + " the " + q.Before.ToString("0") + " you averaged over the matches before." + (n < 4 ? " A few matches can do that by chance." : ""));
+            if (q.Habit != null) say.Add("What came up most: " + Label(q.Habit.Key, false).ToLowerInvariant() + ", in " + q.Habit.Games + " of " + q.Habit.Of + " " + q.Habit.Where + ".");
+            float need = 46 + 70 + say.Sum(t => Tall(t, tw, px) + 6) + 38; if (h == 0) return need;
+
+            Panel(x, y, w, h); Header(x, y, w, "Last session", when);
+            string[][] big = { new[] { q.W + "–" + q.L, n + (n == 1 ? " match" : " matches") }, new[] { Analysis.Grade(q.Score) + " " + q.Score.ToString("0"), "Avg grade" }, new[] { len, "Time in matches" } };
+            for (int i = 0; i < 3; i++)
+            {
+                float cx = x + 16 + i * (tw / 3); Color c = i == 0 ? (q.W > q.L ? Theme.Win : q.W < q.L ? Theme.Loss : Theme.Ink) : i == 1 ? GradeColor(q.Score) : Theme.Ink;
+                Text(big[i][0], cx, y + 70, Fit(big[i][0], 22, true, tw / 3 - 10), true, c); Text(big[i][1], cx, y + 95, 12, false, Theme.Dim);
+            }
+            float ry = y + 116; foreach (var t in say) ry += Wrapped(t, x + 16, ry, tw, px, Theme.Soft) + 6;
+            float ly = y + h - 22; var best = q.Best; var bp = s.Me(best);
+            if (open != null) Link("Best match: " + Assets.Hero(bp.Hero) + ", " + Analysis.Grade(bp.Score) + " " + bp.Score.ToString("0") + "  →", x + 16, ly, () => open(best), null, -1, 12);
+            if (st.Period != "session" && InPeriod(all, "session").Count < all.Count) Link("Only this session", x + w - 16, ly, () => { st.Period = "session"; changed(); }, "Shows every number on this page for these matches only.\nCopy image then shares just this session.", 1, 12);
+            return h;
+        }
+
+        float FocusCard(SteamData s, List<Match> all, float x, float y, float w, float h, Action changed, Action<Match> open)
+        {
+            const float px = 13; float tw = w - 32; bool draw = h > 0;
+            if (Focus.Key == "")
+            {
+                var recent = all.Take(20).ToList(); var top = Patterns.Find(recent, recent.Select(s.Me).ToList()).Where(q => !q.Good && q.Of >= 3).OrderByDescending(q => q.Games).Take(3).ToList();
+                string intro = top.Count == 0 ? "Once a mistake shows up in a few matches, you can pick it here and the app will tell you after every match whether you avoided it."
+                    : "Pick one mistake to work on. After every match the app tells you whether you avoided it.";
+                float th = Tall(intro, tw, px); if (!draw) return 46 + 14 + th + 8 + top.Count * 32 + 10;
+                Panel(x, y, w, h); Header(x, y, w, "Your focus", top.Count == 0 ? null : "from your last " + recent.Count + " matches"); Wrapped(intro, x + 16, y + 58, tw, px, Theme.Soft);
+                float ry = y + 58 + th + 8;
+                foreach (var q in top)
+                {
+                    var key = q.Key; HLine(x + 16, x + w - 16, ry, Theme.Line); string c = q.Games + " of " + q.Of; const string go = "Focus on this"; float gw = Width(go, 12.5f, true);
+                    Text(Label(key, false), x + 16, ry + 16, 13.5f, true, Theme.Ink, -1, tw - gw - 80); Text(c, x + w - 32 - gw, ry + 16, 12.5f, false, Theme.Dim, 1);
+                    Text(go, x + w - 16, ry + 16, 12.5f, true, Theme.Accent, 1); Hot(x, ry, w, 32, HeroReport.Advice(key, false)[0] + "\nTry: " + HeroReport.Advice(key, false)[1], () => { Focus.Set(key); changed(); }); ry += 32;
+                }
+                return h;
+            }
+            var res = Focus.Results(s, false); var old = Focus.Results(s, true); int hit = res.Count(r => r.CameUp), was = old.Count(r => r.CameUp); double now = res.Count == 0 ? 0 : hit / (double)res.Count, then = old.Count == 0 ? 0 : was / (double)old.Count;
+            string before = old.Count == 0 ? "" : "It came up in " + was + " of the " + old.Count + (old.Count == 20 ? " matches" : old.Count == 1 ? " match" : " matches") + " before that.";
+            string text = res.Count == 0 ? "No matches since you chose this. " + before + " Play one and this card says whether it happened again."
+                : "Avoided in " + (res.Count - hit) + " of " + res.Count + (res.Count == 1 ? " match" : " matches") + " since " + Focus.Since.ToString("d MMM") + ". " + before
+                + (res.Count < 5 ? "" : now <= then / 2 ? " That's working. Pick the next one when you're ready." : now >= then ? " No change yet: open one of the crossed matches and look at what happened just before." : " It's moving the right way.");
+            string tip = "Try: " + HeroReport.Advice(Focus.Key, false)[1]; float a = Tall(tip, tw, px), b = Tall(text, tw, px), dots = res.Count == 0 ? 0 : 34;
+            if (!draw) return 46 + 36 + a + 8 + dots + b + 12;
+            Panel(x, y, w, h); Header(x, y, w, "Your focus"); Link("Choose another", x + w - 16, y + 23, () => { Focus.Set(""); changed(); }, "Clears this focus and suggests what to pick next.", 1, 12);
+            Text(Label(Focus.Key, false), x + 16, y + 66, 16, true, Theme.Ink, -1, tw); Hot(x + 16, y + 52, tw, 28, HeroReport.Advice(Focus.Key, false)[0], null);
+            float ty = y + 82; ty += Wrapped(tip, x + 16, ty, tw, px, Theme.Ink) + 8;
+            float dx = x + 16; int fit = (int)(tw / 28);
+            foreach (var r in res.Take(fit).Reverse())
+            {
+                var m = r.M; Color c = r.CameUp ? Theme.Loss : Theme.Win; Box(dx, ty, 22, 22, 11, Theme.Mix(Theme.Card, c, .25)); Mark(dx + 11, ty + 11, !r.CameUp, c);
+                Hot(dx, ty, 24, 24, m.Start.ToString("ddd d MMM") + ", " + Assets.Hero(s.Me(m).Hero) + ": " + (r.CameUp ? "it came up. " + r.Detail : "avoided"), open == null ? (Action)null : () => open(m)); dx += 28;
+            }
+            Wrapped(text, x + 16, ty + dots, tw, px, Theme.Soft); return h;
+        }
+        /// <summary>A tick or a cross, so the result never rests on color alone.</summary>
+        void Mark(float cx, float cy, bool tick, Color c)
+        {
+            using (var p = new Pen(c, 2.2f))
+                if (tick) g.DrawLines(p, new[] { new PointF(cx - 4.5f, cy), new PointF(cx - 1.2f, cy + 3.4f), new PointF(cx + 4.8f, cy - 3.6f) });
+                else { g.DrawLine(p, cx - 3.6f, cy - 3.6f, cx + 3.6f, cy + 3.6f); g.DrawLine(p, cx - 3.6f, cy + 3.6f, cx + 3.6f, cy - 3.6f); }
+        }
+
+        /// <summary>On a match played since the focus was chosen: whether the mistake came up.</summary>
+        float FocusStrip(SteamData s, Match m, Player p, float y)
+        {
+            if (Still || p != s.Me(m)) return y; var r = Focus.Of(s, m); if (r == null) return y;
+            const float H = 46; Card(y, H); Color c = r.CameUp ? Theme.Loss : Theme.Win;
+            float x = Pad + 16 + Caps("Your focus", Pad + 16, y + H / 2, 11.5f, Theme.Soft) + 18; string t = Label(Focus.Key, false); Text(t, x, y + H / 2, 13.5f, true, Theme.Ink); x += Width(t, 13.5f, true) + 12;
+            x += Pill(r.CameUp ? "Came up" : "Avoided", x, y + H / 2, c, 12) + 12; string d = r.CameUp ? r.Detail : "Not in this match. Well done."; Text(d, x, y + H / 2, 12.5f, false, Theme.Dim, -1, W - Pad - 16 - x);
+            Hot(Pad, y, W - 2 * Pad, H, (d + "\n" + HeroReport.Advice(Focus.Key, false)[0]).Trim(), null); return y + H + Theme.Gap;
+        }
+
+        /// <summary>This match next to your average on the same hero and mode, once there are three other games to average.</summary>
+        float AgainstUsual(SteamData s, Match m, Player p, float y)
+        {
+            if (p != s.Me(m)) return y; int n; var l = HeroReport.Against(s, m, out n); if (l == null) return y;
+            string hero = Assets.Hero(p.Hero); var up = l.Skip(1).Where(z => z.Verdict == 1).OrderByDescending(z => Math.Abs(Math.Log(Math.Max(.05, z.Rel)))).FirstOrDefault(); var down = l.Skip(1).Where(z => z.Verdict == -1).OrderByDescending(z => Math.Abs(Math.Log(Math.Max(.05, z.Rel)))).FirstOrDefault();
+            double d = l[0].Mine - l[0].Lobby; string text = (Math.Abs(d) < 5 ? "About your usual level on " + hero + "." : d > 0 ? "Better than your usual " + hero + " game." : "Below your usual " + hero + " game.")
+                + (up == null ? "" : " Most improved: " + up.Topic.ToLowerInvariant() + ".") + (down == null ? "" : " Furthest below: " + down.Topic.ToLowerInvariant() + ".");
+            const float H = 156; float cw = (W - 2 * Pad) / (float)l.Count; Card(y, H); Header(Pad, y, W - 2 * Pad, "Against your usual " + hero, "Average of your " + n + " other " + ModeLabel(ModeKey(m)) + " games on " + hero);
+            for (int i = 0; i < l.Count; i++)
+            {
+                var z = l[i]; float x = Pad + i * cw, tx = x + 16; if (i > 0) VLine(x, y + 58, y + 114, Theme.Line); Color c = z.Verdict == 1 ? Theme.Win : z.Verdict == -1 ? Theme.Loss : Theme.Dim;
+                Text(z.Name, tx, y + 62, Fit(z.Name, 12, false, cw - 22), false, Theme.Dim); Text(z.Fmt(z.Mine), tx, y + 84, 19, true, Theme.Ink); string u = "usual " + z.Fmt(z.Lobby);
+                if (z.Verdict != 0) Tri(tx, y + 107, 8, z.Mine > z.Lobby, c); Text(u, tx + (z.Verdict != 0 ? 13 : 0), y + 107, Fit(u, 12, z.Verdict != 0, cw - 34), z.Verdict != 0, c);
+                Hot(x, y + 46, cw, 74, z.Name + ": " + z.Fmt(z.Mine) + " here, " + z.Fmt(z.Lobby) + " usually.\n" + z.Means, null);
+            }
+            float lw = OpenHero == null || Still ? 0 : Link("Your " + hero + " page  →", W - Pad - 16, y + H - 22, () => OpenHero(p.Hero), null, 1) + 20;
+            Text(text, Pad + 16, y + H - 22, Fit(text, 13, false, W - 2 * Pad - 32 - lw), false, Theme.Soft); return y + H + Theme.Gap;
+        }
+
+        // ---- guide ----
+        /// <summary>A card of terms with an explanation beside each.</summary>
+        float Terms(string title, IEnumerable<string[]> rows, float y, string note = null)
+        {
+            var l = rows.ToList(); float tx = Pad + 230, tw = W - Pad - 20 - tx; var hs = l.Select(q => Math.Max(20, Tall(q[1], tw, 13)) + 12).ToList(); float h = 46 + 12 + hs.Sum() + 2, ry = y + 58;
+            Card(y, h); Header(Pad, y, W - 2 * Pad, title, note);
+            for (int i = 0; i < l.Count; i++) { Text(l[i][0], Pad + 16, ry + 8, Fit(l[i][0], 13, true, 206), true, Theme.Ink); Wrapped(l[i][1], tx, ry, tw, 13, Theme.Soft); ry += hs[i]; }
+            return y + h;
+        }
+        float GuidePage(float y)
+        {
+            y = Terms("Grades", new[]
+            {
+                new[] { "Impact", "One score for the whole match, built from damage, kills, staying alive, objectives, ally healing and, in Standard, souls. 50 is an average player in that lobby; twice the average in everything would be 100." },
+                new[] { "Grade", "Impact as a letter: S from 72, A from 60, B from 48, C from 38, D below that. A B is a solid game." },
+                new[] { "The lobby", "Everyone else in the same match. Comparing with them is fairer than a fixed target, because every match runs at its own pace." },
+                new[] { "MVP, 2nd, 3rd", "Valve's own awards from the match file. They can disagree with the grade, because Valve weighs things differently." }
+            }, y) + Theme.Gap;
+            y = Terms("Numbers", new[]
+            {
+                new[] { "K / D / A", "Kills, deaths and assists. The ratio is kills plus assists for every death." },
+                new[] { "Kill participation", "Share of your team's kills you got or helped with. 70% and up means you're there for most fights." },
+                new[] { "Hero damage", "Damage to enemy heroes only, not troopers or objectives. Expect less on supports and tanks." },
+                new[] { "Objective damage", "Damage to guardians, walkers, shrines, the mid boss and the Patron." },
+                new[] { "Damage taken", "Neither good nor bad on its own. A tank should take more, but only while staying alive." },
+                new[] { "Time dead", "Time spent waiting to respawn. Respawns get longer, so a late death costs far more than an early one." },
+                new[] { "Souls and last hits", "Your income in Standard. Street Brawl gives everyone the same, so it isn't judged there." }
+            }, y) + Theme.Gap;
+            y = Terms("Timeline and fights", new[]
+            {
+                new[] { "Kill lead", "Your team's kills minus the enemy's. It shows who was winning fights, not who was winning the match." },
+                new[] { "Fight", "Three or more deaths within 15 seconds of each other, and near each other on the big map. Won means more enemies died than teammates." },
+                new[] { "Died first", "The first death often decides a fight, because the rest is played a player down." },
+                new[] { "Rounds", "Street Brawl files don't say when a round started. The app works it out from when objectives fell, so it can be a few seconds off." }
+            }, y) + Theme.Gap;
+            y = Terms("Items", new[]
+            {
+                new[] { "Output", "Damage, healing and healing stopped that the game credits to the item. A dash means the game doesn't record its effect, not that the item is bad." },
+                new[] { "Usual output", "The middle result of the same item in your other saved matches, whoever built it. Strong and Low output are judged against that." },
+                new[] { "Power spike", "Your damage against the lobby in the stretch after buying an item, next to the stretch before." }
+            }, y) + Theme.Gap;
+            var keys = new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "quiet", "lane", "creeps", "camps", "souls", "deathloss", "alone", "deadobj" };
+            y = Terms("Mistakes the app looks for, and what to try", keys.Select(k => { var a = HeroReport.Advice(k, false); return new[] { Label(k, false), a[0] + " Try: " + a[1] }; }), y, "the last seven only in Standard") + 12;
+            return y + Wrapped("The app compares numbers; it can't see why something happened. Treat every tip as a place to look, and trust the replay over the report.", Pad + 4, y, W - 2 * Pad - 8, 12.5f, Theme.Dim);
+        }
+    }
+}

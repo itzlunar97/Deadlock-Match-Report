@@ -10,6 +10,7 @@ A small Windows app that turns the Deadlock match files Steam already keeps on y
 
 - [Getting started](#getting-started)
 - [Your overview](#your-overview)
+- [Pick a focus](#pick-a-focus)
 - [Finding a match](#finding-a-match)
 - [Match reports](#match-reports)
 - [Sharing to Discord](#sharing-to-discord)
@@ -81,6 +82,18 @@ The page says how far to trust it. Under three games on a hero it shows the numb
 
 A match that sets a new personal best says so on its overview, in the shared image and in the Discord text, once you have six matches in that mode.
 
+## Pick a focus
+
+![Last session and focus cards on the home page](docs/images/focus.png)
+
+A report full of tips is hard to act on, so pick one. The home page suggests the mistakes that come up most in your last 20 matches; choose **Focus on this** there, on a hero's page or in "Keeps coming up".
+
+From then on, every match says whether you avoided it, and the focus card keeps score: a tick or a cross for each match, and how often it happened before you chose it. After five matches it tells you whether it's working.
+
+Next to it, **Last session** sums up your latest sitting: record, grade next to your usual level, best match and what came up most. The **time filter** above the cards limits every home page to the last 30 days, 7 days or that session, and **Copy image** then shares just that.
+
+New to the numbers? The **Guide** page explains every grade, stat and mistake in plain words.
+
 ## Finding a match
 
 Type in the search box above the match list (`Ctrl+F`). Every word has to fit: `graves won`, `standard lost`, `december`, a friend's name or a match number.
@@ -94,7 +107,7 @@ Every match has five tabs. `Ctrl+Tab` switches between them, and hovering over a
 | Overview | Scoreboard |
 | --- | --- |
 | ![Match overview tab](docs/images/match-overview.png) | ![Scoreboard tab](docs/images/scoreboard.png) |
-| A grade from S to D, eight key stats each compared with the lobby ("44% above avg"), the top tips and both teams. | Both teams with impact, K/D/A, kill participation, damage, objectives, healing and more. The best value in each column is underlined. Click any player to see the match from their side. |
+| A grade from S to D, eight key stats each compared with the lobby ("44% above avg"), the top tips and both teams. With three other games on the hero, it also shows the match against your usual. | Both teams with impact, K/D/A, kill participation, damage, objectives, healing and more. The best value in each column is underlined. Click any player to see the match from their side. |
 
 | Tips | Build & items |
 | --- | --- |
@@ -192,7 +205,7 @@ A screenshot (the app's **Copy image** works) and the hero you played help a lot
 - The app reads Deadlock match files from Steam's cache and your Steam friends' names from Steam's own files, all on your PC. It never writes to the Steam folder.
 - **Get missing matches** and **Add match by ID** ask first, then send only the match number to deadlock-api.com, a community site not run by Valve.
 - **Update checks** (only if you allow them, or when you choose **Check for updates**) ask GitHub for the latest release and send nothing about you. Like any website, deadlock-api.com and GitHub see your IP address.
-- Settings, saved matches and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Delete that folder to reset the app (**More > Open data folder**).
+- Settings, your focus, saved matches and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Delete that folder to reset the app (**More > Open data folder**).
 - If something goes wrong, the details are written to `errors.txt` in that folder. The app never sends it anywhere.
 
 ## Building from source

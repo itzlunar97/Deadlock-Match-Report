@@ -165,9 +165,10 @@ namespace DeadlockReport
                 var uses = kv.Value.Where(u => { Match mm; return s.Matches.TryGetValue(u.Match, out mm) && keep(mm); }).ToList();
                 if (uses.Count == 0) continue;
                 var x = new ItemRecord { Info = Assets.Info(kv.Key), Games = uses.Count, W = uses.Count(u => u.Won == true), L = uses.Count(u => u.Won == false), BuyT = uses.Average(u => u.T) };
-                var all = usual.Where(z => z.Key.EndsWith(":" + kv.Key)).SelectMany(z => z.Value).ToList();
-                var me = all.Where(a => uses.Any(u => u.Match == a.Match && u.Slot == a.Slot)).ToList();
-                var rest = all.Where(a => !uses.Any(u => u.Match == a.Match && u.Slot == a.Slot)).ToList();
+                var all = new List<Use>(); foreach (string mode in new[] { "b:", "s:" }) { List<Use> l; if (usual.TryGetValue(mode + kv.Key, out l)) all.AddRange(l); }
+                var own = uses.ToLookup(u => u.Match, u => u.Slot);
+                var me = all.Where(a => own[a.Match].Contains(a.Slot)).ToList();
+                var rest = all.Where(a => !own[a.Match].Contains(a.Slot)).ToList();
                 x.Measured = me.Count;
                 if (me.Count > 0) x.PerMin = Median(me.Select(a => a.PerMin));
                 x.Usual = Typical(rest.Select(a => a.PerMin).ToList());

@@ -37,14 +37,19 @@ namespace DeadlockReport
             if (st.Page == Canvas.HeroPageIndex)
             {
                 var played = HeroReport.Played(s, ms); var r = HeroReport.For(s, ms, played.Any(q => q.Key == st.Hero) ? st.Hero : played[0].Key); string me = s.NameOf(r.Ps[0]);
-                return "**" + (me == null ? r.Name : Escape(me) + " on " + r.Name) + "** · " + r.Games + " match" + (r.Games == 1 ? "" : "es") + (st.Mode == "all" ? "" : " of " + Canvas.ModeLabel(st.Mode)) + "\n"
+                return "**" + (me == null ? r.Name : Escape(me) + " on " + r.Name) + "** · " + r.Games + " match" + (r.Games == 1 ? "" : "es") + (st.Mode == "all" ? "" : " of " + Canvas.ModeLabel(st.Mode)) + Span(s, st, ms) + "\n"
                     + string.Join("\n", r.Lines.Select(q => (q.Tone > 0 ? "✅ " : q.Tone < 0 ? "🔸 " : "▫️ ") + "**" + q.Label + ":** " + q.Text).ToArray());
             }
             int w = ms.Where((m, i) => m.Won(ps[i].Team) == true).Count(), l = ms.Where((m, i) => m.Won(ps[i].Team) == false).Count();
             string nm = s.NameOf(ps[0]); double imp = ps.Average(p => p.Score);
-            return "**" + (nm == null ? "Overview" : Escape(nm)) + "** · " + ms.Count + " match" + (ms.Count == 1 ? "" : "es") + (st.Mode == "all" ? "" : " of " + Canvas.ModeLabel(st.Mode)) + "\n"
+            return "**" + (nm == null ? "Overview" : Escape(nm)) + "** · " + ms.Count + " match" + (ms.Count == 1 ? "" : "es") + (st.Mode == "all" ? "" : " of " + Canvas.ModeLabel(st.Mode)) + Span(s, st, ms) + "\n"
                 + "**" + w + "–" + l + "**" + (w + l > 0 ? " (" + Analysis.Pct(w / (double)(w + l)) + " won)" : "") + ", average grade " + Analysis.Grade(imp) + " (" + imp.ToString("0") + "). Most played: "
                 + string.Join(", ", ps.GroupBy(p => p.Hero).OrderByDescending(g => g.Count()).Take(3).Select(g => Assets.Hero(g.Key) + " ×" + g.Count()).ToArray());
+        }
+        /// <summary>Which stretch of time the numbers cover, when it isn't everything.</summary>
+        static string Span(SteamData s, OverviewState st, System.Collections.Generic.List<Match> ms)
+        {
+            return st.Period == "all" || ms.Count == Canvas.Mine(s, new OverviewState { Mode = st.Mode }).Count ? "" : st.Period == "session" ? " in one session on " + ms[ms.Count - 1].Start.ToString("d MMM") : ", " + Canvas.PeriodLabel(st.Period).ToLowerInvariant();
         }
         static string Bests(SteamData s, Match m, Player p)
         {

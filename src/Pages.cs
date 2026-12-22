@@ -9,7 +9,7 @@ namespace DeadlockReport
     /// <summary>The match timeline and the home page's Players and Personal bests pages.</summary>
     partial class Canvas
     {
-        public static readonly string[] HomeNames = { "Overview", "Heroes", "Players", "Personal bests" };
+        public static readonly string[] HomeNames = { "Overview", "Heroes", "Players", "Personal bests", "Guide" };
 
         /// <summary>A card of tabs. count adds a small number after one of them.</summary>
         float TabStrip(float y, string[] names, int on, Action<int> set, int counted = -1, int count = 0)

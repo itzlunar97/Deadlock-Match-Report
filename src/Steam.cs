@@ -150,12 +150,17 @@ namespace DeadlockReport
         public int Scan(bool stage = false)
         {
             int added = 0;
-            foreach (var f in Directory.GetFiles(Store, "*.meta"))
+            var fresh = Directory.GetFiles(Store, "*.meta").Where(f => { long id; return !broken.Contains(f) && !(long.TryParse(Path.GetFileNameWithoutExtension(f), out id) && (Matches.ContainsKey(id) || staged.ContainsKey(id) || Removed.Contains(id))); }).ToList();
+            // reading is the slow part and each file stands alone, so a long list is read on a few cores; anything that fails is tried again below, where errors are handled
+            var done = new System.Collections.Concurrent.ConcurrentDictionary<string, Match>();
+            if (fresh.Count > 8)
+                System.Threading.Tasks.Parallel.ForEach(fresh, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount - 1)) }, f =>
+                { try { done[f] = Match.Load(File.ReadAllBytes(f)); } catch (Exception) { } });
+            foreach (var f in fresh)
             {
-                long id;
-                if (long.TryParse(Path.GetFileNameWithoutExtension(f), out id) && (Matches.ContainsKey(id) || staged.ContainsKey(id) || Removed.Contains(id))) continue;
-                string path = f;
-                added += TryAdd(f, () => File.ReadAllBytes(path), false, stage);
+                string path = f; Match m;
+                if (!done.TryGetValue(f, out m)) added += TryAdd(f, () => File.ReadAllBytes(path), false, stage);
+                else if (Take(m, stage)) added++;
             }
             string cache = Root == null ? null : Path.Combine(Root, @"appcache\httpcache");
             try
@@ -202,9 +207,6 @@ namespace DeadlockReport
             if (broken.Contains(key)) return 0;
             try { return Add(get(), keep, stage) ? 1 : 0; }
             catch (InvalidDataException) { broken.Add(key); }
-            catch (IndexOutOfRangeException) { broken.Add(key); }
-            catch (ArgumentException) { broken.Add(key); }
-            catch (OverflowException) { broken.Add(key); }
             catch (IOException) { if (keep) throw; }            // one of our files is locked: skip it this time
             catch (UnauthorizedAccessException) { if (keep) throw; }
             return 0;
@@ -217,9 +219,11 @@ namespace DeadlockReport
             var m = Match.Load(raw);
             string file = Path.Combine(Store, m.Id + ".meta");
             if (keep && (!File.Exists(file) || broken.Contains(file))) { WriteSafely(file, raw); broken.Remove(file); }     // a good copy replaces a damaged one
-            if (Removed.Contains(m.Id)) return false;
-            if (Matches.ContainsKey(m.Id) || staged.ContainsKey(m.Id)) return false;
-            Analysis.ScoreAll(m);
+            return Take(m, stage);
+        }
+        bool Take(Match m, bool stage)
+        {
+            if (Removed.Contains(m.Id) || Matches.ContainsKey(m.Id) || staged.ContainsKey(m.Id)) return false;
             if (stage) staged[m.Id] = m; else Matches[m.Id] = m;
             return true;
         }

@@ -85,7 +85,7 @@ namespace DeadlockReport
     {
         public string Webhook = ""; public bool OnlineOk; public Look Look = new Look();
         public int Updates;                                     // 0 not asked yet, 1 check automatically, 2 don't
-        public string SkipTag = ""; public DateTime Checked;
+        public string SkipTag = "", Goal = ""; public DateTime Checked;
         readonly string file;
         public Action Failed;                                   // told when a save didn't work
         public Settings(string dir)
@@ -103,6 +103,7 @@ namespace DeadlockReport
                 else if (k == "online") OnlineOk = v == "1";
                 else if (k == "updates") int.TryParse(v, out Updates);
                 else if (k == "skip") SkipTag = v;
+                else if (k == "focus") Goal = v;
                 else if (k == "checked") { long t; if (long.TryParse(v, out t) && t > 0 && t < DateTime.MaxValue.Ticks) Checked = new DateTime(t, DateTimeKind.Utc); }
                 else if (k == "webhook" && v != "")
                     try { Webhook = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(v), null, DataProtectionScope.CurrentUser)); }
@@ -124,7 +125,7 @@ namespace DeadlockReport
             if (Program.Demo) return;
             string w = Webhook == "" ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(Webhook), null, DataProtectionScope.CurrentUser));
             var lines = new[] { "look=" + Look.Encode(), "online=" + (OnlineOk ? 1 : 0), "webhook=" + w,
-                "updates=" + Updates, "skip=" + SkipTag, "checked=" + Checked.Ticks };
+                "updates=" + Updates, "skip=" + SkipTag, "checked=" + Checked.Ticks, "focus=" + Goal };
             try { SteamData.WriteSafely(file, Encoding.UTF8.GetBytes(string.Join("\r\n", lines) + "\r\n")); return; }
             catch (IOException e) { ErrorLog.Add(e); }
             catch (UnauthorizedAccessException e) { ErrorLog.Add(e); }
@@ -156,6 +157,7 @@ namespace DeadlockReport
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeadlockMatchReport");
             Directory.CreateDirectory(dir);
             set = new Settings(dir); if (Program.Demo) set.Look = new Look(); Theme.Apply(set.Look);
+            DeadlockReport.Focus.Decode(Program.Demo ? "" : set.Goal); DeadlockReport.Focus.Changed = () => { set.Goal = DeadlockReport.Focus.Encode(); set.Save(); };
             set.Failed = () => Say("Your settings could not be saved. Check that the disk isn't full.");
             steam = new SteamData(SteamData.FindRoot(), Path.Combine(dir, "matches"));
             using (var g = CreateGraphics()) Ui.Dpi = g.DpiX / 96f;
@@ -527,6 +529,7 @@ namespace DeadlockReport
         }
         float Draw(Canvas c, bool live)
         {
+            if (live) c.OpenHero = h => { ov.Hero = seenHero = h; ov.Page = seenPage = Canvas.HeroPageIndex; ov.Mode = ov.Period = "all"; showTrends = true; list.ClearSelected(); Redraw(true); };
             if (showTrends) return c.Overview(steam, ov, live ? (Action)(() => { bool turned = ov.Page != seenPage || ov.Hero != seenHero; seenPage = ov.Page; seenHero = ov.Hero; Redraw(turned); }) : null, live ? (Action<Match>)Open : null);
             if (!live) return c.Report(steam, cur, sel, null);
             return c.Report(steam, cur, sel, p => { sel = p; Redraw(false); }, tab, t => { tab = t; Redraw(false); });
@@ -587,6 +590,13 @@ namespace DeadlockReport
                 if (showTrends) ov.Page = seenPage = (ov.Page + by) % n; else tab = (tab + by) % n;
                 Redraw(showTrends); return true;
             }
+            // the page has no focusable parts of its own, so the keyboard scrolls it whenever the list and text boxes aren't using these keys
+            if (pic != null && !Typing() && !(ActiveControl == list || list.Focused) && !custom.ContainsFocus)
+            {
+                int at = -view.AutoScrollPosition.Y, page = Math.Max(S(60), view.ClientSize.Height - S(60)), to = k == Keys.PageDown || k == Keys.Space && view.Focused ? at + page : k == Keys.PageUp ? at - page : k == Keys.Home ? 0 : k == Keys.End ? int.MaxValue / 2 : k == Keys.Down ? at + S(60) : k == Keys.Up ? at - S(60) : -1;
+                if (k == Keys.PageUp || k == Keys.Up) to = Math.Max(0, to);
+                if (to >= 0) { view.AutoScrollPosition = new Point(0, to); view.Invalidate(); return true; }
+            }
             return base.ProcessCmdKey(ref msg, k);
         }
         Hit At(Point p)
@@ -618,7 +628,7 @@ namespace DeadlockReport
         public void Problem() { if (IsHandleCreated && !IsDisposed) Say("Something went wrong. The details are in errors.txt (More > Open data folder). Please attach it with More > Send feedback so it can be fixed."); }
         void ShowKeys()
         {
-            MessageBox.Show(this, "Ctrl+C\tCopy the report as an image\nCtrl+Shift+C\tCopy the page you're looking at\nCtrl+S\tSave as PNG\nCtrl+F\tSearch your matches\nCtrl+Tab\tNext tab (add Shift for the previous one)\nF5\tCheck for new matches\nCtrl+Z\tUndo a change while Customize is open\nEsc\tClear the search or close Customize\nF1\tThis list", "Keyboard shortcuts", MessageBoxButtons.OK, MessageBoxIcon.None);
+            MessageBox.Show(this, "Ctrl+C\tCopy the report as an image\nCtrl+Shift+C\tCopy the page you're looking at\nCtrl+S\tSave as PNG\nCtrl+F\tSearch your matches\nCtrl+Tab\tNext tab (add Shift for the previous one)\nPgUp, PgDn\tScroll the page (also Home, End and the arrow keys)\nF5\tCheck for new matches\nCtrl+Z\tUndo a change while Customize is open\nEsc\tClear the search or close Customize\nF1\tThis list", "Keyboard shortcuts", MessageBoxButtons.OK, MessageBoxIcon.None);
         }
 
         // ---- match list ----

@@ -86,6 +86,7 @@ namespace DeadlockReport
         public List<Snap> Snaps = new List<Snap>();
         public float X0, Y0, X1, Y1; public List<int> Px, Py;
         public double Score;                                    // filled in by Analysis.ScoreAll
+        public List<Insight> Tips;                              // filled in by Analysis.For
         /// <summary>
         /// End-of-match totals from the damage matrix, by stat type (see Src) and source name, such as
         /// "upgrade_vampire" or the groups "Bullet" and "Ability". Damage counts hits on heroes only.
@@ -150,9 +151,23 @@ namespace DeadlockReport
         public List<Player> Team(int t) { return Players.Where(p => p.Team == t).ToList(); }
         public int RoundWins(int t) { return Rounds.Count(r => r.Winner == t); }
 
+        /// <summary>Reads a match file and scores its players. Anything wrong with the file comes out as InvalidDataException, so one bad file never stops a scan.</summary>
         public static Match Load(byte[] compressed)
         {
-            var body = new Msg(Decompress.Auto(compressed)).Sub(2);     // match_details is itself a message
+            try { return Parse(Decompress.Auto(compressed)); }
+            catch (IndexOutOfRangeException e) { throw new InvalidDataException("Damaged match file", e); }
+            catch (ArgumentException e) { throw new InvalidDataException("Damaged match file", e); }
+        }
+        public static Match Parse(byte[] data)
+        {
+            try { var m = Read(data); Analysis.ScoreAll(m); return m; }
+            catch (InvalidDataException) { throw; }
+            catch (OutOfMemoryException) { throw; }
+            catch (Exception e) { throw new InvalidDataException("Damaged match file", e); }
+        }
+        static Match Read(byte[] data)
+        {
+            var body = new Msg(data).Sub(2);     // match_details is itself a message
             var i = body == null ? null : body.Sub(2);
             if (i == null) throw new InvalidDataException("No match info");
             var m = new Match

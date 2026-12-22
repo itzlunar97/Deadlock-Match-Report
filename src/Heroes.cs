@@ -94,6 +94,18 @@ namespace DeadlockReport
             return new[] { "", "" };
         }
 
+        /// <summary>One match next to your average on the same hero and mode: impact first. Null under three other games; others is how many there are.</summary>
+        public static List<HeroStat> Against(SteamData s, Match m, out int others)
+        {
+            var me = s.Me(m); others = 0; if (me == null) return null;
+            var rest = s.Matches.Values.Where(x => x != m && Canvas.ModeKey(x) == Canvas.ModeKey(m)).Select(x => new { M = x, P = s.Me(x) }).Where(x => x.P != null && x.P.Hero == me.Hero).ToList(); others = rest.Count; if (rest.Count < 3) return null;
+            var r = new List<HeroStat> { new HeroStat { Name = "Impact", Topic = "Impact", Means = "Your score for the match, where 50 is an average player in the lobby.", Fmt = v => Analysis.Grade(v) + " " + v.ToString("0"), Mine = me.Score, Lobby = rest.Average(x => x.P.Score) } };
+            foreach (var d in defs.Where(z => !z.Items && !z.Healer && z.Name != "Time spent dead" && !(z.Farm && m.Brawl)))
+                r.Add(new HeroStat { Name = d.Name, Topic = d.Topic, Means = d.Means, Lower = d.Lower, Fmt = d.Fmt, Mine = d.V(m, me), Lobby = rest.Average(x => d.V(x.M, x.P)) });
+            foreach (var x in r) x.Verdict = x.Rel >= 1.15 ? (x.Lower ? -1 : 1) : x.Rel <= .85 ? (x.Lower ? 1 : -1) : 0;
+            return r;
+        }
+
         /// <summary>Heroes in your matches, most played first.</summary>
         public static List<KeyValuePair<int, int>> Played(SteamData s, List<Match> ms)
         {
@@ -128,21 +140,7 @@ namespace DeadlockReport
                 r.Stats.Add(x);
             }
 
-            // patterns: a next step in a good match is not a mistake, so only the ones below average count
-            var found = r.Ms.SelectMany((m, i) => Analysis.For(m, r.Ps[i]).Where(z => !z.Key.StartsWith("gap-") || z.Title.StartsWith("Below")).Select(z => new { M = m, I = i, z.Good, Key = z.Key.Replace("gap-", ""), z.Detail })).ToList();
-            foreach (var q in found.GroupBy(z => new { z.Key, z.Good }))
-            {
-                var on = q.Select(z => z.I).Distinct().ToList(); if (on.Count < 2 && n > 2) continue;
-                // lane and farm patterns can only come up in Standard, so they are counted against those games alone
-                var could = Enumerable.Range(0, n).Where(i => !Standard.Contains(q.Key.Key) || r.Ms[i].Mode == 1).ToList();
-                var last = q.OrderByDescending(z => z.M.Start).First();
-                r.Habits.Add(new HeroHabit
-                {
-                    Key = q.Key.Key, Good = q.Key.Good, Games = on.Count, Of = could.Count, Where = could.Count < n ? "Standard games" : "games", W = on.Count(i => won[i] == true), L = on.Count(i => won[i] == false),
-                    OtherW = could.Count(i => !on.Contains(i) && won[i] == true), OtherL = could.Count(i => !on.Contains(i) && won[i] == false), Last = last.M, Example = First(last.Detail)
-                });
-            }
-            r.Habits = r.Habits.OrderByDescending(h => h.Games / (double)h.Of).ThenByDescending(h => h.Games).ThenByDescending(h => h.L).ToList();
+            r.Habits = Patterns.Find(r.Ms, r.Ps);
 
             // deaths and strength over the match
             for (int i = 0; i < n; i++)
@@ -168,9 +166,6 @@ namespace DeadlockReport
             return r;
         }
 
-        static readonly string[] Standard = { "lane", "creeps", "camps", "souls", "deathloss", "alone", "deadobj" };
-        /// <summary>The first sentence of a tip: what happened, without the advice after it.</summary>
-        static string First(string t) { int i = t.IndexOf(". "); return i < 0 ? t : t.Substring(0, i + 1); }
         static string Diff(double rel) { return rel >= 2 ? rel.ToString("0.0") + "×" : Analysis.Pct(Math.Abs(rel - 1)) + (rel >= 1 ? " above" : " below"); }
 
         /// <summary>The summary at the top: only what the numbers support, said once each.</summary>

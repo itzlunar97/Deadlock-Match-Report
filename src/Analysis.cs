@@ -45,7 +45,7 @@ namespace DeadlockReport
                 case "objective": return "Damage to objectives: guardians, walkers, shrines, the mid boss and the Patron.";
                 case "dead": return "Total time spent waiting to respawn. Lower is better.";
                 case "accuracy": return "Share of your shots that hit something.";
-                case "healing": return "All healing you did, on yourself and on allies.";
+                case "healing": return "All healing you did, on yourself and on allies. It mostly follows from your items, so it isn't judged.";
                 case "allyheal": return "Healing and barriers given to teammates.";
                 case "selfheal": return "Healing done to yourself.";
                 case "taken": return "Damage taken from enemies.";
@@ -100,7 +100,9 @@ namespace DeadlockReport
         }
 
         // ---- advice ----
-        public static List<Insight> For(Match m, Player p)
+        /// <summary>What stood out for a player, most important first. Worked out once: match files never change. Don't edit the list.</summary>
+        public static List<Insight> For(Match m, Player p) { return p.Tips ?? (p.Tips = Find(m, p)); }
+        static List<Insight> Find(Match m, Player p)
         {
             var r = new List<Insight>();
             Action<bool, string, double, string, string> add = (good, key, w, title, detail) =>
