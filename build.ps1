@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path "$root\assets\pack.zip")) { & "$root\tools\update-assets.ps1" }
-$refs = 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Security.dll', 'System.IO.Compression.dll' | ForEach-Object { "/r:$_" }
+$refs = 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Security.dll', 'System.IO.Compression.dll', 'System.Web.Extensions.dll' | ForEach-Object { "/r:$_" }
 $common = @('/nologo', '/optimize+', '/codepage:65001', '/warn:4', "/resource:$root\assets\pack.zip,pack.zip") + $refs
 $src = Get-ChildItem "$root\src\*.cs" | ForEach-Object FullName
 $exe = "$root\Deadlock Match Report.exe"

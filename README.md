@@ -14,6 +14,8 @@ A small Windows app that turns the Deadlock match files Steam already keeps on y
 - [Sharing to Discord](#sharing-to-discord)
 - [Make it yours](#make-it-yours)
 - [How players are judged](#how-players-are-judged)
+- [Updates](#updates)
+- [Feedback](#feedback)
 - [Privacy](#privacy)
 - [Building from source](#building-from-source)
 
@@ -26,6 +28,8 @@ A small Windows app that turns the Deadlock match files Steam already keeps on y
 The app keeps its own copy of every match, so they stay after Steam clears its cache. Matches you played but never opened show up as **Get missing matches**, which can fetch them from [deadlock-api.com](https://deadlock-api.com) if you allow it (see [Privacy](#privacy)).
 
 **More > Create desktop shortcut** adds a desktop shortcut that uses your Steam profile picture as its icon. Right-click it and choose **Pin to taskbar** to keep it there.
+
+The app is a single portable exe: keep it anywhere you like. It updates itself (see [Updates](#updates)).
 
 ## Your overview
 
@@ -109,6 +113,18 @@ Everything is measured against the other players in the same match.
 
 Heroes have different jobs, so treat a low number as a prompt to look, not a verdict.
 
+## Updates
+
+From version 1.2.0 the app keeps itself up to date:
+
+- The first time it starts, it asks whether to **check for updates automatically**. If you say yes, it looks at this project's latest release on GitHub when it starts (at most every six hours).
+- When there's a newer version it shows what's new, with **Update now**, **Skip this version** and **Later**.
+- **Update now** downloads the new exe, checks it against the SHA-256 checksum GitHub publishes for the file, puts it in place of the old one and restarts. A download that doesn't match is deleted and nothing changes. Your matches and settings aren't touched.
+- **More > Check for updates** checks right away, and **More > Automatic updates** turns the automatic check on or off.
+- If the app is in a folder it can't write to (such as Program Files), it opens the download page instead.
+
+Version 1.1.0 and older don't have the updater, so download 1.2.0 once by hand.
+
 ## Feedback
 
 **Your feedback decides what this app becomes.** The item breakdown in 1.1.0 is new, and its judgements (Strong / Low output, power spikes, counter-item suggestions) come from rules tuned on a small number of matches. They will be wrong sometimes, and the only way to find out where is for players to say so.
@@ -126,7 +142,8 @@ A screenshot (the app's **Copy image** works) and the hero you played help a lot
 ## Privacy
 
 - The app reads Deadlock match files from Steam's cache and your Steam friends' names from Steam's own files, all on your PC. It never writes to the Steam folder.
-- **Get missing matches** and **Add match by ID** are the only things that go online. They ask first, then send only the match number to deadlock-api.com, a community site not run by Valve.
+- **Get missing matches** and **Add match by ID** ask first, then send only the match number to deadlock-api.com, a community site not run by Valve.
+- **Update checks** (only if you allow them, or when you choose **Check for updates**) ask GitHub for the latest release and send nothing about you. Like any website, deadlock-api.com and GitHub see your IP address.
 - Settings, saved matches and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Delete that folder to reset the app.
 
 ## Building from source
@@ -134,6 +151,8 @@ A screenshot (the app's **Copy image** works) and the hero you played help a lot
 `build.ps1` compiles the app with the C# compiler that ships with Windows; there is nothing to install. `build.ps1 -Test` also builds and runs the tests.
 
 The first build downloads hero and item names and icons from deadlock-api.com into `assets\pack.zip`. After a patch adds heroes or items, run `tools\update-assets.ps1` and build again.
+
+**Publishing a release:** set the version in `src/AssemblyInfo.cs`, add a `## 1.2.0 (date)` section to `CHANGELOG.md`, commit, then push a tag such as `v1.2.0`. GitHub Actions checks that the tag, the version and the changelog agree, builds and tests the app, and publishes the release with the exe, its checksum and notes taken from the changelog. Every copy of the app with automatic updates turned on then offers it.
 
 ---
 

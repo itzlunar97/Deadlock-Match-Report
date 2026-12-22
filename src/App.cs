@@ -21,10 +21,12 @@ namespace DeadlockReport
         /// the default look is used and nothing is saved.
         /// </summary>
         public static bool Demo;
+        /// <summary>--updated: started by the updater after it replaced the exe.</summary>
+        public static bool Updated;
         [STAThread]
         static void Main(string[] args)
         {
-            Demo = args.Contains("--demo");
+            Demo = args.Contains("--demo"); Updated = args.Contains("--updated");
             SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -36,6 +38,8 @@ namespace DeadlockReport
     class Settings
     {
         public string Webhook = ""; public bool OnlineOk; public Look Look = new Look();
+        public int Updates;                                     // 0 not asked yet, 1 check automatically, 2 don't
+        public string SkipTag = ""; public DateTime Checked;
         readonly string file;
         public Settings(string dir)
         {
@@ -50,6 +54,9 @@ namespace DeadlockReport
                 if (k == "tips") noTips = v == "0";               // written by version 1
                 else if (k == "look") { var q = Look.Decode(v); if (q != null) { Look = q; themed = true; } }
                 else if (k == "online") OnlineOk = v == "1";
+                else if (k == "updates") int.TryParse(v, out Updates);
+                else if (k == "skip") SkipTag = v;
+                else if (k == "checked") { long t; if (long.TryParse(v, out t) && t > 0 && t < DateTime.MaxValue.Ticks) Checked = new DateTime(t, DateTimeKind.Utc); }
                 else if (k == "webhook" && v != "")
                     try { Webhook = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(v), null, DataProtectionScope.CurrentUser)); }
                     catch (CryptographicException) { }
@@ -61,7 +68,8 @@ namespace DeadlockReport
         {
             if (Program.Demo) return;
             string w = Webhook == "" ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(Webhook), null, DataProtectionScope.CurrentUser));
-            File.WriteAllLines(file, new[] { "look=" + Look.Encode(), "online=" + (OnlineOk ? 1 : 0), "webhook=" + w });
+            File.WriteAllLines(file, new[] { "look=" + Look.Encode(), "online=" + (OnlineOk ? 1 : 0), "webhook=" + w,
+                "updates=" + Updates, "skip=" + SkipTag, "checked=" + Checked.Ticks });
         }
     }
 
@@ -161,7 +169,7 @@ namespace DeadlockReport
                 else if (e.Control && e.KeyCode == Keys.Z && custom.Visible && !Typing()) Undo();
                 else if (e.KeyCode == Keys.Escape && custom.Visible) ShowCustom(false);
             };
-            Shown += (o, e) => { ApplyLook(); Rescan(); };
+            Shown += (o, e) => { ApplyLook(); Rescan(); StartUpdates(); };
             Activated += (o, e) => { if (!loading && IsHandleCreated && order.Count > 0) Rescan(); };
         }
 
@@ -228,6 +236,17 @@ namespace DeadlockReport
             item("Discord webhook…", true, () => EditWebhook());
             item("Check for new matches", true, Rescan);
             item("Create desktop shortcut", true, MakeShortcut);
+            menu.Items.Add(new ToolStripSeparator());
+            item("Check for updates", !Program.Demo && !updating, () => CheckUpdates(true));
+            item("Automatic updates: " + (set.Updates == 1 ? "On" : "Off"), !Program.Demo, () =>
+            {
+                set.Updates = set.Updates == 1 ? 2 : 1; set.Save();
+                Say(set.Updates == 1 ? "The app will check GitHub for updates when it starts." : "Automatic updates are off. More > Check for updates still works.");
+                if (set.Updates == 1) CheckUpdates(false);
+            });
+            item("What's new", true, () => OpenUrl(Updater.ReleasesPage));
+            item("Send feedback…", true, () => OpenUrl(Updater.IssuesPage));
+            item("Version " + Updater.Show(Updater.Current), false, () => { });
             menu.Show(dots, 0, dots.Height + S(4));
         }
         string EmptyText()
@@ -539,6 +558,116 @@ namespace DeadlockReport
                 }
                 catch (Exception e) { err = e.Message; }
                 OnUi(() => { busy = false; post.Enabled = !showTrends; Say(err == null ? "Posted to Discord" : "Not posted: " + err); });
+            });
+        }
+
+        // ---- updates ----
+        bool checking, updating;
+        static void OpenUrl(string url) { try { System.Diagnostics.Process.Start(url); } catch (Exception) { } }
+
+        void StartUpdates()
+        {
+            if (Program.Demo) return;
+            Updater.CleanUp(Application.ExecutablePath);
+            if (Program.Updated) Say("Updated to version " + Updater.Show(Updater.Current) + ". More > What's new lists the changes, and More > Send feedback tells us what you think.");
+            var t = new System.Windows.Forms.Timer { Interval = 2500 };
+            t.Tick += (o, e) =>
+            {
+                t.Stop(); t.Dispose();
+                if (IsDisposed) return;
+                if (set.Updates == 0) AskUpdates();
+                else if (set.Updates == 1 && (DateTime.UtcNow - set.Checked).TotalHours >= 6) CheckUpdates(false);
+            };
+            t.Start();
+        }
+
+        void AskUpdates()
+        {
+            var r = MessageBox.Show(this, "Check for updates automatically?\n\nWhen it starts, the app can look at this project's GitHub page for a newer version and offer to install it. It sends nothing about you, though like any website GitHub sees your IP address.\n\nEvery update is checked against the checksum GitHub publishes before it's used. You can change this any time under More.",
+                "Updates", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            set.Updates = r == DialogResult.Yes ? 1 : 2; set.Save();
+            if (set.Updates == 1) CheckUpdates(false);
+        }
+
+        /// <summary>Asks GitHub for the latest release. A manual check reports every outcome; an automatic one only offers updates.</summary>
+        void CheckUpdates(bool manual)
+        {
+            if (checking || updating || Program.Demo) return;
+            checking = true;
+            if (manual) Say("Checking for updates…", true);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Release r = null; string err = null;
+                try { r = Updater.Latest(); }
+                catch (WebException e) { err = e.Response == null ? "no connection to GitHub" : e.Message; }
+                catch (Exception e) { err = e.Message; }
+                OnUi(() =>
+                {
+                    checking = false;
+                    if (err == null) { set.Checked = DateTime.UtcNow; set.Save(); }
+                    if (err != null) { if (manual) Say("Couldn't check for updates: " + err + "."); return; }
+                    if (!Updater.Newer(r)) { if (manual) Say("You have the latest version (" + Updater.Show(Updater.Current) + ")."); return; }
+                    if (!manual && r.Tag == set.SkipTag) return;
+                    if (manual) Say("");
+                    OfferUpdate(r);
+                });
+            });
+        }
+
+        void OfferUpdate(Release r)
+        {
+            DialogResult res;
+            using (var f = new Form { Text = "Update available", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(S(560), S(470)), BackColor = Theme.Card, ForeColor = Theme.Ink, Font = Ui.Font(9.5f) })
+            {
+                var head = new Label { Text = "Version " + Updater.Show(r.Ver) + " is available", Font = Ui.Font(13, true), Bounds = new Rectangle(S(20), S(16), S(520), S(30)), UseMnemonic = false };
+                var sub = new Label { Text = "You have " + Updater.Show(Updater.Current) + ". Updating downloads the new version from GitHub, checks it, and restarts the app. Your matches and settings stay as they are.", ForeColor = Theme.Dim, Bounds = new Rectangle(S(20), S(50), S(520), S(40)), UseMnemonic = false };
+                var notes = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Text = Updater.Plain(r.Notes, 6000), Bounds = new Rectangle(S(20), S(96), S(520), S(296)), BackColor = Theme.Raised, ForeColor = Theme.Ink, BorderStyle = BorderStyle.FixedSingle, AccessibleName = "What's new" };
+                var page = new LinkLabel { Text = "Open on GitHub", Bounds = new Rectangle(S(20), S(420), S(140), S(24)), LinkColor = Theme.Accent, ActiveLinkColor = Theme.Accent };
+                page.LinkClicked += (o, e) => OpenUrl(r.Page != "" ? r.Page : Updater.ReleasesPage);
+                var now = new Btn("Update now", null, Kind.Primary, null) { Bounds = new Rectangle(S(170), S(412), S(130), S(38)), DialogResult = DialogResult.Yes };
+                var skip = new Btn("Skip this version", null, Kind.Normal, null) { Bounds = new Rectangle(S(306), S(412), S(150), S(38)), DialogResult = DialogResult.No };
+                var later = new Btn("Later", null, Kind.Normal, null) { Bounds = new Rectangle(S(462), S(412), S(78), S(38)), DialogResult = DialogResult.Cancel };
+                f.Controls.AddRange(new Control[] { head, sub, notes, page, now, skip, later }); f.AcceptButton = now; f.CancelButton = later;
+                f.HandleCreated += (o, e) => Ui.TitleBar(f);
+                f.Shown += (o, e) => now.Focus();
+                res = f.ShowDialog(this);
+            }
+            if (res == DialogResult.Yes) InstallUpdate(r);
+            else if (res == DialogResult.No) { set.SkipTag = r.Tag; set.Save(); Say("Skipped version " + Updater.Show(r.Ver) + ". More > Check for updates still offers it."); }
+        }
+
+        void InstallUpdate(Release r)
+        {
+            string exe = Application.ExecutablePath;
+            if (!Updater.CanWrite(exe))
+            {
+                OpenUrl(r.Page != "" ? r.Page : Updater.ReleasesPage);
+                Say("The app can't replace itself in this folder, so the download page is open. Download the new exe and put it in place of this one.", true);
+                return;
+            }
+            updating = true; Say("Downloading update…", true);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string file = null, err = null;
+                try { file = Updater.Download(r, exe, pct => OnUi(() => { if (updating) Say("Downloading update… " + pct + "%", true); })); }
+                catch (WebException e) { err = e.Response == null ? "no connection to GitHub" : e.Message; }
+                catch (Exception e) { err = e.Message; }
+                OnUi(() =>
+                {
+                    if (err == null)
+                        try
+                        {
+                            if (saveTimer.Enabled) { saveTimer.Stop(); set.Save(); }
+                            Updater.Swap(exe, file);
+                            try { System.Diagnostics.Process.Start(exe, "--updated"); }
+                            catch (Exception) { updating = false; Say("Updated to version " + Updater.Show(r.Ver) + ". Close and reopen the app to use it.", true); return; }
+                            Close();
+                            return;
+                        }
+                        catch (Exception e) { err = e.Message; }
+                    updating = false;
+                    Say("Update failed: " + err + ". Nothing was changed.");
+                });
             });
         }
 

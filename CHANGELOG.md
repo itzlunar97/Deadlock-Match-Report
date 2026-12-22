@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 (2026-12-21)
+
+**Feedback wanted.** Tell us what's wrong, confusing or missing with **More > Send feedback**, which opens the feedback form on GitHub. Every report makes the grades, tips and item ratings better.
+
+- **Automatic updates.** The app asks once whether to check GitHub for new versions when it starts. A new version shows what's new, with Update now, Skip this version and Later. Updates are checked against GitHub's published SHA-256 checksum before they replace the exe, and the app restarts on the new version with your matches and settings untouched.
+- New in the **More** menu: Check for updates, Automatic updates on or off, What's new, Send feedback, and the version you're running.
+- Releases are now built, tested and published by GitHub Actions when a version tag is pushed, with a `.sha256` checksum file beside the exe.
+- Version 1.1.0 and older can't update themselves: download 1.2.0 once by hand.
+
 ## 1.1.0 (2026-12-21)
 
 **Feedback wanted.** The item breakdown is new and its judgements come from rules tuned on a small set of matches. If a rating, power spike, pro or con, or counter-item suggestion looks wrong for your game, please [open an issue](https://github.com/itzlunar97/Deadlock-Match-Report/issues/new/choose) with a screenshot and the hero you played. That feedback is how these rules get better.

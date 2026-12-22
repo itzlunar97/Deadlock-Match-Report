@@ -1,0 +1,65 @@
+name: Release
+
+# Push a tag such as v1.2.0 to publish that version. The app's updater picks up the newest release.
+# Before tagging: set the version in src/AssemblyInfo.cs and add a "## 1.2.0 (date)" section to CHANGELOG.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the tag matches the app version and the changelog
+        shell: powershell
+        run: |
+          $tag = '${{ github.ref_name }}'; $ver = $tag.TrimStart('v')
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Tag $tag is not a version like v1.2.0" }
+          $info = Select-String -Path src/AssemblyInfo.cs -Pattern 'AssemblyInformationalVersion\("([^"]+)"\)'
+          if (-not $info -or $info.Matches[0].Groups[1].Value -ne $ver) { throw "src/AssemblyInfo.cs says $($info.Matches[0].Groups[1].Value), the tag says $ver" }
+          $log = (Get-Content CHANGELOG.md -Raw) -replace "`r`n", "`n"
+          $m = [regex]::Match($log, "(?ms)^## $([regex]::Escape($ver))\b[^\n]*\n(.*?)(?=^## |\z)")
+          if (-not $m.Success -or -not $m.Groups[1].Value.Trim()) { throw "CHANGELOG.md has no section for $ver" }
+          Set-Content -Path changes.md -Value $m.Groups[1].Value.Trim() -Encoding utf8
+          "VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build and test
+        shell: powershell
+        run: ./build.ps1 -Test
+
+      - name: Prepare the release files and notes
+        shell: powershell
+        run: |
+          Copy-Item 'Deadlock Match Report.exe' DeadlockMatchReport.exe
+          $sha = (Get-FileHash DeadlockMatchReport.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path DeadlockMatchReport.exe.sha256 -Value "$sha  DeadlockMatchReport.exe" -Encoding ascii -NoNewline
+          $repo = '${{ github.repository }}'
+          $notes = @"
+          ## Your feedback matters
+
+          Every report makes the grades, tips and item ratings better. If something doesn't match what happened in your game, is confusing, or is missing, please **[open an issue](https://github.com/$repo/issues/new/choose)**. A screenshot (the app's **Copy image** button) and the hero you played help a lot, and feature ideas are welcome too.
+
+          ## What's new
+
+          $(Get-Content changes.md -Raw)
+
+          ## Download
+
+          The app updates itself: **More > Check for updates**, or turn on automatic updates. For a fresh copy, download ``DeadlockMatchReport.exe`` below and run it; there's nothing to install. Windows may show a SmartScreen warning because the app isn't signed: choose **More info > Run anyway**.
+
+          SHA-256: ``$sha``
+          "@
+          Set-Content -Path notes.md -Value $notes -Encoding utf8
+
+      - name: Publish
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create '${{ github.ref_name }}' DeadlockMatchReport.exe DeadlockMatchReport.exe.sha256 --title "Deadlock Match Report $env:VERSION" --notes-file notes.md --verify-tag
+          if ($LASTEXITCODE) { throw 'Publishing failed' }

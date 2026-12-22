@@ -18,6 +18,57 @@ namespace DeadlockReport
         static int failed, passed;
         static void Ok(bool c, string what) { if (c) passed++; else { failed++; Console.WriteLine("FAIL " + what); } }
 
+        /// <summary>Updater: release parsing, version checks, the swap, and with DMR_NET=1 a real download of the latest release.</summary>
+        static void Updates()
+        {
+            Ok(Updater.ParseTag("v1.2.3").Equals(new Version(1, 2, 3)) && Updater.ParseTag("1.4").Equals(new Version(1, 4, 0)), "version tags parse");
+            Ok(Updater.ParseTag("latest") == null && Updater.ParseTag("v1.2.3-beta") == null, "odd tags are ignored");
+            Ok(Updater.Current >= new Version(1, 2, 0), "this build is at least 1.2.0");
+            string dl = "https://github.com/" + Updater.Repo + "/releases/download/v9.0.0/";
+            Func<string, string, string> json = (extra, asset) => "{\"tag_name\":\"v9.0.0\",\"html_url\":\"https://github.com/x\",\"body\":\"## New\\n- **Big** [thing](https://x)\"" + extra + ",\"assets\":[" + asset + "]}";
+            string good = "{\"name\":\"" + Updater.Asset + "\",\"size\":5,\"browser_download_url\":\"" + dl + Updater.Asset + "\",\"digest\":\"sha256:" + new string('A', 64) + "\"}";
+            var r = Updater.Parse(json("", good));
+            Ok(r != null && r.Ver.Equals(new Version(9, 0, 0)) && r.Sha256 == new string('a', 64) && r.Size == 5 && Updater.Newer(r), "release parsed with checksum");
+            Ok(Updater.Plain(r.Notes, 500) == "New" + Environment.NewLine + "• Big thing", "release notes as plain text");
+            Ok(Updater.Parse(json(",\"draft\":true", good)) == null && Updater.Parse(json(",\"prerelease\":true", good)) == null, "drafts and pre-releases ignored");
+            Ok(Updater.Parse(json("", good.Replace(dl, "https://evil.example/"))) == null, "exe from another site ignored");
+            Ok(Updater.Parse(json("", good.Replace(Updater.Asset + "\"", "Other.exe\""))) == null, "release without the exe ignored");
+
+            string dir = Path.Combine(Path.GetTempPath(), "dmr-up-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string exe = Path.Combine(dir, "app.exe"), fresh = exe + ".new";
+                File.WriteAllText(exe, "old"); File.WriteAllText(fresh, "new");
+                Ok(Updater.CanWrite(exe), "temp folder is writable");
+                Updater.Swap(exe, fresh);
+                Ok(File.ReadAllText(exe) == "new" && File.ReadAllText(exe + ".old") == "old" && !File.Exists(fresh), "swap puts the new exe in place");
+                File.WriteAllText(fresh, "newer");
+                using (File.Open(exe + ".old", FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    bool threw = false;
+                    try { Updater.Swap(exe, fresh); } catch (IOException) { threw = true; }
+                    Ok(threw && File.ReadAllText(exe) == "new", "failed swap leaves the current exe alone");
+                }
+                if (Environment.GetEnvironmentVariable("DMR_NET") == "1")
+                {
+                    var live = Updater.Latest();
+                    Ok(live != null && live.Sha256.Length == 64, "latest release found with checksum: " + (live == null ? "none" : live.Tag));
+                    if (live != null)
+                    {
+                        string got = Updater.Download(live, exe, null);
+                        using (var h = SHA256.Create()) Ok(BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(got))).Replace("-", "").ToLowerInvariant() == live.Sha256, "downloaded exe matches its checksum");
+                        File.Delete(got);
+                        var bad = Updater.Latest(); bad.Sha256 = new string('0', 64);
+                        bool threw = false;
+                        try { Updater.Download(bad, exe, null); } catch (InvalidDataException) { threw = true; }
+                        Ok(threw && !File.Exists(exe + ".new"), "download with the wrong checksum is refused and deleted");
+                    }
+                }
+            }
+            finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+        }
+
         static int Main(string[] a)
         {
             Program.Demo = Environment.GetEnvironmentVariable("DMR_DEMO") == "1";     // anonymised images for the README
@@ -35,6 +86,7 @@ namespace DeadlockReport
                 Ok(!Discord.IsWebhook(u), "rejects " + u);
             Webhook();
             Looks();
+            Updates();
             // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
             using (var pic = new System.Drawing.Bitmap(184, 120)) using (var g = System.Drawing.Graphics.FromImage(pic))
             {
