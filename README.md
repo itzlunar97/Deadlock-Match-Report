@@ -1,6 +1,6 @@
 # Deadlock Match Report
 
-A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, what went well and what to work on, a macro coach that replays your deaths on a map, and a profile page across all your matches. Reports copy or post straight to Discord.
+A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, what went well and what to work on, a macro coach that replays your deaths on the game's own map, and a profile page across all your matches. Reports copy or post straight to Discord.
 
 **[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 6 MB `.exe`, nothing to install.
 
@@ -149,13 +149,23 @@ Macro is everything besides aim and abilities: where you are, who is with you, a
 
 - **Your macro:** a grade against this lobby and the five parts behind it: fighting with numbers, being where it happens, avoiding bad deaths, using an advantage, and staying on the map.
 - **Your coach:** what to work on first. Each point says what happened, gives one thing to try, and has the times to look at. Below that are your team's biggest missed chance and what you did well.
-- **What happened where:** your deaths, and the times your team had two or more players extra, placed on the game's own minimap with your base at the bottom. Pick one to replay the seconds before it.
+- **What happened where:** [the map](#the-map) of your deaths and your team's advantages, with a replay of each.
 
-![A death replayed on the map: both teams' positions and health, how many were near, and what decided it](docs/images/macro-moment.png)
+### The map
+
+![A whole Standard match on the game's minimap: lanes, objectives and ten numbered moments, next to the list that explains them](docs/images/macro-map.png)
+
+This is the game's own minimap, with your base at the bottom. It marks your deaths, and the times your team had two or more players extra. The numbers match the list, and the colors say how each one went: red for a death that came down to position or timing, grey for a fair fight, yellow for an advantage your team didn't use, and green for one it did.
+
+- **Lanes and objectives look the way you know them.** A small diamond is a Guardian, a double one a Walker or a shrine, and half a ring the Patron. In Standard, dark ones had fallen by the end.
+- **Part of the match:** the buttons above the list narrow it to the first 10 minutes, 10 to 25, or after that. In Street Brawl you pick a round, and the map zooms in on its lane.
+- **Replay:** pick a moment on the map or in the list, then press play or click anywhere on the time bar. You see where both teams were, their health, how many were near you and who fell. Below the map it says what decided it, with one thing to try.
+
+![In a Street Brawl match, round 4 is picked, then a death in it, and the 15 seconds before that death play on the map](docs/images/macro-replay.gif)
 
 A **bad death** is one that came down to where or when you fought: outnumbered, alone, already hurt, a player down, or staying after the numbers had turned. The others are fair fights, and the coach doesn't count those against you.
 
-Further down the tab:
+### Further down the tab
 
 - **Your fights by the numbers:** how often you fought with more players, even or outnumbered, and how those fights ended for you and for everyone in your saved matches.
 - **Where your time went:** fighting, at objectives, on the move or waiting to respawn, next to the lobby's average.
