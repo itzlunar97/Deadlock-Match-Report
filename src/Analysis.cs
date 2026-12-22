@@ -4,7 +4,8 @@ using System.Linq;
 
 namespace DeadlockReport
 {
-    class Insight { public string Key, Title, Detail; public bool Good; public double Weight; }
+    /// <summary>One tip. Times: moments of the match it is about, which the Macro tab can show.</summary>
+    class Insight { public string Key, Title, Detail; public bool Good; public double Weight; public List<int> Times; }
 
     /// <summary>
     /// Turns raw stats into scores and advice. Everything is measured against the other players in the same match,
@@ -23,9 +24,9 @@ namespace DeadlockReport
         public static string Clock(int s) { return s / 60 + ":" + (s % 60).ToString("00"); }
         public static string Ratio(Player p) { return ((p.K + p.A) / (double)Math.Max(1, p.D)).ToString("0.0"); }
 
-        /// <summary>Letter grade for an impact score, where 50 is the lobby average.</summary>
-        public static string Grade(double s) { return s >= 72 ? "S" : s >= 60 ? "A" : s >= 48 ? "B" : s >= 38 ? "C" : "D"; }
-        public static string GradeWord(double s) { return s >= 72 ? "Outstanding" : s >= 60 ? "Great game" : s >= 48 ? "Solid" : s >= 38 ? "Below average" : "Rough game"; }
+        /// <summary>Letter grade for a score where 50 is the lobby average. Rounded first, so the letter always fits the number beside it.</summary>
+        public static string Grade(double s) { s = Math.Floor(s + .5); return s >= 72 ? "S" : s >= 60 ? "A" : s >= 48 ? "B" : s >= 38 ? "C" : "D"; }
+        public static string GradeWord(double s) { s = Math.Floor(s + .5); return s >= 72 ? "Outstanding" : s >= 60 ? "Great game" : s >= 48 ? "Solid" : s >= 38 ? "Below average" : "Rough game"; }
         public static string Ago(DateTime t)
         {
             var d = DateTime.Now - t;
@@ -109,7 +110,7 @@ namespace DeadlockReport
                 r.Add(new Insight { Good = good, Key = key, Weight = w, Title = title, Detail = detail });
             var mates = m.Team(p.Team); var foes = m.Team(1 - p.Team);
             var others = m.Players.Where(x => x != p).ToList();
-            double even = 1.0 / mates.Count;
+            double even = 1.0 / mates.Count; bool moves = m.Players.All(x => x.Macro != null);
 
             // damage
             double td = mates.Sum(x => (double)x.Cur(St.Damage)), share = td == 0 ? 0 : p.Cur(St.Damage) / td;
@@ -122,7 +123,16 @@ namespace DeadlockReport
             // kill participation
             double kp = KillPart(m, p), mkp = Avg(mates.Where(x => x != p).Select(x => KillPart(m, x)));
             if (kp < .7 && kp < mkp - .12)
-                add(false, "kp", 1.5 + (mkp - kp) * 4, "Missing from kills", "In on " + Pct(kp) + " of team kills; teammates averaged " + Pct(mkp) + ". Move with the group when a fight is about to start.");
+            {
+                string how = "Move with the group when a fight is about to start.";
+                if (moves)
+                {
+                    double near = p.Macro.NearShare, usual = Avg(others.Select(x => x.Macro.NearShare));
+                    how = near < usual - .05 ? "You were near only " + Pct(near) + " of the match's kills and deaths (lobby " + Pct(usual) + "), so it's mostly about getting there in time."
+                        : "You were near " + Pct(near) + " of the match's kills and deaths, " + (near > usual + .05 ? "more than" : "about as many as") + " the lobby, so it's about joining in sooner.";
+                }
+                add(false, "kp", 1.5 + (mkp - kp) * 4, "Missing from kills", "In on " + Pct(kp) + " of team kills; teammates averaged " + Pct(mkp) + ". " + how);
+            }
             else if (kp >= .7 && kp >= mkp)
                 add(true, "kp", 2 + kp, "Always in the fight", "Part of " + Pct(kp) + " of your team's kills.");
 
@@ -130,7 +140,11 @@ namespace DeadlockReport
             double md = Med(others.Select(x => (double)x.D));
             int dead = DeadTime(m, p);
             if (p.D >= md * 1.4 && p.D - md >= 2)
-                add(false, "deaths", 2 + Math.Min(3, (p.D - md) / Math.Max(1, md) * 1.5), "Died more than most", p.D + " deaths against a lobby midpoint of " + md.ToString("0.#") + ", costing " + Clock(dead) + " (" + Pct(dead / (double)m.Dur) + " of the match). Back off once your escape is on cooldown.");
+            {
+                int bad = moves ? p.Macro.Falls.Count(f => f.Macro) : 0;
+                string how = !moves ? "Back off once your escape is on cooldown." : bad * 2 >= p.D ? (bad == p.D ? "All" : bad.ToString()) + " of them came down to where or when you fought, so start there." : "Most were fair fights, so back off once your escape is on cooldown.";
+                add(false, "deaths", 2 + Math.Min(3, (p.D - md) / Math.Max(1, md) * 1.5), "Died more than most", p.D + " deaths against a lobby midpoint of " + md.ToString("0.#") + ", costing " + Clock(dead) + " (" + Pct(dead / (double)m.Dur) + " of the match). " + how);
+            }
             else if (p.D == 0)
                 add(true, "deaths", 4, "Deathless", "Not a single death in " + Clock(m.Dur) + ".");
             else if (md >= 3 && p.D <= md * .5)
@@ -166,6 +180,7 @@ namespace DeadlockReport
                 add(false, "antiheal", 2.8, "No healing reduction", Assets.Hero(healer.Hero) + " healed " + N(healer.Cur(St.Healing)) + " and nobody on your team built an answer. Healbane is a cheap start; Toxic Bullets, Decay or Spirit Burn scale later.");
 
             if (m.Mode == 1) Standard(m, p, mates, foes, others, add);
+            foreach (var x in Coach.Notes(m, p)) r.Add(new Insight { Key = x.Key, Good = x.Good, Weight = x.Weight, Title = x.Title, Detail = x.What + (x.Do == "" ? "" : " " + x.Do), Times = x.Times });
 
             // quietest stretch between two snapshots, for anyone who otherwise kept up
             double worst = .55; string when = null; double qm = 0, qo = 0;
@@ -233,24 +248,9 @@ namespace DeadlockReport
             if (p.Cur(St.DeathLoss) > 2000 && p.Cur(St.DeathLoss) > p.Net * .04)
                 add(false, "deathloss", 1.7, "Souls dropped on death", N(p.Cur(St.DeathLoss)) + " souls lost by dying. Spend before you take a risky fight.");
 
-            // deaths far from help: only counted where the recorded path agrees with the recorded death spot
-            int known = 0, alone = 0;
-            foreach (var d in p.Deaths)
-            {
-                double x, y;
-                if (!m.Pos(p, d.T, out x, out y) || Dist(x, y, d.X, d.Y) > 600) continue;
-                known++;
-                bool help = false;
-                foreach (var q in mates)
-                    if (q != p && !q.Deaths.Any(z => z.T <= d.T && d.T < z.T + z.Dur) && m.Pos(q, d.T, out x, out y) && Dist(x, y, d.X, d.Y) < 1970) help = true;
-                if (!help) alone++;
-            }
-            if (alone >= 2 && alone * 2 >= known)
-                add(false, "alone", 2.4, "Caught alone", alone + " of " + known + " tracked deaths had no living teammate within 50 m. Check the minimap before you push deep.");
-
+            if (p.Macro != null) return;                                            // the macro coach has a better version of the next one
             int lost = m.Objectives.Count(o => o.Team == p.Team && o.T > 0 && p.Deaths.Any(d => o.T >= d.T && o.T <= d.T + d.Dur));
             if (lost >= 2) add(false, "deadobj", 2.3, "Dead when objectives fell", "Your team lost " + lost + " objectives while you were waiting to respawn.");
         }
-        static double Dist(double x, double y, double a, double b) { return Math.Sqrt((x - a) * (x - a) + (y - b) * (y - b)); }
     }
 }

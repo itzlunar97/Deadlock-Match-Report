@@ -18,7 +18,8 @@ namespace DeadlockReport
     {
         public const int W = 1000;
         const int Pad = 24;
-        public static readonly string[] TabNames = { "Overview", "Scoreboard", "Tips", "Build & items", "Timeline" };
+        public static readonly string[] TabNames = { "Overview", "Scoreboard", "Tips", "Macro", "Build & items", "Timeline" };
+        public const int TipsTab = 2, MacroTab = 3, BuildTab = 4, TimelineTab = 5;
         readonly Graphics g;
         public readonly List<Hit> Hits = new List<Hit>();
         /// <summary>Set when drawing a picture to share: leaves out tabs and hover hints, which mean nothing there.</summary>
@@ -173,19 +174,21 @@ namespace DeadlockReport
         {
             var me = s.Me(m); var look = Theme.Look; if (setTab == null) Still = true;
             float y = Banner(m, p, Pad) + Theme.Gap;
+            if (pick != null && me != null && me != p && !Still) Link("←  Back to your side", Pad + 28 + Width(Assets.Hero(p.Hero), 17, true) + 18, Pad + (m.Rounds.Count > 0 ? 119 : 127), () => pick(me), "Shows this match from your side again");
             if (setTab == null) y = BestStrip(s, m, p, y);
             if (setTab != null)
             {
                 if (!Still) y = Tabs(y, m, p, tab, setTab) + Theme.Gap;
-                if (tab == 0) y = MatchOverview(s, m, p, me, y, pick, Still ? null : (Action)(() => setTab(2)), Still ? null : (Action)(() => setTab(3)));
+                if (tab == 0) y = MatchOverview(s, m, p, me, y, pick, Still ? null : setTab);
                 else if (tab == 1)
                 {
                     y = Board(s, m, p.Team, p, me, y, pick) + Theme.Gap;
                     y = Board(s, m, 1 - p.Team, p, me, y, pick) + 10;
                     y += Wrapped(Analysis.ScoreHelp(m) + (Still ? "" : " Click a player to see the report from their side."), Pad + 4, y, W - 2 * Pad - 8, 12, Theme.Dim);
                 }
-                else if (tab == 2) y = TipCards(m, p, y, 8, null);
-                else if (tab == 4) y = Timeline(s, m, p, y);
+                else if (tab == TipsTab) y = TipCards(m, p, y, 12, null, Watcher(m, p, Still ? null : setTab));
+                else if (tab == MacroTab) y = MacroPage(s, m, p, y, pick, Still ? null : (Action)(() => setTab(MacroTab)));
+                else if (tab == TimelineTab) y = Timeline(s, m, p, y);
                 else
                 {
                     float was = y;
@@ -207,6 +210,7 @@ namespace DeadlockReport
                 }
                 else if (k == "summary") y = Summary(s, m, p, y);
                 else if (k == "tips") y = TipCards(m, p, y, 4, null);
+                else if (k == "macro") y = MacroStrip(m, p, y, look.Shows("tips") ? 4 : 0, null);
                 else if (k == "chart") y = Chart(m, p, y);
                 else if (k == "build") y = Build(p, y, pick != null);
                 else if (k == "impact") { var r = Items.For(s, m, p); if (r.Items.Count > 0) y = BuildFit(r, y); }     // the item cards would make the picture too tall to read in Discord
@@ -243,7 +247,7 @@ namespace DeadlockReport
             { b.Blend = new Blend { Positions = new[] { 0, .35f, .75f, 1 }, Factors = new[] { .12f, .2f, .8f, 1 } }; g.FillPath(b, path); }
         }
 
-        float Tabs(float y, Match m, Player p, int tab, Action<int> set) { return TabStrip(y, TabNames, tab, set, 2, Analysis.For(m, p).Count); }
+        float Tabs(float y, Match m, Player p, int tab, Action<int> set) { return TabStrip(y, TabNames, tab, set, TipsTab, Analysis.For(m, p).Count); }
 
         // ---- overview tab ----
         class Stat { public string Key, Label; public int Better; public Func<Player, double> V; public Func<double, string> Fmt; }
@@ -278,20 +282,22 @@ namespace DeadlockReport
             Tri(x, y, 8, d > 0, c); Text(t, x + 13, y, 12, true, c);
         }
 
-        float MatchOverview(SteamData s, Match m, Player p, Player me, float y, Action<Player> pick, Action allTips, Action openBuild)
+        /// <summary>A grade on a dial that starts at 0 and ends at 100, with the lobby average at the top. Needs a height of at least 226.</summary>
+        void Dial(float x, float y, float w, float h, string title, int rank, int of, double score, string unit, string word, string help)
         {
-            const float H = 226, GW = 270;
-            y = FocusStrip(s, m, p, y); y = BestStrip(s, m, p, y);
-            // grade, on a dial that starts at 0 and ends at 100 with the lobby average at the top
-            Panel(Pad, y, GW, H);
-            string nm = s.NameOf(p); Color gc = GradeColor(p.Score); float gx = Pad + GW / 2, gy = y + 126, gr = 74;
-            Text(p == me ? "Your grade" : (nm ?? Assets.Hero(p.Hero)) + "'s grade", Pad + 16, y + 26, 15.5f, true, Theme.Ink, -1, GW - 130);
-            Text("#" + (1 + m.Players.Count(o => o.Score > p.Score)) + " of " + m.Players.Count, Pad + GW - 16, y + 26, 13, false, Theme.Dim, 1);
+            Panel(x, y, w, h); float top = y + (h - 226) / 2, gx = x + w / 2, gy = top + 126, gr = 74; Color gc = GradeColor(score);
+            Text(title, x + 16, y + 26, 15.5f, true, Theme.Ink, -1, w - 130); Text("#" + rank + " of " + of, x + w - 16, y + 26, 13, false, Theme.Dim, 1);
             using (var pen = new Pen(Theme.Raised, 11) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(pen, gx - gr, gy - gr, 2 * gr, 2 * gr, 160, 220);
-            float sweep = (float)(220 * Math.Max(.02, Math.Min(100, p.Score) / 100)); using (var pen = new Pen(gc, 11) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(pen, gx - gr, gy - gr, 2 * gr, 2 * gr, 160, sweep);
-            Box(gx - 1, gy - gr - 9, 2, 18, 1, Theme.Ink); Text(Analysis.Grade(p.Score), gx, gy - 14, 58, true, gc, 0); Text(p.Score.ToString("0") + " impact", gx, gy + 28, 14, true, Theme.Ink, 0);
-            string word = Analysis.GradeWord(p.Score); Text(word, gx, y + 184, 16, true, Theme.Ink, 0); Text("The mark at the top is the lobby average, 50", gx, y + 207, Fit("The mark at the top is the lobby average, 50", 11.5f, false, GW - 28), false, Theme.Dim, 0);
-            Hot(Pad, y, GW, H, "How the grade works\nS from 72, A from 60, B from 48, C from 38, D below.\n" + Analysis.ScoreHelp(m), null);
+            float sweep = (float)(220 * Math.Max(.02, Math.Min(100, score) / 100)); using (var pen = new Pen(gc, 11) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(pen, gx - gr, gy - gr, 2 * gr, 2 * gr, 160, sweep);
+            Box(gx - 1, gy - gr - 9, 2, 18, 1, Theme.Ink); Text(Analysis.Grade(score), gx, gy - 14, 58, true, gc, 0); Text(score.ToString("0") + " " + unit, gx, gy + 28, 14, true, Theme.Ink, 0);
+            const string note = "The mark at the top is the lobby average, 50"; Text(word, gx, top + 184, 16, true, Theme.Ink, 0); Text(note, gx, top + 207, Fit(note, 11.5f, false, w - 28), false, Theme.Dim, 0); Hot(x, y, w, h, help, null);
+        }
+
+        float MatchOverview(SteamData s, Match m, Player p, Player me, float y, Action<Player> pick, Action<int> go)
+        {
+            const float H = 226, GW = 270; Func<int, Action> to = t => go == null ? (Action)null : () => go(t);
+            y = FocusStrip(s, m, p, y); y = BestStrip(s, m, p, y);
+            Dial(Pad, y, GW, H, p == me ? "Your grade" : (s.NameOf(p) ?? Assets.Hero(p.Hero)) + "'s grade", 1 + m.Players.Count(o => o.Score > p.Score), m.Players.Count, p.Score, "impact", Analysis.GradeWord(p.Score), "How the grade works\nS from 72, A from 60, B from 48, C from 38, D below.\n" + Analysis.ScoreHelp(m));
 
             // stat tiles
             var st = Stats(m, p);
@@ -312,8 +318,9 @@ namespace DeadlockReport
             y += H + Theme.Gap;
 
             y = AgainstUsual(s, m, p, y);
-            y = TipCards(m, p, y, 2, allTips) + Theme.Gap;
-            float bp = BuildPeek(s, m, p, y, openBuild);
+            y = TipCards(m, p, y, 2, to(TipsTab), Watcher(m, p, go)) + Theme.Gap;
+            if (p.Macro != null) y = MacroStrip(m, p, y, 2, to(MacroTab)) + Theme.Gap;
+            float bp = BuildPeek(s, m, p, y, to(BuildTab));
             if (bp > y) y = bp + Theme.Gap;
             return Glance(s, m, p, me, y, pick);
         }
@@ -466,17 +473,18 @@ namespace DeadlockReport
             return y + H;
         }
 
-        float TipCards(Match m, Player p, float y, int take, Action more)
+        /// <summary>more: opens the full list. watch: opens a moment of the match on the Macro tab.</summary>
+        float TipCards(Match m, Player p, float y, int take, Action more, Action<int> watch = null)
         {
             var all = Analysis.For(m, p);
             float half = (W - 2 * Pad - Theme.Gap) / 2, x2 = Pad + half + Theme.Gap;
             var good = all.Where(i => i.Good).ToList(); var bad = all.Where(i => !i.Good).ToList();
             bool extra = more != null && (good.Count > take || bad.Count > take);
             good = good.Take(take).ToList(); bad = bad.Take(take).ToList();
-            float h = Math.Max(Tips(good, 0, 0, half, "Went well", true, false), Tips(bad, 0, 0, half, "Work on", false, false));
+            float h = Math.Max(Tips(good, 0, 0, half, "Went well", true, false, watch), Tips(bad, 0, 0, half, "Work on", false, false, watch));
             Panel(Pad, y, half, h); Panel(x2, y, half, h);
-            Tips(good, Pad, y, half, "Went well", true, true);
-            Tips(bad, x2, y, half, "Work on", false, true);
+            Tips(good, Pad, y, half, "Went well", true, true, watch);
+            Tips(bad, x2, y, half, "Work on", false, true, watch);
             if (extra)
             {
                 Link("All " + all.Count + " tips  →", x2 + half - 18, y + 26, more, null, 1);
@@ -484,7 +492,7 @@ namespace DeadlockReport
             return y + h;
         }
 
-        float Tips(List<Insight> l, float x, float y, float w, string head, bool good, bool draw)
+        float Tips(List<Insight> l, float x, float y, float w, string head, bool good, bool draw, Action<int> watch)
         {
             float y0 = y, tx = x + 42, tw = w - 58;
             if (draw) Text(head, x + 16, y + 26, 15.5f, true, Theme.Ink);
@@ -503,7 +511,7 @@ namespace DeadlockReport
                 }
                 y += 23;
                 y += draw ? Wrapped(i.Detail, tx, y, tw, 13, Theme.Dim) : g.MeasureString(i.Detail, F(13, false), new SizeF(tw, 1000), StringFormat.GenericTypographic).Height;
-                y += 13;
+                y += Again(i.Times, tx, y, tw, watch, draw) + 13;
             }
             return y + 4 - y0;
         }
@@ -1037,6 +1045,7 @@ namespace DeadlockReport
             ByHero(ms, ps, rx, y, rw, st, changed, true);
             y += bh + Theme.Gap;
 
+            float mh = MacroHome(ms, ps, y); if (mh > y) y = mh + Theme.Gap;
             y = Tables(ms, ps, y) + Theme.Gap;
             float it = ItemTable(s, ms, y);
             if (it > y) y = it + Theme.Gap;
@@ -1432,6 +1441,15 @@ namespace DeadlockReport
                 case "souls": return good ? "Strong income" : "Low soul income";
                 case "deathloss": return "Souls dropped on death";
                 case "alone": return "Caught alone";
+                case "numbers": return good ? "Picking your fights" : "Fighting outnumbered";
+                case "regroup": return "Going back in too soon";
+                case "lostfight": return "Fighting on a player down";
+                case "hurt": return "Starting fights hurt";
+                case "firstdown": return "First to fall";
+                case "late": return "Dying late in rounds";
+                case "advantage": return good ? "Turning kills into ground" : "Advantages not used";
+                case "unspent": return "Sitting on souls";
+                case "clean": return "Few careless deaths";
                 case "quiet": return "Quiet stretches";
                 case "gap-damage": return "Room to grow: hero damage";
                 case "gap-kp": return "Room to grow: kill participation";

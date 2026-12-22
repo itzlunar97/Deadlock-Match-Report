@@ -228,6 +228,20 @@ namespace DeadlockReport
             return true;
         }
 
+        readonly List<KeyValuePair<long, Dictionary<int, Track>>> moves = new List<KeyValuePair<long, Dictionary<int, Track>>>();
+        /// <summary>
+        /// Where everyone was in a match, second by second, read from our copy of its file. The last few are kept, because they are
+        /// too big to hold for every match. Empty when the file is gone or has no movement.
+        /// </summary>
+        public Dictionary<int, Track> Movement(Match m)
+        {
+            int at = moves.FindIndex(x => x.Key == m.Id); if (at >= 0) return moves[at].Value; Dictionary<int, Track> r;
+            try { r = m.Movement(File.ReadAllBytes(Path.Combine(Store, m.Id + ".meta"))); }
+            catch (IOException) { return new Dictionary<int, Track>(); }           // locked or gone: ask again next time
+            catch (UnauthorizedAccessException) { return new Dictionary<int, Track>(); }
+            if (moves.Count == 4) moves.RemoveAt(0); moves.Add(new KeyValuePair<long, Dictionary<int, Track>>(m.Id, r)); return r;
+        }
+
         /// <summary>Match numbers from the game's session log, so the app can say which matches it has no file for.</summary>
         void FindPlayed()
         {
@@ -323,7 +337,7 @@ namespace DeadlockReport
         }
         public string NameOf(Player p)
         {
-            if (Program.Demo) return p.Account != 0 && MyAccounts.Contains(p.Account) ? "Lunar" : null;
+            if (Program.Demo) return p.Account != 0 && MyAccounts.Count > 0 && p.Account == MyAccounts[0] ? "Lunar" : null;      // one person, even when another account from this PC was in the match
             string n; return p.Account != 0 && Names.TryGetValue(p.Account, out n) ? n : null;
         }
     }

@@ -109,6 +109,13 @@ namespace DeadlockReport
             if (fresh) { To(0, false); veil = .85f; Run(c, () => Motion.Ease(ref veil, 0, .22f, .02f)); if (!Motion.On) veil = 0; }
             Total = p == null ? 0 : p.Height; if (IsHandleCreated) Aim(Mouse0()); Invalidate();
         }
+        /// <summary>Draws one part of the page again, given in the page's own units.</summary>
+        public void Patch(RectangleF area, Action<Canvas> draw)
+        {
+            if (pic == null) return; var r = Rectangle.FromLTRB((int)(area.X * Scale1) - 3, (int)(area.Y * Scale1) - 3, (int)(area.Right * Scale1) + 4, (int)(area.Bottom * Scale1) + 4);
+            using (var g = Graphics.FromImage(pic)) { g.SetClip(r); g.ScaleTransform(Scale1, Scale1); draw(new Canvas(g)); }
+            r.Offset(Left0, -Pos); Invalidate(r);
+        }
         /// <summary>A short message at the bottom; clicking it does what it offers, or dismisses it.</summary>
         public void Say(string s, bool sticky, Action click = null)
         {

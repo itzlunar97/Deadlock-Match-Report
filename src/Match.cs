@@ -84,8 +84,11 @@ namespace DeadlockReport
         public List<Death> Deaths = new List<Death>();
         public List<ItemBuy> Items = new List<ItemBuy>();
         public List<Snap> Snaps = new List<Snap>();
-        public float X0, Y0, X1, Y1; public List<int> Px, Py;
         public double Score;                                    // filled in by Analysis.ScoreAll
+        public MacroLine Macro;                                 // filled in by Macro.Build, or null when movement wasn't recorded
+        public long UnspentMinutes;                             // the game's own count: unspent souls added up once a minute
+        /// <summary>Souls earned by source (Standard): the numbers are the game's, see Sources.</summary>
+        public readonly long[] Income = new long[16];
         public List<Insight> Tips;                              // filled in by Analysis.For
         /// <summary>
         /// End-of-match totals from the damage matrix, by stat type (see Src) and source name, such as
@@ -136,7 +139,8 @@ namespace DeadlockReport
         public List<Objective> Objectives = new List<Objective>();
         public List<MidBoss> MidBosses = new List<MidBoss>();
         public List<Round> Rounds = new List<Round>();
-        public float PathStep, PathRes;
+        public List<Edge> Edges = new List<Edge>();             // these two are filled in by Macro.Build
+        public List<Bout> Bouts = new List<Bout>();
 
         public bool Brawl { get { return Mode == 4; } }
         public string ModeName
@@ -175,6 +179,7 @@ namespace DeadlockReport
                 Dur = (int)i.U(1), Outcome = (int)i.U(2), Winner = (int)i.U(3), Id = i.U(6), Mode = (int)i.U(9), MatchMode = (int)i.U(10),
                 Start = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(i.U(5)).ToLocalTime()
             };
+            long unspent = i.Subs(15).Where(q => q.Strs(1).FirstOrDefault() == "Unspent Gold Minutes").Select(q => q.U(2)).FirstOrDefault();
             foreach (var q in i.Subs(4))
             {
                 var p = new Player
@@ -186,35 +191,46 @@ namespace DeadlockReport
                 {
                     var x = new Death { T = (int)d.U(1), Ttk = d.F(2), Killer = (int)d.U(9), Dur = (int)d.U(12) };
                     var at = d.Sub(10);
-                    if (at != null) { x.X = at.F(1); x.Y = at.F(2); }
+                    if (at != null && Math.Abs(at.F(1)) < 32000 && Math.Abs(at.F(2)) < 32000) { x.X = at.F(1); x.Y = at.F(2); }     // anything further out is damage
                     p.Deaths.Add(x);
                 }
                 foreach (var t in q.Subs(4)) p.Items.Add(new ItemBuy { T = (int)t.U(1), Id = unchecked((int)t.U(2)), Sold = (int)t.U(4) });
+                Msg last = null;
                 foreach (var s in q.Subs(5))
                 {
-                    var x = new Snap { T = (int)s.U(1) };
+                    var x = new Snap { T = (int)s.U(1) }; last = s;
                     foreach (var kv in s.Ints()) if (kv.Key < 64) x.V[kv.Key] = kv.Value;
                     p.Snaps.Add(x);
                 }
-                if (p.Team <= 1) m.Players.Add(p);              // 16 = spectator
+                if (last != null && m.Mode == 1)
+                {
+                    foreach (var s in last.Subs(40)) { long k = s.U(1); if (k > 0 && k < p.Income.Length) p.Income[k] += s.U(4) + s.U(5); }
+                    if (unspent > 0) foreach (var s in last.Subs(41)) if (s.U(3) == unspent) p.UnspentMinutes = s.U(2);
+                }
+                if (p.Team == 0 || p.Team == 1) m.Players.Add(p);          // 16 = spectator
             }
             if (m.Dur <= 0 || m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
             foreach (var o in i.Subs(11)) m.Objectives.Add(new Objective { T = (int)o.U(2), Id = (int)o.U(9), Team = (int)o.U(10) });
             foreach (var o in i.Subs(19)) m.MidBosses.Add(new MidBoss { Team = (int)o.U(2), T = (int)o.U(3) });
             foreach (var r in i.Subs(33)) m.Rounds.Add(new Round { Dur = (int)r.U(1), Winner = (int)r.U(2) });
             Matrix(m, i.Sub(13));
-            var paths = i.Sub(12);
-            if (paths != null && !m.Brawl)
-            {
-                m.PathStep = paths.F(2); m.PathRes = paths.U(3);
-                foreach (var q in paths.Subs(5))
-                {
-                    var p = m.Players.FirstOrDefault(z => z.Slot == q.U(1));
-                    if (p == null) continue;
-                    p.X0 = q.F(2); p.Y0 = q.F(3); p.X1 = q.F(4); p.Y1 = q.F(5); p.Px = q.Nums(6); p.Py = q.Nums(7);
-                }
-            }
+            // the rest of the report doesn't need the movement, so a match where it's damaged still opens
+            try { Macro.Build(m, Track.Read(i.Sub(12), m)); }
+            catch (OutOfMemoryException) { throw; }
+            catch (Exception) { m.Edges.Clear(); m.Bouts.Clear(); foreach (var p in m.Players) p.Macro = null; }
             return m;
+        }
+        /// <summary>Every player's movement, read again from the match's own file. Empty if the file is damaged or belongs to another match.</summary>
+        public Dictionary<int, Track> Movement(byte[] compressed)
+        {
+            try
+            {
+                var body = new Msg(Decompress.Auto(compressed)).Sub(2); var i = body == null ? null : body.Sub(2);
+                if (i != null && i.U(6) == Id) return Track.Read(i.Sub(12), this);
+            }
+            catch (OutOfMemoryException) { throw; }
+            catch (Exception e) { if (!(e is InvalidDataException || e is IndexOutOfRangeException || e is ArgumentException || e is OverflowException)) throw; }
+            return new Dictionary<int, Track>();
         }
 
         public bool HasMatrix;
@@ -287,18 +303,6 @@ namespace DeadlockReport
                     }
                 }
             }
-        }
-
-        /// <summary>Recorded map position of a player, or false if not known.</summary>
-        public bool Pos(Player p, int t, out double x, out double y)
-        {
-            x = y = 0;
-            if (p.Px == null || PathStep <= 0 || PathRes <= 0) return false;
-            int i = (int)Math.Round(t / PathStep);
-            if (i < 0 || i >= p.Px.Count || i >= p.Py.Count) return false;
-            x = p.X0 + (p.X1 - p.X0) * (double)p.Px[i] / PathRes;
-            y = p.Y0 + (p.Y1 - p.Y0) * (double)p.Py[i] / PathRes;
-            return true;
         }
     }
 }

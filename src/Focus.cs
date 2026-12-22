@@ -10,9 +10,16 @@ namespace DeadlockReport
     /// <summary>Patterns over several matches: what counts as one, and how often it could have come up.</summary>
     static class Patterns
     {
-        static readonly string[] standard = { "lane", "creeps", "camps", "souls", "deathloss", "alone", "deadobj" };
-        /// <summary>Lane and farm patterns can only come up in Standard, so they are counted against those matches alone.</summary>
-        public static bool Counts(string key, Match m) { return m.Mode == 1 || !standard.Contains(key); }
+        static readonly string[] standard = { "lane", "creeps", "camps", "souls", "deathloss", "unspent" }, moves = { "numbers", "regroup", "lostfight", "alone", "hurt", "firstdown", "late", "advantage", "deadobj", "unspent", "clean" };
+        /// <summary>
+        /// Lane and farm patterns can only come up in Standard, so they are counted against those matches alone. Macro patterns need a
+        /// file that says where everyone was.
+        /// </summary>
+        public static bool Counts(string key, Match m)
+        {
+            if (standard.Contains(key) && m.Mode != 1 || key == "late" && !m.Brawl) return false;
+            return !moves.Contains(key) || key == "deadobj" && m.Mode == 1 || m.Players.All(p => p.Macro != null);
+        }
 
         /// <summary>A "next step" in a good match is not a mistake, so of those only the ones below average count.</summary>
         public static List<Flag> Flags(Match m, Player p)
@@ -33,7 +40,7 @@ namespace DeadlockReport
                 var could = Enumerable.Range(0, n).Where(i => Counts(q.Key.Key, ms[i])).ToList(); var last = q.OrderBy(z => z.I).First();
                 r.Add(new HeroHabit
                 {
-                    Key = q.Key.Key, Good = q.Key.Good, Games = on.Count, Of = could.Count, Where = could.Count < n ? "Standard games" : "games", W = on.Count(i => won[i] == true), L = on.Count(i => won[i] == false),
+                    Key = q.Key.Key, Good = q.Key.Good, Games = on.Count, Of = could.Count, Where = could.Count < n && standard.Contains(q.Key.Key) ? "Standard games" : "games", W = on.Count(i => won[i] == true), L = on.Count(i => won[i] == false),
                     OtherW = could.Count(i => !on.Contains(i) && won[i] == true), OtherL = could.Count(i => !on.Contains(i) && won[i] == false), Last = ms[last.I], Example = last.Detail
                 });
             }

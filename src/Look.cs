@@ -12,8 +12,8 @@ namespace DeadlockReport
         public const string Tag = "DMR1";
         public static readonly string[] ColorKeys = { "bg", "panel", "text", "muted", "accent", "compare", "win", "loss", "award" };
         public static readonly string[] ColorNames = { "Background", "Panels", "Text", "Secondary text", "Accent", "Comparison line", "Win", "Loss", "Tips and awards" };
-        public static readonly string[] SectionKeys = { "mates", "foes", "summary", "tips", "chart", "build", "impact" };
-        public static readonly string[] SectionNames = { "Your team", "Enemy team", "Player summary", "Tips", "Chart", "Item build", "Build verdict" };
+        public static readonly string[] SectionKeys = { "mates", "foes", "summary", "tips", "macro", "chart", "build", "impact" };
+        public static readonly string[] SectionNames = { "Your team", "Enemy team", "Player summary", "Tips", "Macro", "Chart", "Item build", "Build verdict" };
         public static readonly string[] ColumnKeys = { "impact", "kda", "kp", "souls", "spm", "lh", "damage", "objective", "allyheal", "selfheal", "taken" };
         public static readonly string[] ColumnNames = { "Impact", "K / D / A", "Kill part.", "Souls", "Souls / min", "Last hits", "Damage", "Objective", "Ally heal", "Self heal", "Taken" };
         static readonly string[] fontChoices = { Faces.Own, "Segoe UI", "Bahnschrift", "Trebuchet MS", "Verdana", "Georgia", "Cascadia Mono", "Consolas" };
@@ -59,7 +59,7 @@ namespace DeadlockReport
         public string Encode()
         {
             return Tag + ";" + string.Join(";", ColorKeys.Select((k, i) => k + "=" + Hex(C[i])).ToArray())
-                + ";density=" + Density + ";corners=" + Corners + ";font=" + Font + ";text=" + Size + ";side=" + (SideRight ? "right" : "left") + ";sidebar=" + (SideHidden ? 0 : 1)
+                + ";density=" + Density + ";corners=" + Corners + ";font=" + Font + ";size=" + Size + ";side=" + (SideRight ? "right" : "left") + ";sidebar=" + (SideHidden ? 0 : 1)
                 + ";bars=" + (Bars ? 1 : 0) + ";tint=" + (Tint ? 1 : 0)
                 + ";v=2;order=" + string.Join(",", Order.ToArray()) + ";hide=" + string.Join(",", Hidden.ToArray()) + ";nocols=" + string.Join(",", NoCols.ToArray());
         }
@@ -74,28 +74,37 @@ namespace DeadlockReport
                 int e = part.IndexOf('='), n, ci;
                 if (e < 0) continue;
                 string k = part.Substring(0, e), v = part.Substring(e + 1).Trim(); Color c;
-                if ((ci = Array.IndexOf(ColorKeys, k)) >= 0) { if (TryHex(v, out c)) l.C[ci] = c; }
+                if ((k == "size" || k == "text" && v.Length == 1) && int.TryParse(v, out n)) { if (n >= 0 && n <= 2) l.Size = n; }     // up to 1.5 the size was called text, like the text color
+                else if ((ci = Array.IndexOf(ColorKeys, k)) >= 0) { if (TryHex(v, out c)) l.C[ci] = c; }
                 else if (k == "density" && int.TryParse(v, out n) && n >= 0 && n <= 2) l.Density = n;
                 else if (k == "corners" && int.TryParse(v, out n) && n >= 0 && n <= 2) l.Corners = n;
-                else if (k == "text" && int.TryParse(v, out n) && n >= 0 && n <= 2) l.Size = n;
                 else if (k == "font" && Fonts().Contains(v)) l.Font = v;
                 else if (k == "side") l.SideRight = v == "right";
                 else if (k == "sidebar") l.SideHidden = v == "0";
                 else if (k == "bars") l.Bars = v == "1";
                 else if (k == "tint") l.Tint = v == "1";
-                else if (k == "order") l.Order = v.Split(',').Where(SectionKeys.Contains).Distinct().Union(SectionKeys).ToList();
+                else if (k == "order") l.Order = Full(v.Split(',').Where(SectionKeys.Contains).Distinct().ToList());
                 else if (k == "hide") l.Hidden = new HashSet<string>(v.Split(',').Where(SectionKeys.Contains));
                 else if (k == "nocols") l.NoCols = new HashSet<string>(v.Split(',').Where(ColumnKeys.Contains));
             }
             return l;
         }
 
+        /// <summary>Adds the sections a saved order doesn't know yet, each behind the one it follows by default.</summary>
+        static List<string> Full(List<string> o)
+        {
+            for (int i = 0; i < SectionKeys.Length; i++) if (!o.Contains(SectionKeys[i])) o.Insert(i == 0 ? 0 : o.IndexOf(SectionKeys[i - 1]) + 1, SectionKeys[i]);
+            return o;
+        }
+        /// <summary>True when a theme code says how large text is, which it does since 1.3.</summary>
+        public static bool Sized(string code) { return code.Split(';').Any(q => q.StartsWith("size=") || q.StartsWith("text=") && q.Trim().Length == 6); }
+
         /// <summary>The look every version up to 1.4 started with. Saved untouched, it means the user never chose one, so they get the new default.</summary>
         public static bool OldDefault(string code)
         {
             var l = Decode(code); if (l == null || code.Contains(";v=2")) return false;
             var old = new Look { C = (Color[])Presets.First(p => p.Name == "Carbon").C.Clone(), Font = "Bahnschrift" };
-            return l.C.SequenceEqual(old.C) && (l.Font == "Bahnschrift" || l.Font == "Segoe UI" && !code.Contains(";text="));
+            return l.C.SequenceEqual(old.C) && (l.Font == "Bahnschrift" || l.Font == "Segoe UI" && !Sized(code));
         }
 
         public static string Hex(Color c) { return (c.ToArgb() & 0xFFFFFF).ToString("X6"); }

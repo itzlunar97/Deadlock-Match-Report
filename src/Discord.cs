@@ -27,7 +27,7 @@ namespace DeadlockReport
             return "**" + (w == null ? "No result" : w.Value ? "Victory" : "Defeat") + "** · " + m.ModeName
                 + (m.Rounds.Count > 0 ? " " + m.RoundWins(p.Team) + "–" + m.RoundWins(1 - p.Team) : "") + " · " + Analysis.Clock(m.Dur) + "\n"
                 + who + ": **" + p.K + "/" + p.D + "/" + p.A + "**, " + Analysis.N(p.Cur(St.Damage)) + " damage, "
-                + Analysis.Pct(Analysis.KillPart(m, p)) + " kill participation, impact " + p.Score.ToString("0") + Bests(s, m, p);
+                + Analysis.Pct(Analysis.KillPart(m, p)) + " kill participation, impact " + p.Score.ToString("0") + (p.Macro == null ? "" : ", macro " + p.Macro.Score.ToString("0")) + Bests(s, m, p);
         }
         /// <summary>The home page as a short message: record, win rate and most played heroes.</summary>
         public static string OverviewSummary(SteamData s, OverviewState st)
@@ -41,9 +41,9 @@ namespace DeadlockReport
                     + string.Join("\n", r.Lines.Select(q => (q.Tone > 0 ? "✅ " : q.Tone < 0 ? "🔸 " : "▫️ ") + "**" + q.Label + ":** " + q.Text).ToArray());
             }
             int w = ms.Where((m, i) => m.Won(ps[i].Team) == true).Count(), l = ms.Where((m, i) => m.Won(ps[i].Team) == false).Count();
-            string nm = s.NameOf(ps[0]); double imp = ps.Average(p => p.Score);
+            string nm = s.NameOf(ps[0]); double imp = ps.Average(p => p.Score); var mac = ps.Where(p => p.Macro != null).Select(p => p.Macro.Score).ToList();
             return "**" + (nm == null ? "Overview" : Escape(nm)) + "** · " + ms.Count + " match" + (ms.Count == 1 ? "" : "es") + (st.Mode == "all" ? "" : " of " + Canvas.ModeLabel(st.Mode)) + Span(s, st, ms) + "\n"
-                + "**" + w + "–" + l + "**" + (w + l > 0 ? " (" + Analysis.Pct(w / (double)(w + l)) + " won)" : "") + ", average grade " + Analysis.Grade(imp) + " (" + imp.ToString("0") + "). Most played: "
+                + "**" + w + "–" + l + "**" + (w + l > 0 ? " (" + Analysis.Pct(w / (double)(w + l)) + " won)" : "") + ", average grade " + Analysis.Grade(imp) + " (" + imp.ToString("0") + ")" + (mac.Count == 0 ? "" : ", macro " + Analysis.Grade(mac.Average()) + " (" + mac.Average().ToString("0") + ")") + ". Most played: "
                 + string.Join(", ", ps.GroupBy(p => p.Hero).OrderByDescending(g => g.Count()).Take(3).Select(g => Assets.Hero(g.Key) + " ×" + g.Count()).ToArray());
         }
         /// <summary>Which stretch of time the numbers cover, when it isn't everything.</summary>

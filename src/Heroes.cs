@@ -47,13 +47,14 @@ namespace DeadlockReport
         }
 
         static double Per(double v, Match m) { return v * 60.0 / Math.Max(1, m.Dur); }
-        class Def { public string Name, Means, Phrase, Topic, Unit; public bool Lower, Farm, Healer, Items; public Func<double, string> Fmt; public Func<Match, Player, double> V; }
+        class Def { public string Name, Means, Phrase, Topic, Unit; public bool Lower, Farm, Healer, Items, Moves; public Func<double, string> Fmt; public Func<Match, Player, double> V; }
         static readonly Def[] defs =
         {
             new Def { Name = "Kill participation", Phrase = "kill participation", Topic = "Kill participation", Unit = "", Means = "Share of your team's kills you got or helped with. Low means fights happen without you.", Fmt = Analysis.Pct, V = (m, p) => Analysis.KillPart(m, p) },
             new Def { Name = "Hero damage / min", Phrase = "hero damage a minute", Topic = "Hero damage", Unit = " a minute", Means = "Damage to enemy heroes each minute. Supports and tanks are often lower than the lobby.", Fmt = Analysis.N, V = (m, p) => Per(p.Cur(St.Damage), m) },
             new Def { Name = "Deaths / 10 min", Phrase = "deaths every 10 minutes", Topic = "Staying alive", Unit = " deaths every 10 minutes", Lower = true, Means = "How often you die, whatever the match length. Lower is better.", Fmt = v => v.ToString("0.0"), V = (m, p) => Per(p.D * 10, m) },
-            new Def { Name = "Time spent dead", Phrase = "time spent dead", Topic = "Time spent dead", Unit = " of each match", Lower = true, Means = "Share of the match you spent waiting to respawn. Late deaths cost the most.", Fmt = Analysis.Pct, V = (m, p) => Analysis.DeadTime(m, p) / (double)Math.Max(1, m.Dur) },
+            new Def { Name = "Time spent dead", Phrase = "time spent dead", Topic = "Time spent dead", Unit = " of each match", Lower = true, Means = "Share of the match you spent waiting to respawn. The wait grows during a match, or during a round in Street Brawl.", Fmt = Analysis.Pct, V = (m, p) => Analysis.DeadTime(m, p) / (double)Math.Max(1, m.Dur) },
+            new Def { Name = "Time outnumbered", Phrase = "time outnumbered", Topic = "Time outnumbered", Unit = " of your fighting time", Lower = true, Moves = true, Means = "Share of your fighting time with more enemies than teammates near you. Low means you pick your fights.", Fmt = Analysis.Pct, V = (m, p) => p.Macro == null ? 0 : p.Macro.ShortShare },
             new Def { Name = "Objective damage / min", Phrase = "objective damage a minute", Topic = "Objective damage", Unit = " a minute", Means = "Damage to guardians, walkers and the Patron. This is what turns won fights into wins.", Fmt = Analysis.N, V = (m, p) => Per(p.Cur(St.Boss), m) },
             new Def { Name = "Healing / min", Phrase = "healing a minute", Topic = "Healing", Unit = " a minute", Items = true, Means = "Health you restored to yourself and allies. It mostly follows from your items, so low isn't bad by itself.", Fmt = Analysis.N, V = (m, p) => Per(p.Cur(St.Healing), m) },
             new Def { Name = "Ally healing / min", Phrase = "ally healing a minute", Topic = "Healing teammates", Unit = " a minute", Healer = true, Means = "Healing and barriers you gave teammates.", Fmt = Analysis.N, V = (m, p) => Per(Analysis.Support(p), m) },
@@ -72,6 +73,9 @@ namespace DeadlockReport
                 case "support": return new[] { "You healed and shielded teammates more than anyone on your team.", "" };
                 case "lane": return new[] { "You had at least 10% more souls than your lane opponents at 9:00.", "" };
                 case "souls": return new[] { "You earned clearly more souls than the lobby's midpoint.", "" };
+                case "numbers": return new[] { "You had more teammates than enemies near you for clearly more of your fighting time than the lobby.", "" };
+                case "advantage": return new[] { "While your team had more players up, you were at an enemy objective more than the lobby.", "" };
+                case "clean": return new[] { "At most one of your deaths came down to where or when you fought.", "" };
             }
             switch (key)
             {
@@ -87,8 +91,16 @@ namespace DeadlockReport
                 case "camps": return new[] { "You took under half as many neutral camps as the lobby's midpoint.", "Take a camp on the way whenever you change lanes." };
                 case "souls": return new[] { "You earned clearly less than the lobby's midpoint, so your items came late.", "Between fights, always be walking towards a wave or a camp." };
                 case "deathloss": return new[] { "You carried a lot of unspent souls when you died.", "Go and spend before a risky fight." };
-                case "alone": return new[] { "At least half of your tracked deaths had no teammate within 50 m.", "Check where your team is before you push past the middle of the map." };
+                case "numbers": return new[] { "You were outnumbered for clearly more of your fighting time than the lobby.", "Count both sides before you commit. A player down, stay at range until someone joins you." };
+                case "lostfight": return new[] { "At least a third of your deaths came once the numbers were already against you.", "When a teammate falls first, back off toward your own objective and let the respawns catch up." };
+                case "regroup": return new[] { "Two or more deaths came within 30 seconds of a respawn, while your team was still a player down.", "Wait for the next teammate and walk in together. It costs less than another respawn." };
+                case "alone": return new[] { "At least a quarter of your deaths had no teammate within 45 m.", "Look at where your team is before you push past the middle of the map." };
+                case "hurt": return new[] { "Many of your deaths were in fights you began on less than half your health.", "Heal up or hang back before the next fight." };
+                case "late": return new[] { "You died more often than the lobby after a round had passed three minutes, when the wait to respawn is about twice as long.", "Once a round passes three minutes, only take fights you can walk away from." };
+                case "firstdown": return new[] { "You were often the first to die in a round or team fight, which leaves your team to play the rest a player down.", "Let someone sturdier open the fight, and keep your escape for its first seconds." };
+                case "advantage": return new[] { "Your team had more players up, and you spent less of that time at an enemy objective than the lobby.", "When two enemies are down, walk to the objective first and chase kills second." };
                 case "deadobj": return new[] { "Your team lost objectives while you were waiting to respawn.", "Play safer when the enemy is close to an objective. Being alive is worth more than one more kill." };
+                case "unspent": return new[] { "You carried far more unspent souls than the lobby. That's items you owned but weren't using.", "Shop on every respawn and before any fight over an objective." };
                 case "quiet": return new[] { "For at least two minutes you did about half the lobby's hero damage or less.", "Rewatch that stretch. It is usually a long walk, a long farm or waiting on cooldowns." };
             }
             return new[] { "", "" };
@@ -100,7 +112,7 @@ namespace DeadlockReport
             var me = s.Me(m); others = 0; if (me == null) return null;
             var rest = s.Matches.Values.Where(x => x != m && Canvas.ModeKey(x) == Canvas.ModeKey(m)).Select(x => new { M = x, P = s.Me(x) }).Where(x => x.P != null && x.P.Hero == me.Hero).ToList(); others = rest.Count; if (rest.Count < 3) return null;
             var r = new List<HeroStat> { new HeroStat { Name = "Impact", Topic = "Impact", Means = "Your score for the match, where 50 is an average player in the lobby.", Fmt = v => Analysis.Grade(v) + " " + v.ToString("0"), Mine = me.Score, Lobby = rest.Average(x => x.P.Score) } };
-            foreach (var d in defs.Where(z => !z.Items && !z.Healer && z.Name != "Time spent dead" && !(z.Farm && m.Brawl)))
+            foreach (var d in defs.Where(z => !z.Items && !z.Healer && !z.Moves && z.Name != "Time spent dead" && !(z.Farm && m.Brawl)))
                 r.Add(new HeroStat { Name = d.Name, Topic = d.Topic, Means = d.Means, Lower = d.Lower, Fmt = d.Fmt, Mine = d.V(m, me), Lobby = rest.Average(x => d.V(x.M, x.P)) });
             foreach (var x in r) x.Verdict = x.Rel >= 1.15 ? (x.Lower ? -1 : 1) : x.Rel <= .85 ? (x.Lower ? 1 : -1) : 0;
             return r;
@@ -125,7 +137,7 @@ namespace DeadlockReport
 
             foreach (var d in defs)
             {
-                if (d.Farm && r.Ms.Any(m => m.Brawl)) continue;
+                if (d.Farm && r.Ms.Any(m => m.Brawl) || d.Moves && all.Any(m => m.Players.Any(p => p.Macro == null))) continue;
                 if (d.Healer && r.Ps.Average(p => Analysis.Support(p)) < 1000) continue;
                 Func<Match, Player, double> lobby = (m, p) => m.Players.Where(q => q != p).Average(q => d.V(m, q));
                 var v = r.Ms.Select((m, i) => d.V(m, r.Ps[i])).ToList();

@@ -176,7 +176,7 @@ namespace DeadlockReport
                 new[] { "Hero damage", "Damage to enemy heroes only, not troopers or objectives. Expect less on supports and tanks." },
                 new[] { "Objective damage", "Damage to guardians, walkers, shrines, the mid boss and the Patron." },
                 new[] { "Damage taken", "Neither good nor bad on its own. A tank should take more, but only while staying alive." },
-                new[] { "Time dead", "Time spent waiting to respawn. Respawns get longer, so a late death costs far more than an early one." },
+                new[] { "Time dead", "Time spent waiting to respawn. The wait grows during a match, or during a round in Street Brawl, so late deaths cost the most." },
                 new[] { "Souls and last hits", "Your income in Standard. Street Brawl gives everyone the same, so it isn't judged there." }
             }, y) + Theme.Gap;
             y = Terms("Timeline and fights", new[]
@@ -192,8 +192,19 @@ namespace DeadlockReport
                 new[] { "Usual output", "The middle result of the same item in your other saved matches, whoever built it. Strong and Low output are judged against that." },
                 new[] { "Power spike", "Your damage against the lobby in the stretch after buying an item, next to the stretch before." }
             }, y) + Theme.Gap;
-            var keys = new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "quiet", "lane", "creeps", "camps", "souls", "deathloss", "alone", "deadobj" };
-            y = Terms("Mistakes the app looks for, and what to try", keys.Select(k => { var a = HeroReport.Advice(k, false); return new[] { Label(k, false), a[0] + " Try: " + a[1] }; }), y, "the last seven only in Standard") + 12;
+            y = Terms("Macro", new[]
+            {
+                new[] { "Macro", "Where you are and when you fight, as opposed to aim and abilities. The app works it out from everyone's position in the match file, second by second." },
+                new[] { "Macro grade", "The same letters as the impact grade, and 50 is again this lobby's average. It covers the numbers in your fights, being near the action, avoiding bad deaths, using an advantage and staying on the map." },
+                new[] { "Fighting time", "Seconds when enemy heroes were hitting you, or when one within " + Macro.Close.ToString("0") + " m of you was being hit. A fight that goes on counts as a new one every " + Macro.Stretch + " seconds." },
+                new[] { "2 v 3", "Living heroes within " + Macro.Reach.ToString("0") + " m of you, your side first. You count too, so 1 v 2 means you were alone against two." },
+                new[] { "Bad death", "One that came down to where or when you fought: outnumbered, alone, already hurt, or after the numbers had turned. The rest were fair fights." },
+                new[] { "Advantage", "Your team has more players alive than theirs. Respawns end it, so its value is what you take before then." },
+                new[] { "Respawn wait", "In Standard it grows with the match, from under 10 seconds to well over a minute. In Street Brawl it starts over with each round: up to half a minute at first, close to a minute after 3:00, and more after 4:30." }
+            }, y) + Theme.Gap;
+            Func<string, string[]> about = k => { var a = HeroReport.Advice(k, false); return new[] { Label(k, false), a[0] + " Try: " + a[1] }; };
+            y = Terms("Macro mistakes the app looks for, and what to try", new[] { "numbers", "lostfight", "regroup", "alone", "hurt", "firstdown", "late", "advantage", "deadobj" }.Select(about), y) + Theme.Gap;
+            y = Terms("Other mistakes, and what to try", new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "quiet", "lane", "creeps", "camps", "souls", "deathloss", "unspent" }.Select(about), y, "the last six only in Standard") + 12;
             return y + Wrapped("The app compares numbers; it can't see why something happened. Treat every tip as a place to look, and trust the replay over the report.", Pad + 4, y, W - 2 * Pad - 8, 12.5f, Theme.Dim);
         }
     }

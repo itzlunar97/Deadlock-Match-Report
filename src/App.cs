@@ -99,7 +99,7 @@ namespace DeadlockReport
                 if (i < 0) continue;
                 string k = l.Substring(0, i), v = l.Substring(i + 1);
                 if (k == "tips") noTips = v == "0";               // written by version 1
-                else if (k == "look") { var q = Look.OldDefault(v) ? new Look() : Look.Decode(v); if (q != null) { Look = q; themed = true; sized = v.Contains(";text=") || Look.Font != "Segoe UI"; } }
+                else if (k == "look") { var q = Look.OldDefault(v) ? new Look() : Look.Decode(v); if (q != null) { Look = q; themed = true; sized = Look.Sized(v) || Look.Font != "Segoe UI"; } }
                 else if (k == "online") OnlineOk = v == "1";
                 else if (k == "updates") int.TryParse(v, out Updates);
                 else if (k == "skip") SkipTag = v;
@@ -173,7 +173,7 @@ namespace DeadlockReport
         readonly MatchList list; readonly PageView view = new PageView(); readonly CustomizePanel custom; readonly Btn[] nav; readonly WinBtn[] win;
         readonly Btn copy, post, dots, gear, more, add, burger, back; readonly Field search = new Field("\uE721", "Search matches"); readonly TextBox find;
         readonly ToolTip btnTip = new ToolTip { InitialDelay = 350, ReshowDelay = 80, AutoPopDelay = 15000 };
-        readonly System.Windows.Forms.Timer drawTimer = new System.Windows.Forms.Timer { Interval = 25 }, saveTimer = new System.Windows.Forms.Timer { Interval = 600 };
+        readonly System.Windows.Forms.Timer drawTimer = new System.Windows.Forms.Timer { Interval = 25 }, saveTimer = new System.Windows.Forms.Timer { Interval = 600 }, playTimer = new System.Windows.Forms.Timer { Interval = 33 };
         string iconFile; List<Match> rows = new List<Match>(); bool ready, filling;    // rows: the matches in order that fit the search
         readonly Stack<string> undo = new Stack<string>(); DateTime lastEdit; string count = "";
         List<Match> order = new List<Match>(); Match cur; Player sel; bool showTrends, loading, busy; int grown, tab; bool started, queuedOpen; List<long> queued; readonly OverviewState ov = new OverviewState(); int seenPage, seenHero;
@@ -239,7 +239,7 @@ namespace DeadlockReport
             view.Dock = DockStyle.Fill; view.Empty = "Reading Steam files…"; view.Resize += (o, e) => drawTimer.Start();
             view.MouseUp += (o, e) => { if (e.Button == MouseButtons.XButton1 && !showTrends && cur != null) Go(ov.Page); };
             drawTimer.Tick += (o, e) => { drawTimer.Stop(); Redraw(false); };
-            saveTimer.Tick += (o, e) => { saveTimer.Stop(); set.Save(); };
+            saveTimer.Tick += (o, e) => { saveTimer.Stop(); set.Save(); }; playTimer.Tick += (o, e) => Tick();
             FormClosing += (o, e) => { if (Remembered() || saveTimer.Enabled) set.Save(); };
 
             Controls.Add(view); Controls.Add(custom); Controls.Add(bar); Controls.Add(side);
@@ -571,14 +571,31 @@ namespace DeadlockReport
             foreach (var b in nav) b.On = showTrends && b == nav[ov.Page]; post.Enabled = !busy && Ready; copy.Enabled = Ready; LayoutBar();
             int width = Math.Max(400, view.ClientSize.Width - S(14)); view.Scale1 = Math.Min(width / (float)Canvas.W, 1.35f * Ui.Dpi);
             if (cur == null && !showTrends && (loading || order.Count > 0)) return;
-            view.Show(Canvas.ToBitmap(view.Scale1, c => cur == null && !showTrends ? c.Welcome(steam.Root != null, Rescan, AddById) : Draw(c, true), view.Hits), top); view.Invalidate();
+            StopMoment(); film = null; view.Show(Canvas.ToBitmap(view.Scale1, c => { float h = cur == null && !showTrends ? c.Welcome(steam.Root != null, Rescan, AddById) : Draw(c, true); film = c.Film; return h; }, view.Hits), top); view.Invalidate();
+        }
+        // ---- playing a moment on the Macro tab ----
+        Film film; int ticked;
+        /// <summary>Shows the open moment at its current second. Only the map is drawn again, which is quick enough to animate.</summary>
+        void Frame() { var f = film; if (f != null) view.Patch(f.Area, c => f.Draw(c, Canvas.Replay.At)); }
+        void StopMoment() { playTimer.Stop(); Canvas.Replay.Playing = false; }
+        void PlayMoment()
+        {
+            var v = Canvas.Replay; if (film == null) return; if (v.Playing) { StopMoment(); Frame(); return; }
+            if (v.At >= film.To - .05) v.At = film.From; v.Playing = true; ticked = Environment.TickCount; playTimer.Start(); Frame();
+        }
+        void Tick()
+        {
+            var v = Canvas.Replay; if (film == null) { StopMoment(); return; }
+            int now = Environment.TickCount; v.At = Math.Min(film.To, v.At + Math.Max(0, Math.Min(250, now - ticked)) / 1000.0 * Math.Max(2.5, (film.To - film.From) / 10)); ticked = now;
+            if (v.At >= film.To) StopMoment(); Frame();
         }
         float Draw(Canvas c, bool live)
         {
+            if (live) { c.ScrollTo = y => view.To((int)(y * view.Scale1), true); c.PlayMoment = PlayMoment; c.SeekMoment = t => { StopMoment(); Canvas.Replay.At = t; Frame(); }; }
             if (live) c.OpenHero = h => { ov.Hero = seenHero = h; ov.Page = seenPage = Canvas.HeroPageIndex; ov.Mode = ov.Period = "all"; showTrends = true; list.On = null; Redraw(true); };
             if (showTrends) return c.Overview(steam, ov, live ? (Action)(() => { bool turned = ov.Page != seenPage || ov.Hero != seenHero; seenPage = ov.Page; seenHero = ov.Hero; Redraw(turned); }) : null, live ? (Action<Match>)Open : null);
             if (!live) return c.Report(steam, cur, sel, null);
-            return c.Report(steam, cur, sel, p => { sel = p; Redraw(false); }, tab, t => { tab = t; Redraw(true); });
+            return c.Report(steam, cur, sel, p => { sel = p; Redraw(false); }, tab, t => { bool same = t == tab; tab = t; Redraw(!same); });
         }
         void Open(Match m) { list.On = rows.Contains(m) ? m : null; Show(m); }
         protected override bool ProcessCmdKey(ref Message msg, Keys k)
