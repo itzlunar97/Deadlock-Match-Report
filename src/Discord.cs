@@ -63,7 +63,11 @@ namespace DeadlockReport
             foreach (var i in Analysis.For(m, p).Where(i => !i.Good).Take(3)) sb.Append("\n🔸 " + i.Title + ": " + i.Detail);
             return sb.ToString();
         }
-        static string Escape(string s) { foreach (char c in "\\*_~`|>") s = s.Replace(c.ToString(), "\\" + c); return s; }
+        /// <summary>
+        /// A Steam name can be anything its owner likes. This keeps one from becoming bold text, a link, a picture or an invite, and the
+        /// invisible space after an @ keeps it from calling everyone, also when the text is pasted by hand.
+        /// </summary>
+        public static string Escape(string s) { foreach (char c in "\\*_~`|<>[]()#:/") s = s.Replace(c.ToString(), "\\" + c); return s.Replace("@", "@\u200B"); }
 
         public static byte[] Png(Bitmap b) { using (var m = new MemoryStream()) { b.Save(m, ImageFormat.Png); return m.ToArray(); } }
 
@@ -79,11 +83,9 @@ namespace DeadlockReport
 
         public static void Post(string url, string text, byte[] png)
         {
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
             string edge = "----report" + Guid.NewGuid().ToString("N");
-            var rq = (HttpWebRequest)WebRequest.Create(url);
-            rq.Method = "POST"; rq.Timeout = 30000; rq.UserAgent = "DeadlockMatchReport"; rq.AllowAutoRedirect = false;
-            rq.ContentType = "multipart/form-data; boundary=" + edge;
+            var rq = Net.Request(new Uri(url), 30000);          // never redirected: the report goes to Discord or nowhere
+            rq.Method = "POST"; rq.ContentType = "multipart/form-data; boundary=" + edge;
             using (var m = new MemoryStream())
             {
                 Action<string> w = t => { var b = Encoding.UTF8.GetBytes(t); m.Write(b, 0, b.Length); };

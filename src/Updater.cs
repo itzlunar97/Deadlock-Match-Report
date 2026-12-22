@@ -43,28 +43,16 @@ namespace DeadlockReport
         /// <summary>"v1.2.0" or "1.2" to a version, or null.</summary>
         public static Version ParseTag(string tag)
         {
-            var m = Regex.Match(tag ?? "", @"^v?(\d+)\.(\d+)(?:\.(\d+))?$");
+            var m = Regex.Match(tag ?? "", @"\Av?([0-9]{1,5})\.([0-9]{1,5})(?:\.([0-9]{1,5}))?\z");
             if (!m.Success) return null;
             return new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0);
         }
 
-        static HttpWebRequest Request(string url, int timeout)
-        {
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;    // TLS 1.2
-            var rq = (HttpWebRequest)WebRequest.Create(url);
-            rq.UserAgent = "DeadlockMatchReport/" + Show(Current); rq.Timeout = timeout; rq.ReadWriteTimeout = timeout;
-            return rq;
-        }
 
         /// <summary>The newest published release, or null when the repository has none with an exe.</summary>
         public static Release Latest()
         {
-            var rq = Request("https://api.github.com/repos/" + Repo + "/releases/latest", 15000);
-            rq.Accept = "application/vnd.github+json";
-            try
-            {
-                using (var rs = rq.GetResponse()) using (var r = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) return Parse(r.ReadToEnd());
-            }
+            try { return Parse(Encoding.UTF8.GetString(Net.Read("https://api.github.com/repos/" + Repo + "/releases/latest", 15000, 8 << 20, "application/vnd.github+json"))); }
             catch (WebException e)
             {
                 var h = e.Response as HttpWebResponse;
@@ -78,16 +66,15 @@ namespace DeadlockReport
         {
             var d = new JavaScriptSerializer { MaxJsonLength = 8 << 20 }.DeserializeObject(json) as Dictionary<string, object>;
             if (d == null || Bool(d, "draft") || Bool(d, "prerelease")) return null;
-            var r = new Release { Tag = Str(d, "tag_name"), Notes = Str(d, "body"), Page = Str(d, "html_url") };
+            var r = new Release { Tag = Str(d, "tag_name"), Notes = Str(d, "body"), Page = Ours(Str(d, "html_url"), "/") ?? ReleasesPage };
             r.Ver = ParseTag(r.Tag);
             if (r.Ver == null) return null;
             var assets = d.ContainsKey("assets") ? d["assets"] as object[] : null;
             if (assets == null) return null;
-            string prefix = "https://github.com/" + Repo + "/releases/download/";
             foreach (var o in assets.OfType<Dictionary<string, object>>())
             {
-                string name = Str(o, "name"), url = Str(o, "browser_download_url");
-                if (!url.StartsWith(prefix, StringComparison.Ordinal)) continue;     // only files from this repository
+                string name = Str(o, "name"), url = Ours(Str(o, "browser_download_url"), "/releases/download/");
+                if (url == null) continue;
                 if (name == Asset)
                 {
                     r.Url = url; r.Size = o.ContainsKey("size") ? Convert.ToInt64(o["size"], CultureInfo.InvariantCulture) : 0;
@@ -98,6 +85,14 @@ namespace DeadlockReport
             }
             return r.Url == "" ? null : r;
         }
+        /// <summary>
+        /// The address if it lies in a part of this repository, or null. Written out in full first, so that "/../" can't lead out of it
+        /// and no quote or space reaches the browser.
+        /// </summary>
+        public static string Ours(string url, string part)
+        {
+            Uri u; return Uri.TryCreate(url, UriKind.Absolute, out u) && u.AbsoluteUri.StartsWith("https://github.com/" + Repo + part, StringComparison.Ordinal) ? u.AbsoluteUri : null;
+        }
         static string Str(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? v.ToString() : ""; }
         static bool Bool(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v is bool && (bool)v; }
 
@@ -106,12 +101,13 @@ namespace DeadlockReport
         /// <summary>The release notes as plain text, without Markdown links, images or emphasis, cut to a readable length.</summary>
         public static string Plain(string md, int max)
         {
-            string s = md ?? "";
-            s = Regex.Replace(s, @"!\[[^\]]*\]\([^)]*\)", "");                 // images
-            s = Regex.Replace(s, @"\[([^\]]+)\]\([^)]*\)", "$1");              // links keep their text
+            string s = md ?? ""; if (s.Length > 2 * max) s = s.Substring(0, 2 * max);
+            // none of these can look at the same stretch of text over and over, however the notes are written
+            s = Regex.Replace(s, @"!\[[^\[\]]*\]\([^()]*\)", "");              // images
+            s = Regex.Replace(s, @"\[([^\[\]]+)\]\([^()]*\)", "$1");           // links keep their text
             s = Regex.Replace(s, @"(\*\*|__|`)", "");
-            s = Regex.Replace(s, @"^#+\s*", "", RegexOptions.Multiline);
-            s = Regex.Replace(s, @"^(\s*)[-*]\s+", "$1• ", RegexOptions.Multiline);
+            s = Regex.Replace(s, @"^#+[ \t]*", "", RegexOptions.Multiline);
+            s = Regex.Replace(s, @"^([ \t]*)[-*][ \t]+", "$1• ", RegexOptions.Multiline);
             s = Regex.Replace(s.Replace("\r\n", "\n"), @"\n{3,}", "\n\n").Trim();
             if (s.Length > max) { int cut = s.LastIndexOf('\n', max); s = s.Substring(0, cut > max / 2 ? cut : max).TrimEnd() + "\n…"; }
             return s.Replace("\n", Environment.NewLine);
@@ -124,16 +120,14 @@ namespace DeadlockReport
         public static string Download(Release r, string exe, Action<int> progress)
         {
             string sha = r.Sha256;
-            if (sha == "" && r.ShaUrl != "")
-                using (var rs = Request(r.ShaUrl, 15000).GetResponse()) using (var rd = new StreamReader(rs.GetResponseStream()))
-                    sha = (rd.ReadToEnd().Trim().Split(' ', '\t', '*').FirstOrDefault() ?? "").ToLowerInvariant();
-            if (!Regex.IsMatch(sha, "^[0-9a-f]{64}$")) throw new InvalidDataException("the release has no checksum to verify the download against");
+            if (sha == "" && r.ShaUrl != "") sha = (Encoding.ASCII.GetString(Net.Read(r.ShaUrl, 15000, 4096)).Trim().Split(' ', '\t', '*').FirstOrDefault() ?? "").ToLowerInvariant();
+            if (!Regex.IsMatch(sha, @"\A[0-9a-f]{64}\z")) throw new InvalidDataException("the release has no checksum to verify the download against");
 
             string tmp = exe + ".new";
             if (File.Exists(tmp)) File.Delete(tmp);
             try
             {
-                using (var rs = Request(r.Url, 60000).GetResponse())
+                using (var rs = Net.Open(r.Url, 60000))
                 using (var src = rs.GetResponseStream())
                 using (var dst = File.Create(tmp))
                 using (var h = SHA256.Create())

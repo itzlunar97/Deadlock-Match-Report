@@ -5,19 +5,25 @@ using System.Linq;
 
 namespace DeadlockReport
 {
-    /// <summary>Minimal protobuf reader: keeps field positions and decodes on demand.</summary>
+    /// <summary>
+    /// Minimal protobuf reader: keeps field positions and decodes on demand. A few kilobytes can describe a file that needs gigabytes, so
+    /// everything read from one file comes out of one budget, and lists have a limit. Real matches stay far below both.
+    /// </summary>
     class Msg
     {
+        /// <summary>Fields read and numbers kept, for one file.</summary>
+        public const int Budget = 3000000;
         struct Fld { public int Num, Wt, Off, Len; public ulong Val; }
-        readonly byte[] b; readonly List<Fld> f = new List<Fld>();
+        readonly byte[] b; readonly List<Fld> f = new List<Fld>(); readonly int[] left;
 
-        public Msg(byte[] data) : this(data, 0, data.Length) { }
-        Msg(byte[] data, int from, int len)
+        public Msg(byte[] data) : this(data, 0, data.Length, new[] { Budget }) { }
+        Msg(byte[] data, int from, int len, int[] left)
         {
-            b = data;
+            b = data; this.left = left; Spend(1);
             int i = from, end = from + len;
             while (i < end)
             {
+                Spend(1);
                 ulong tag = Var(b, ref i, end);
                 var x = new Fld { Num = (int)(tag >> 3), Wt = (int)(tag & 7) };
                 if (x.Wt == 0) x.Val = Var(b, ref i, end);
@@ -30,6 +36,10 @@ namespace DeadlockReport
                 f.Add(x);
             }
         }
+        /// <summary>Takes something the file asks for out of its budget, and refuses the file when there is nothing left.</summary>
+        public void Spend(int n) { if (n < 0 || n > left[0]) throw new InvalidDataException("Corrupt match data"); left[0] -= n; }
+        /// <summary>What reading the file has cost so far.</summary>
+        public int Spent { get { return Budget - left[0]; } }
         static ulong Var(byte[] b, ref int i, int end)
         {
             ulong v = 0;
@@ -44,7 +54,11 @@ namespace DeadlockReport
         }
         public long U(int n) { foreach (var x in f) if (x.Num == n && x.Wt == 0) return (long)x.Val; return 0; }
         public float F(int n) { foreach (var x in f) if (x.Num == n && x.Wt == 5) return BitConverter.ToSingle(b, x.Off); return 0; }
-        public IEnumerable<Msg> Subs(int n) { foreach (var x in f) if (x.Num == n && x.Wt == 2) yield return new Msg(b, x.Off, x.Len); }
+        /// <summary>The messages in a list. One that is longer than a real match could make it means the file is damaged.</summary>
+        public IEnumerable<Msg> Subs(int n, int most = int.MaxValue)
+        {
+            foreach (var x in f) if (x.Num == n && x.Wt == 2) { if (--most < 0) throw new InvalidDataException("Corrupt match data"); yield return new Msg(b, x.Off, x.Len, left); }
+        }
         public Msg Sub(int n) { return Subs(n).FirstOrDefault(); }
         /// <summary>Repeated numbers, packed or not.</summary>
         public List<int> Nums(int n)
@@ -134,6 +148,8 @@ namespace DeadlockReport
 
     class Match
     {
+        /// <summary>Eleven hours, in seconds. Several lists have an entry for every second, so a longer match is refused as damaged.</summary>
+        public const int Longest = 40000;
         public long Id; public int Dur, Outcome, Winner, Mode, MatchMode; public DateTime Start;
         public List<Player> Players = new List<Player>();
         public List<Objective> Objectives = new List<Objective>();
@@ -174,31 +190,33 @@ namespace DeadlockReport
             var body = new Msg(data).Sub(2);     // match_details is itself a message
             var i = body == null ? null : body.Sub(2);
             if (i == null) throw new InvalidDataException("No match info");
+            long dur = i.U(1), began = i.U(5);                  // seconds; the second one since 1970, and up to 2100
+            if (dur <= 0 || dur > Longest || began < 0 || began > 4102444800L || i.U(6) <= 0) throw new InvalidDataException("Corrupt match data");
             var m = new Match
             {
-                Dur = (int)i.U(1), Outcome = (int)i.U(2), Winner = (int)i.U(3), Id = i.U(6), Mode = (int)i.U(9), MatchMode = (int)i.U(10),
-                Start = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(i.U(5)).ToLocalTime()
+                Dur = (int)dur, Outcome = (int)i.U(2), Winner = (int)i.U(3), Id = i.U(6), Mode = (int)i.U(9), MatchMode = (int)i.U(10),
+                Start = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(began).ToLocalTime()
             };
             long unspent = i.Subs(15).Where(q => q.Strs(1).FirstOrDefault() == "Unspent Gold Minutes").Select(q => q.U(2)).FirstOrDefault();
-            foreach (var q in i.Subs(4))
+            foreach (var q in i.Subs(4, 64))
             {
                 var p = new Player
                 {
                     Account = q.U(1), Slot = (int)q.U(2), Team = (int)q.U(6), K = (int)q.U(8), D = (int)q.U(9), A = (int)q.U(10), Net = (int)q.U(11),
                     Hero = (int)q.U(12), LastHits = (int)q.U(13), Denies = (int)q.U(14), Lane = (int)q.U(17), Mvp = (int)q.U(28)
                 };
-                foreach (var d in q.Subs(3))
+                foreach (var d in q.Subs(3, 1000))
                 {
                     var x = new Death { T = (int)d.U(1), Ttk = d.F(2), Killer = (int)d.U(9), Dur = (int)d.U(12) };
                     var at = d.Sub(10);
                     if (at != null && Math.Abs(at.F(1)) < 32000 && Math.Abs(at.F(2)) < 32000) { x.X = at.F(1); x.Y = at.F(2); }     // anything further out is damage
                     p.Deaths.Add(x);
                 }
-                foreach (var t in q.Subs(4)) p.Items.Add(new ItemBuy { T = (int)t.U(1), Id = unchecked((int)t.U(2)), Sold = (int)t.U(4) });
+                foreach (var t in q.Subs(4, 2000)) p.Items.Add(new ItemBuy { T = (int)t.U(1), Id = unchecked((int)t.U(2)), Sold = (int)t.U(4) });
                 Msg last = null;
-                foreach (var s in q.Subs(5))
+                foreach (var s in q.Subs(5, 2000))
                 {
-                    var x = new Snap { T = (int)s.U(1) }; last = s;
+                    s.Spend(64); var x = new Snap { T = (int)s.U(1) }; last = s;
                     foreach (var kv in s.Ints()) if (kv.Key < 64) x.V[kv.Key] = kv.Value;
                     p.Snaps.Add(x);
                 }
@@ -209,10 +227,10 @@ namespace DeadlockReport
                 }
                 if (p.Team == 0 || p.Team == 1) m.Players.Add(p);          // 16 = spectator
             }
-            if (m.Dur <= 0 || m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
-            foreach (var o in i.Subs(11)) m.Objectives.Add(new Objective { T = (int)o.U(2), Id = (int)o.U(9), Team = (int)o.U(10) });
-            foreach (var o in i.Subs(19)) m.MidBosses.Add(new MidBoss { Team = (int)o.U(2), T = (int)o.U(3) });
-            foreach (var r in i.Subs(33)) m.Rounds.Add(new Round { Dur = (int)r.U(1), Winner = (int)r.U(2) });
+            if (m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
+            foreach (var o in i.Subs(11, 1000)) m.Objectives.Add(new Objective { T = (int)o.U(2), Id = (int)o.U(9), Team = (int)o.U(10) });
+            foreach (var o in i.Subs(19, 1000)) m.MidBosses.Add(new MidBoss { Team = (int)o.U(2), T = (int)o.U(3) });
+            foreach (var r in i.Subs(33, 100)) m.Rounds.Add(new Round { Dur = (int)r.U(1), Winner = (int)r.U(2) });
             Matrix(m, i.Sub(13));
             // the rest of the report doesn't need the movement, so a match where it's damaged still opens
             try { Macro.Build(m, Track.Read(i.Sub(12), m)); }
@@ -260,7 +278,7 @@ namespace DeadlockReport
             if (sd == null) return;
             var types = sd.Nums(1); var names = sd.Strs(2);
             m.Samples = dm.Nums(2);
-            int ns = m.Samples.Count;
+            int ns = m.Samples.Count; if (ns > 2000 || names.Any(z => z.Length > 200)) throw new InvalidDataException("Corrupt match data");
             var bySlot = new Dictionary<int, Player>();
             foreach (var p in m.Players) bySlot[p.Slot] = p;
             foreach (var d in dm.Subs(1))
@@ -285,7 +303,7 @@ namespace DeadlockReport
                             if (ns > 0 && t != Mx.Mitigated && t != Mx.MitigatedBy && t != Mx.CrowdControl)
                             {
                                 // series are right-aligned to the sample times: a short one started late
-                                long[] a; if (!p.Ser[t].TryGetValue(name, out a)) p.Ser[t][name] = a = new long[ns];
+                                long[] a; if (!p.Ser[t].TryGetValue(name, out a)) { dm.Spend(ns); p.Ser[t][name] = a = new long[ns]; }
                                 int len = Math.Min(v.Count, ns);
                                 for (int k = 0; k < len; k++) a[ns - len + k] += (uint)v[v.Count - len + k];
                             }

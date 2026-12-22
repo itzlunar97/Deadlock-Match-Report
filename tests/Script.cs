@@ -121,9 +121,10 @@ namespace DeadlockReport
         static long Hits(int slot, int t) { return t * (4 + slot % 5); }
 
         /// <summary>The match as a file from the game's cache: a zstd frame, here with plain blocks.</summary>
-        public byte[] File()
+        public byte[] File() { return Pack(Bytes()); }
+        public static byte[] Pack(byte[] d)
         {
-            var d = Bytes(); var o = new MemoryStream(); foreach (byte b in new byte[] { 0x28, 0xB5, 0x2F, 0xFD, 0xA0 }) o.WriteByte(b); o.Write(BitConverter.GetBytes(d.Length), 0, 4);
+            var o = new MemoryStream(); foreach (byte b in new byte[] { 0x28, 0xB5, 0x2F, 0xFD, 0xA0 }) o.WriteByte(b); o.Write(BitConverter.GetBytes(d.Length), 0, 4);
             for (int at = 0; at < d.Length; at += 1 << 17) { int n = Math.Min(1 << 17, d.Length - at), head = n << 3 | (at + n == d.Length ? 1 : 0); o.WriteByte((byte)head); o.WriteByte((byte)(head >> 8)); o.WriteByte((byte)(head >> 16)); o.Write(d, at, n); }
             return o.ToArray();
         }

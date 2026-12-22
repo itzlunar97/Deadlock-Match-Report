@@ -8,6 +8,7 @@ using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -15,6 +16,7 @@ namespace DeadlockReport
 {
     static class Program
     {
+        [DllImport("kernel32.dll")] static extern bool SetDefaultDllDirectories(int flags);
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string s);
         [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
@@ -32,6 +34,8 @@ namespace DeadlockReport
         [STAThread]
         static void Main(string[] args)
         {
+            // Windows' own parts are loaded from Windows' folder only. By default it looks beside the exe first, and that is often Downloads, where any site can leave a file
+            try { SetDefaultDllDirectories(0x800); } catch (EntryPointNotFoundException) { }
             Demo = args.Contains("--demo"); Updated = args.Contains("--updated");
             if (!Demo)
             {
@@ -57,15 +61,22 @@ namespace DeadlockReport
         }
     }
 
-    /// <summary>Errors go to a text file on this PC, never anywhere else. The Windows user name is left out so it's safe to share.</summary>
+    /// <summary>
+    /// Errors go to a text file on this PC, never anywhere else. People attach it to public reports, so everything that says who they
+    /// are is left out: the Windows user name, Steam accounts, match numbers and the webhook.
+    /// </summary>
     static class ErrorLog
     {
         public static string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeadlockMatchReport");
         public static string File { get { return Path.Combine(Dir, "errors.txt"); } }
         public static string Clean(string s)
         {
-            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            return home.Length < 4 ? s : System.Text.RegularExpressions.Regex.Replace(s, System.Text.RegularExpressions.Regex.Escape(home), "%USERPROFILE%", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); Func<string, string, string> hide = (what, with) => Regex.Replace(s, what, with, RegexOptions.IgnoreCase);
+            if (home.Length > 3) s = hide(Regex.Escape(home), "%USERPROFILE%");
+            s = hide(@"([\\/]Users[\\/])([^\\/:*?""<>|\r\n]+(?=[\\/])|[^\\/:*?""<>|'\s]+)", "$1(user)");      // also the short form Windows sometimes uses, such as LUNAR~1
+            s = hide(@"/api/(v\d+/)?webhooks/[^\s""'<>]+", "/api/webhooks/(hidden)");
+            s = hide(@"(?<!\d)7656119\d{10}(?!\d)", "(account)"); s = hide(@"([\\/]userdata[\\/])\d+", "$1(account)");
+            return hide(@"(?<!\d)\d+(_\d+)?(\.meta)", "(match)$2");
         }
         public static void Add(Exception e)
         {
@@ -529,11 +540,11 @@ namespace DeadlockReport
             busy = true; more.Enabled = add.Enabled = false; more.Text = "Downloading…"; more.Invalidate(); Say("Downloading…", true);
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                var got = new List<byte[]>(); string err = null; int tried = 0, limited = 0, wait = 0, absent = 0;
+                var got = new List<KeyValuePair<long, byte[]>>(); string err = null; int tried = 0, limited = 0, wait = 0, absent = 0;
                 foreach (long id in ids)
                 {
                     int n = ++tried; OnUi(() => Say("Downloading " + n + " of " + ids.Count + "…", true));
-                    try { got.Add(SteamData.Download(id)); }
+                    try { got.Add(new KeyValuePair<long, byte[]>(id, SteamData.Download(id))); }
                     catch (WebException e)
                     {
                         // the site serves matches it already has at once, and fetches others from Steam at 2 an hour,
@@ -549,8 +560,8 @@ namespace DeadlockReport
                 {
                     // matches are added here, on the window's thread, because drawing reads the same list
                     int ok = 0;
-                    foreach (var raw in got)
-                        try { if (steam.Add(raw, true)) ok++; }
+                    foreach (var g in got)
+                        try { if (steam.Add(g.Value, true, g.Key)) ok++; }
                         catch (Exception e) { err = e is IOException && !(e is InvalidDataException) ? "could not save a file" : "a file could not be read"; }
                     busy = false; more.Enabled = add.Enabled = true;
                     Match m = null; if (open && ok > 0) steam.Matches.TryGetValue(ids[0], out m);
@@ -690,10 +701,12 @@ namespace DeadlockReport
             try { Clipboard.SetText(showTrends ? Discord.OverviewSummary(steam, ov) : set.Look.Shows("tips") ? Discord.SummaryWithTips(steam, cur, sel) : Discord.Summary(steam, cur, sel)); Say("Text copied"); }
             catch (ExternalException) { Say("The clipboard is busy, try again"); }
         }
+        /// <summary>The name suggested for a saved picture. The demo hides match numbers, so there it has none.</summary>
+        public static string PictureName(Match m) { return "deadlock-" + (m == null ? "overview" : Program.Demo ? "match" : m.Id.ToString()) + ".png"; }
         void SavePng()
         {
             if (!Ready) return;
-            using (var d = new SaveFileDialog { Filter = "PNG image|*.png", FileName = showTrends ? "deadlock-overview.png" : "deadlock-" + cur.Id + ".png" })
+            using (var d = new SaveFileDialog { Filter = "PNG image|*.png", FileName = PictureName(showTrends ? null : cur) })
                 if (d.ShowDialog(this) == DialogResult.OK)
                     try { using (var b = Share()) b.Save(d.FileName, ImageFormat.Png); Say("Saved"); }
                     catch (ExternalException) { Say("Could not save there"); }
@@ -781,7 +794,7 @@ namespace DeadlockReport
 
         void OfferUpdate(Release r)
         {
-            var res = Sheet.Offer(this, "Version " + Updater.Show(r.Ver) + " is available", "You have " + Updater.Show(Updater.Current) + ". Updating downloads the new version from GitHub, checks it, and restarts the app. Your matches and settings stay as they are.", Updater.Plain(r.Notes, 6000), () => OpenUrl(r.Page != "" ? r.Page : Updater.ReleasesPage));
+            var res = Sheet.Offer(this, "Version " + Updater.Show(r.Ver) + " is available", "You have " + Updater.Show(Updater.Current) + ". Updating downloads the new version from GitHub, checks it, and restarts the app. Your matches and settings stay as they are.", Updater.Plain(r.Notes, 6000), () => OpenUrl(r.Page));
             if (res == DialogResult.Yes) InstallUpdate(r);
             else if (res == DialogResult.No) { set.SkipTag = r.Tag; set.Save(); Say("Skipped version " + Updater.Show(r.Ver) + ". More > Check for updates still offers it."); }
         }
@@ -791,7 +804,7 @@ namespace DeadlockReport
             string exe = Application.ExecutablePath;
             if (!Updater.CanWrite(exe))
             {
-                OpenUrl(r.Page != "" ? r.Page : Updater.ReleasesPage);
+                OpenUrl(r.Page);
                 Say("The app can't replace itself in this folder, so the download page is open. Download the new exe and put it in place of this one.", true);
                 return;
             }

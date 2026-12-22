@@ -40,11 +40,11 @@ namespace DeadlockReport
         }
         string RemovedFile { get { return Path.Combine(Store, "removed.txt"); } }
 
-        /// <summary>Writes beside the target and then swaps it in, so a crash or full disk can't leave half a file.</summary>
+        /// <summary>Writes beside the target and then swaps it in, so a crash, a full disk or a power cut can't leave half a file.</summary>
         public static void WriteSafely(string file, byte[] data)
         {
-            string tmp = file + ".tmp";
-            File.WriteAllBytes(tmp, data);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)); string tmp = file + ".tmp";      // the folder may have been deleted while the app was open
+            using (var s = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) { s.Write(data, 0, data.Length); s.Flush(true); }      // on the disk itself, before the swap
             if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
         }
         static void WriteLines(string file, IEnumerable<string> lines) { WriteSafely(file, Encoding.UTF8.GetBytes(string.Join("\r\n", lines.ToArray()) + "\r\n")); }
@@ -76,7 +76,14 @@ namespace DeadlockReport
         }
 
         static FileStream Open(string path) { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
-        static string ReadText(string path) { using (var r = new StreamReader(Open(path), Encoding.UTF8)) return r.ReadToEnd(); }
+        /// <summary>A match file is a few hundred KB, and nothing larger than this is read as one.</summary>
+        const int Most = 16 << 20;
+        static string ReadText(string path) { return ReadText(path, long.MaxValue); }
+        /// <summary>The text of a file, or its end when it is longer than that.</summary>
+        static string ReadText(string path, long most)
+        {
+            using (var s = Open(path)) { if (s.Length > most) s.Seek(-most, SeekOrigin.End); using (var r = new StreamReader(s, Encoding.UTF8)) return r.ReadToEnd(); }
+        }
         static byte[] ReadBytes(string path, int max)
         {
             using (var s = Open(path))
@@ -88,6 +95,13 @@ namespace DeadlockReport
             }
         }
         static string Unesc(string s) { return Regex.Replace(s, @"\\(.)", "$1"); }
+        /// <summary>A name fit to be shown and shared: on one line, not endless, and without the invisible characters that turn around the text after them.</summary>
+        public static string Tidy(string name)
+        {
+            name = Regex.Replace(Regex.Replace(name, @"[\u202A-\u202E\u2066-\u2069]", ""), @"[\p{Cc}\p{Zl}\p{Zp}]+", " ").Trim();
+            return name.Length <= 64 ? name : name.Substring(0, char.IsHighSurrogate(name[63]) ? 63 : 64);
+        }
+        static void Put(Dictionary<long, string> names, long id, string name) { name = Tidy(Unesc(name)); if (name != "") names[id] = name; }
         const string Str = "\"((?:[^\"\\\\]|\\\\.)*)\"";
 
         string nameStamp;
@@ -111,7 +125,7 @@ namespace DeadlockReport
                     long id = long.Parse(m.Groups[1].Value) - IdBase;
                     MyAccounts.Add(id);
                     var n = Regex.Match(m.Groups[2].Value, "\"PersonaName\"\\s+" + Str);
-                    if (n.Success) Names[id] = Unesc(n.Groups[1].Value);
+                    if (n.Success) Put(Names, id, n.Groups[1].Value);
                 }
                 object active = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", 0);
                 long a = active is int ? (uint)(int)active : 0;
@@ -131,7 +145,7 @@ namespace DeadlockReport
                     {
                         var n = Regex.Match(m.Groups[2].Value, "\\n\\t\\t\\t\"name\"\\s+" + Str);
                         long id;
-                        if (n.Success && long.TryParse(m.Groups[1].Value, out id) && !Names.ContainsKey(id)) Names[id] = Unesc(n.Groups[1].Value);
+                        if (n.Success && long.TryParse(m.Groups[1].Value, out id) && !Names.ContainsKey(id)) Put(Names, id, n.Groups[1].Value);
                     }
                 }
                 catch (IOException) { }
@@ -149,17 +163,17 @@ namespace DeadlockReport
         /// </summary>
         public int Scan(bool stage = false)
         {
-            int added = 0;
+            int added = 0; Directory.CreateDirectory(Store);
             var fresh = Directory.GetFiles(Store, "*.meta").Where(f => { long id; return !broken.Contains(f) && !(long.TryParse(Path.GetFileNameWithoutExtension(f), out id) && (Matches.ContainsKey(id) || staged.ContainsKey(id) || Removed.Contains(id))); }).ToList();
             // reading is the slow part and each file stands alone, so a long list is read on a few cores; anything that fails is tried again below, where errors are handled
             var done = new System.Collections.Concurrent.ConcurrentDictionary<string, Match>();
             if (fresh.Count > 8)
                 System.Threading.Tasks.Parallel.ForEach(fresh, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount - 1)) }, f =>
-                { try { done[f] = Match.Load(File.ReadAllBytes(f)); } catch (Exception) { } });
+                { try { done[f] = Match.Load(ReadBytes(f, Most)); } catch (Exception) { } });
             foreach (var f in fresh)
             {
                 string path = f; Match m;
-                if (!done.TryGetValue(f, out m)) added += TryAdd(f, () => File.ReadAllBytes(path), false, stage);
+                if (!done.TryGetValue(f, out m)) added += TryAdd(f, () => ReadBytes(path, Most), false, stage);
                 else if (Take(m, stage)) added++;
             }
             string cache = Root == null ? null : Path.Combine(Root, @"appcache\httpcache");
@@ -169,9 +183,9 @@ namespace DeadlockReport
                 {
                     string f = fi.FullName; long stamp = fi.LastWriteTimeUtc.Ticks ^ fi.Length, old;
                     if (seen.TryGetValue(f, out old) && old == stamp) continue;
-                    if (fi.Length > 1024 && fi.Length < 16 << 20)
+                    if (fi.Length > 1024 && fi.Length < Most)
                     {
-                        try { if (Url.IsMatch(L1.GetString(ReadBytes(f, 600)))) added += TryAdd(f + "|" + stamp, () => Payload(ReadBytes(f, 16 << 20)), true, stage); }
+                        try { if (Url.IsMatch(L1.GetString(ReadBytes(f, 600)))) added += TryAdd(f + "|" + stamp, () => Payload(ReadBytes(f, Most)), true, stage); }
                         catch (IOException) { continue; }       // still being written: try again next time
                         catch (UnauthorizedAccessException) { continue; }
                     }
@@ -209,14 +223,15 @@ namespace DeadlockReport
             catch (InvalidDataException) { broken.Add(key); }
             catch (IOException) { if (keep) throw; }            // one of our files is locked: skip it this time
             catch (UnauthorizedAccessException) { if (keep) throw; }
+            catch (OutOfMemoryException) { }                    // the PC is short of memory right now: go on with the others
             return 0;
         }
 
-        /// <summary>Adds a match file; returns false if that match is already here.</summary>
-        public bool Add(byte[] raw, bool keep) { return Add(raw, keep, false); }
-        bool Add(byte[] raw, bool keep, bool stage)
+        /// <summary>Adds a match file; returns false if that match is already here. With a number, any other match is refused.</summary>
+        public bool Add(byte[] raw, bool keep, long id = 0) { return Add(raw, keep, false, id); }
+        bool Add(byte[] raw, bool keep, bool stage, long id = 0)
         {
-            var m = Match.Load(raw);
+            var m = Match.Load(raw); if (id != 0 && m.Id != id) throw new InvalidDataException("This is another match");
             string file = Path.Combine(Store, m.Id + ".meta");
             if (keep && (!File.Exists(file) || broken.Contains(file))) { WriteSafely(file, raw); broken.Remove(file); }     // a good copy replaces a damaged one
             return Take(m, stage);
@@ -236,25 +251,31 @@ namespace DeadlockReport
         public Dictionary<int, Track> Movement(Match m)
         {
             int at = moves.FindIndex(x => x.Key == m.Id); if (at >= 0) return moves[at].Value; Dictionary<int, Track> r;
-            try { r = m.Movement(File.ReadAllBytes(Path.Combine(Store, m.Id + ".meta"))); }
+            try { r = m.Movement(ReadBytes(Path.Combine(Store, m.Id + ".meta"), Most)); }
             catch (IOException) { return new Dictionary<int, Track>(); }           // locked or gone: ask again next time
             catch (UnauthorizedAccessException) { return new Dictionary<int, Track>(); }
             if (moves.Count == 4) moves.RemoveAt(0); moves.Add(new KeyValuePair<long, Dictionary<int, Track>>(m.Id, r)); return r;
         }
 
-        /// <summary>Match numbers from the game's session log, so the app can say which matches it has no file for.</summary>
+        readonly Dictionary<string, string> logs = new Dictionary<string, string>();
+        /// <summary>Match numbers from the game's session log, so the app can say which matches it has no file for. A log that hasn't changed isn't read again.</summary>
         void FindPlayed()
         {
             string list = Path.Combine(Store, "played.txt");
             long id; var all = new HashSet<long>(Played); all.UnionWith(playedStaged);
             try { if (File.Exists(list)) foreach (var l in File.ReadAllLines(list)) if (long.TryParse(l, out id)) all.Add(id); }
             catch (IOException) { return; }                     // locked: rewriting it now could lose match numbers
+            catch (UnauthorizedAccessException) { return; }
             int before = all.Count;
             foreach (var lib in Libraries())
             {
                 string log = Path.Combine(lib, @"steamapps\common\Deadlock\game\citadel\console.log");
-                if (!File.Exists(log)) continue;
-                try { foreach (Rx m in Regex.Matches(ReadText(log), @"Lobby \d+ for Match (\d+) destroyed")) if (long.TryParse(m.Groups[1].Value, out id)) all.Add(id); }
+                try
+                {
+                    string stamp = Stamp(log), was; if (stamp == "-" || logs.TryGetValue(log, out was) && was == stamp) continue;
+                    foreach (Rx m in Regex.Matches(ReadText(log, 32 << 20), @"^[\d/:. -]*Lobby \d+ for Match (\d+) destroyed", RegexOptions.Multiline)) if (long.TryParse(m.Groups[1].Value, out id) && id > 0) all.Add(id);
+                    logs[log] = stamp;
+                }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
@@ -286,17 +307,7 @@ namespace DeadlockReport
         /// <summary>Optional: asks the community Deadlock API for a match file. Sends the match number and nothing about you.</summary>
         public static byte[] Download(long id)
         {
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;     // TLS 1.2
-            var rq = (HttpWebRequest)WebRequest.Create("https://api.deadlock-api.com/v1/matches/" + id.ToString(CultureInfo.InvariantCulture) + "/metadata/raw");
-            rq.UserAgent = "DeadlockMatchReport"; rq.Timeout = 45000;
-            using (var rs = rq.GetResponse())
-            using (var s = rs.GetResponseStream())
-            using (var o = new MemoryStream())
-            {
-                var b = new byte[65536]; int n;
-                while ((n = s.Read(b, 0, b.Length)) > 0) { o.Write(b, 0, n); if (o.Length > 16 << 20) throw new InvalidDataException("File too large"); }
-                return o.ToArray();
-            }
+            return Net.Read("https://api.deadlock-api.com/v1/matches/" + id.ToString(CultureInfo.InvariantCulture) + "/metadata/raw", 45000, Most);
         }
 
         /// <summary>The Steam profile picture of the signed-in (or most recent) account, as Steam caches it, or null.</summary>

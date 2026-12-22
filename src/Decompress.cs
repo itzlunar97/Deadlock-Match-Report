@@ -6,7 +6,8 @@ namespace DeadlockReport
     /// <summary>Picks the right decompressor for a Valve ".meta.bz2" file (newer ones are really zstd).</summary>
     static class Decompress
     {
-        public const int MaxOutput = 64 * 1024 * 1024;
+        /// <summary>Far more than any match needs: the largest seen was half a megabyte. A few kilobytes could otherwise unpack into gigabytes.</summary>
+        public const int MaxOutput = 16 * 1024 * 1024;
 
         public static byte[] Auto(byte[] d)
         {

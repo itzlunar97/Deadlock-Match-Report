@@ -102,7 +102,7 @@ namespace DeadlockReport
             Shell();
             Stories();
             Movement(); Coaching(); MacroPages(a.Length > 1 ? a[1] : null); Maps();
-            Updates();
+            Updates(); Safety();
             // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
             using (var pic = new System.Drawing.Bitmap(184, 120)) using (var g = System.Drawing.Graphics.FromImage(pic))
             {

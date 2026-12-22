@@ -41,7 +41,7 @@ namespace DeadlockReport
                 if (p == null || r.ContainsKey(p.Slot)) continue;
                 List<int> px = q.Nums(6), py = q.Nums(7), hp = q.Nums(9), fight = q.Nums(10), move = q.Nums(11);
                 int n = Math.Min(Math.Min(px.Count, py.Count), Math.Min(hp.Count, Math.Min(fight.Count, move.Count)));
-                if (n < 30 || n > 40000) continue;
+                if (n < 30 || n > Match.Longest) continue;
                 double x0 = q.F(2), y0 = q.F(3), x1 = q.F(4), y1 = q.F(5);
                 if (!(Math.Abs(x0) < 32000 && Math.Abs(y0) < 32000 && Math.Abs(x1) < 32000 && Math.Abs(y1) < 32000)) continue;
                 var x = new double[n]; var y = new double[n];
