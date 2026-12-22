@@ -12,6 +12,7 @@ body:
     attributes:
       label: Which part of the app?
       options:
+        - Macro coach (Macro tab)
         - Item breakdown (Build & items tab)
         - Grades and impact
         - Tips
@@ -30,7 +31,7 @@ body:
     id: what
     attributes:
       label: What happened, and what did you expect?
-      placeholder: "e.g. Spirit Burn was rated Low output, but it got me three kills in the last fight."
+      placeholder: "e.g. The coach calls my death at 13:18 a bad one, but it bought my team the Guardian."
     validations:
       required: true
   - type: input
@@ -48,4 +49,4 @@ body:
     attributes:
       label: App version
       description: Filled in for you when you come from the app. Otherwise it is at the bottom of the More menu.
-      placeholder: "1.5.0"
+      placeholder: "1.6.0"

@@ -1,6 +1,6 @@
 # Deadlock Match Report
 
-A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, what went well, what to work on, and a profile page across all your matches. Reports copy or post straight to Discord.
+A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, what went well and what to work on, a macro coach that replays your deaths on a map, and a profile page across all your matches. Reports copy or post straight to Discord.
 
 **[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 6 MB `.exe`, nothing to install.
 
@@ -13,6 +13,7 @@ A small Windows app that turns the Deadlock match files Steam already keeps on y
 - [Pick a focus](#pick-a-focus)
 - [Finding a match](#finding-a-match)
 - [Match reports](#match-reports)
+- [The macro coach](#the-macro-coach)
 - [Sharing to Discord](#sharing-to-discord)
 - [Make it yours](#make-it-yours)
 - [How players are judged](#how-players-are-judged)
@@ -44,9 +45,10 @@ The sidebar holds every page and every match, grouped by day. **Overview** sums 
 - **Wins and losses:** a running net-wins line with your best win streak and worst loss streak marked. Click any point to open that match.
 - **Activity:** one square per day with the number of games. The color says whether the day went mostly wins, mostly losses or even, and gets stronger the more you played.
 - **Heroes:** sort by net wins, win rate, grade or games played. Click a hero for the full breakdown.
+- **Your macro** and **How you die:** where and when you fight over all your matches, and what your deaths have in common.
 
 <details>
-<summary>Further down the page: stat tables, impact per match and repeated habits</summary>
+<summary>Further down the page: macro, stat tables, impact per match and repeated habits</summary>
 
 ![The full overview page](docs/images/home-full.png)
 
@@ -102,17 +104,17 @@ Right-click a match to open it, copy its ID, or **remove it from the list** and 
 
 ## Match reports
 
-The banner shows your hero gloating after a win and beaten after a loss. Every match has five tabs. `Ctrl+Tab` switches between them, **Alt+Left** goes back to the page you came from, and hovering over any stat, heading or chart point explains it.
+The banner shows your hero gloating after a win and beaten after a loss. Every match has six tabs. `Ctrl+Tab` switches between them, **Alt+Left** goes back to the page you came from, and hovering over any stat, heading or chart point explains it.
 
 | Overview | Scoreboard |
 | --- | --- |
 | ![Match overview tab](docs/images/match-overview.png) | ![Scoreboard tab](docs/images/scoreboard.png) |
-| A grade from S to D, eight key stats each compared with the lobby ("44% above avg"), the top tips and both teams. With three other games on the hero, it also shows the match against your usual. | Both teams with impact, K/D/A, kill participation, damage, objectives, healing and more. The best value in each column is underlined. Click any player to see the match from their side. |
+| A grade from S to D, eight key stats each compared with the lobby ("44% above avg"), your macro in brief, the top tips and both teams. With three other games on the hero, it also shows the match against your usual. | Both teams with impact, K/D/A, kill participation, damage, objectives, healing and more. The best value in each column is underlined. Click any player to see the match from their side. |
 
 | Tips | Build & items |
 | --- | --- |
 | ![Tips tab](docs/images/tips.png) | ![Build and items tab](docs/images/build-items.png) |
-| What went well and what to work on, with the numbers behind each point: getting burst down, dying to the same enemy, no healing reduction against a big healer, quiet stretches worth rewatching, and lane and farm advice in Standard matches. | Hero damage over time against the lobby (souls against your lane opponents in Standard), your final build in the order you bought it, and how each item played. |
+| What went well and what to work on, with the numbers behind each point: getting burst down, dying to the same enemy, no healing reduction against a big healer, quiet stretches worth rewatching, and lane and farm advice in Standard matches. **Watch again** on a macro tip replays the moment. | Hero damage over time against the lobby (souls against your lane opponents in Standard), your final build in the order you bought it, and how each item played. |
 
 ### Timeline
 
@@ -139,6 +141,39 @@ The match Overview tab shows the build in brief: best item, biggest power spike 
 
 Comparisons get better the more matches you keep. Items whose effect isn't recorded on its own (plain stat items) are judged by how the match went.
 
+## The macro coach
+
+Macro is everything besides aim and abilities: where you are, who is with you, and what your team does with an advantage. Match files record every player's position and health once a second. The **Macro** tab turns that into a grade, advice and replays.
+
+![Macro tab: the grade, its five parts and the coach's advice with times to watch](docs/images/macro.png)
+
+- **Your macro:** a grade against this lobby and the five parts behind it: fighting with numbers, being where it happens, avoiding bad deaths, using an advantage, and staying on the map.
+- **Your coach:** what to work on first. Each point says what happened, gives one thing to try, and has the times to look at. Below that are your team's biggest missed chance and what you did well.
+- **What happened where:** your deaths, and the times your team had two or more players extra, placed on the map. Pick one to replay the seconds before it.
+
+![A death replayed on the map: both teams' positions and health, how many were near, and what decided it](docs/images/macro-moment.png)
+
+A **bad death** is one that came down to where or when you fought: outnumbered, alone, already hurt, a player down, or staying after the numbers had turned. The others are fair fights, and the coach doesn't count those against you.
+
+Further down the tab:
+
+- **Your fights by the numbers:** how often you fought with more players, even or outnumbered, and how those fights ended for you and for everyone in your saved matches.
+- **Where your time went:** fighting, at objectives, on the move or waiting to respawn, next to the lobby's average.
+- **Round by round** in Street Brawl: the lane, who had more players up and when, who fell first, and how many were left when the round ended. Three minutes into a round, waiting to respawn starts to take about twice as long, and the coach takes that into account.
+- **Players up** and **Where your souls came from** in Standard: the same over the whole match, plus your income by source and the souls you carried unspent.
+- **Macro in this lobby:** everyone ranked. Click a player for their breakdown.
+
+<details>
+<summary>The full Macro tab</summary>
+
+![The full Macro tab](docs/images/macro-full.png)
+
+</details>
+
+The coach also shows up elsewhere: tips get a **Watch again** button, any macro mistake can be [your focus](#pick-a-focus), and the shared image and Discord text include the grade.
+
+It has limits. It sees positions and health, not what you could see, what your team agreed on, or whether a death was worth it. Matches of one against one have no macro grade.
+
 ## Sharing to Discord
 
 ![The image the app shares](docs/images/discord-image.png)
@@ -149,7 +184,7 @@ Comparisons get better the more matches you keep. Items whose effect isn't recor
 - **More > Copy as text** gives a short summary in Discord formatting, and **Save as PNG** (`Ctrl+S`) saves the image.
 - All of these work on the home page too, to share your overview.
 
-The shared image is one page with the scoreboard, tips, chart, build and build verdict. Choose which sections it includes, and in what order, under Customize. Players who aren't your Steam friends are shown by hero only.
+The shared image is one page with the scoreboard, tips, macro, chart, build and build verdict. Choose which sections it includes, and in what order, under Customize. Players who aren't your Steam friends are shown by hero only.
 
 ## Make it yours
 
@@ -171,6 +206,7 @@ Everything is measured against the other players in the same match.
 
 - **Impact** is 50 for an average player in that lobby. It weighs damage, kill participation, staying alive, objective damage, ally healing and, in Standard, souls; the exact weights are printed under the scoreboard.
 - **Grades:** S is 72 and up, A 60, B 48, C 38, D below that.
+- **Macro** uses the same letters, and 50 is again this lobby's average. Fighting with numbers counts for 28%, avoiding bad deaths for 24%, and being where it happens, using an advantage and staying on the map for 16% each. In the 25 matches it was tuned on, it told winners from losers about as well as impact did.
 - **MVP, 2nd and 3rd** are Valve's own awards from the match file.
 - Street Brawl skips farm and lane advice, because everyone gets the same souls.
 
@@ -190,17 +226,18 @@ Version 1.1.0 and older don't have the updater, so download 1.2.0 once by hand.
 
 ## Feedback
 
-**Your feedback decides what this app becomes.** The item breakdown in 1.1.0 is new, and its judgements (Strong / Low output, power spikes, counter-item suggestions) come from rules tuned on a small number of matches. They will be wrong sometimes, and the only way to find out where is for players to say so.
+**Your feedback decides what this app becomes.** The macro coach in 1.6.0 is new, and its judgements come from rules tuned on 25 matches, most of them Street Brawl. The item ratings (Strong / Low output, power spikes, counter-item suggestions) are built the same way. They will be wrong sometimes, and the only way to find out where is for players to say so.
 
 Please [open an issue](https://github.com/itzlunar97/Deadlock-Match-Report/issues/new/choose) when:
 
+- the coach calls a death bad and you know it was worth it, or misses one that wasn't,
 - a pro, con or tip doesn't match what happened in the game,
 - an item is rated Strong or Low output and that seems off,
 - a counter-item suggestion makes no sense for your hero,
 - something is hard to read, confusing or missing,
 - or the app crashes or a match won't load.
 
-A screenshot (the app's **Copy image** works) and the hero you played help a lot. Ideas for new features are just as welcome.
+A screenshot (the app's **Copy image** works), the hero you played and the time in the match help a lot. Ideas for new features are just as welcome.
 
 ## Privacy
 
@@ -215,6 +252,8 @@ A screenshot (the app's **Copy image** works) and the hero you played help a lot
 `build.ps1` compiles the app with the C# compiler that ships with Windows; there is nothing to install. `build.ps1 -Test` also builds and runs the tests.
 
 The first build downloads hero and item names, icons and portraits from deadlock-api.com into `assets\pack.zip`. After a patch adds heroes or items, run `tools\update-assets.ps1` and build again.
+
+The map behind the macro coach, `assets\map.png`, holds no game art: `tools\make-map.ps1` draws it from where players walked in the matches saved on your PC, all added together. Run it again only when Valve changes the map.
 
 **Publishing a release:** set the version in `src/AssemblyInfo.cs`, add a `## 1.2.0 (date)` section to `CHANGELOG.md`, commit, then push a tag such as `v1.2.0`. GitHub Actions checks that the tag, the version and the changelog agree, builds and tests the app, and publishes the release with the exe, its checksum and notes taken from the changelog. Every copy of the app with automatic updates turned on then offers it.
 

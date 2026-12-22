@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.6.0 (2026-12-21)
+
+**Feedback wanted.** The app now has a macro coach, and it judges decisions: where you were, who was with you, and what your team did with an advantage. Its rules were tuned on 25 matches, most of them Street Brawl, so it will sometimes call a good play bad. When it does, tell us with **More > Send feedback** and give the time it points at.
+
+New:
+
+- **Macro tab on every match.** Macro is everything besides aim and abilities. Match files record where every player was, second by second, and the app now reads that.
+  - **A macro grade** against this lobby, and the five parts behind it: fighting with numbers, being where it happens, avoiding bad deaths, using an advantage, and staying on the map.
+  - **Your coach:** what to work on first, each with what happened, one thing to try and the times to look at, plus your team's biggest missed chance and what you did well.
+  - **What happened where:** your deaths and your team's advantages on a map. Pick one to replay the seconds before it, with both teams' positions and health, and read what decided it.
+  - **Your fights by the numbers** (more of you, even or outnumbered), **where your time went**, and everyone in the lobby ranked by macro. Click a player for their breakdown.
+  - **Street Brawl:** every round with its lane, who had more players up and when, who fell first, and how many were left at the end. The coach knows that waiting to respawn takes about twice as long once a round passes three minutes.
+  - **Standard:** players up over the whole match, where your souls came from, and how many you carried unspent.
+- **Macro tips** in every report: fighting outnumbered or a player down, going back in too soon, getting caught alone, starting fights hurt, falling first, dying late in a round, advantages not used, and being dead when objectives fall. **Watch again** next to a tip opens that moment on the map.
+- **Your macro** and **How you die** on the home page: the same five numbers over all your matches, and what your deaths have in common.
+- Any macro mistake can be your **focus**. The **Heroes** page shows how much of your fighting you do outnumbered, and the **Guide** explains every macro term.
+- The shared image has a **Macro** section, which you can move or switch off under Customize. The Discord text includes the grade.
+- **Back to your side:** a link next to the hero's name when you're looking at another player.
+
+Better:
+
+- "Missing from kills" and "Died more than most" now say whether it was about where you were or about the fights themselves.
+- "Caught alone" now checks every death. Before, it skipped the ones where it had lost track of a player.
+- A new section in the shared image takes a sensible place even if you've changed the order.
+
+Fixed:
+
+- **Your text size was forgotten when you closed the app,** and didn't travel with theme codes.
+- A grade could disagree with the number next to it: an impact of 59.6 showed as "B 60". It's an A now.
+- The Heroes page said late deaths always cost the most. In Street Brawl the wait to respawn starts over each round, so that's only true late in a round. The page and the Guide now say so.
+- Match files with a damaged team number or a death off the map no longer break a page.
+
 ## 1.5.0 (2026-12-21)
 
 **Feedback wanted.** The whole app looks and moves differently now, and the new Heroes page judges how you play a hero. If something is harder to find or read than before, or it calls something a weakness and you disagree, tell us with **More > Send feedback**.
