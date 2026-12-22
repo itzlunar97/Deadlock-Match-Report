@@ -123,6 +123,16 @@ namespace DeadlockReport
         static readonly Dictionary<int, List<Use>> mine = new Dictionary<int, List<Use>>();
         static string usualKey;
 
+        /// <summary>
+        /// The usual output of an item, or 0 when its effect isn't really recorded. Items that boost other damage
+        /// (Escalating Exposure) or wait to be triggered (Counterspell) read zero in most builds, and calling that
+        /// "low output" would be wrong. The middle value is used because one long fight can multiply an average.
+        /// </summary>
+        public static double Typical(List<double> perMin)
+        {
+            return perMin.Count < 3 || perMin.Count(v => v > 0) * 3 < perMin.Count * 2 ? 0 : Median(perMin);
+        }
+
         static void Baseline(SteamData s)
         {
             string key = s.Matches.Count + ":" + s.Matches.Keys.Sum(k => k % 100000);
@@ -159,8 +169,9 @@ namespace DeadlockReport
                 var me = all.Where(a => uses.Any(u => u.Match == a.Match && u.Slot == a.Slot)).ToList();
                 var rest = all.Where(a => !uses.Any(u => u.Match == a.Match && u.Slot == a.Slot)).ToList();
                 x.Measured = me.Count;
-                if (me.Count > 0) x.PerMin = me.Average(a => a.PerMin);
-                if (rest.Count >= 3) x.Usual = rest.Average(a => a.PerMin);
+                if (me.Count > 0) x.PerMin = Median(me.Select(a => a.PerMin));
+                x.Usual = Typical(rest.Select(a => a.PerMin).ToList());
+                if (rest.Count >= 3 && x.Usual == 0) x.PerMin = 0;
                 r.Add(x);
             }
             return r.OrderByDescending(x => x.Games).ThenByDescending(x => x.Rate).ToList();
@@ -299,12 +310,13 @@ namespace DeadlockReport
                 List<Use> all;
                 var u = usual.TryGetValue((m.Brawl ? "b:" : "s:") + x.Id, out all) ? all.Where(z => !(z.Match == m.Id && z.Slot == p.Slot)).ToList() : new List<Use>();
                 if (u.Count >= 3) l.UsualT = u.Average(z => z.T);
-                if (r.Matrix && l.Held >= 180 && u.Count >= 3 && u.Average(z => z.PerMin) > 0)
+                double typical = Typical(u.Select(z => z.PerMin).ToList());
+                if (r.Matrix && l.Held >= 180 && typical > 0)
                 {
-                    l.Usual = u.Average(z => z.PerMin); l.UsualN = u.Count;
+                    l.Usual = typical; l.UsualN = u.Count;
                     double ratio = l.PerMin / l.Usual;
                     if (ratio >= 1.3) { l.Verdict = 1; l.Tag = "Strong"; l.Pros.Add((ratio >= 2 ? ratio.ToString("0.0") + "× " : Pct(ratio - 1) + " more than ") + "the usual output for this item"); }
-                    else if (ratio < .7) { l.Verdict = -1; l.Tag = "Low output"; l.Cons.Add("Did " + Pct(1 - ratio) + " less than usual for this item (" + N(l.PerMin) + " a minute against " + N(l.Usual) + ")"); }
+                    else if (ratio < .6) { l.Verdict = -1; l.Tag = "Low output"; l.Cons.Add("Did " + Pct(1 - ratio) + " less than usual for this item (" + N(l.PerMin) + " a minute against " + N(l.Usual) + ")"); }
                     else l.Tag = "Typical";
                 }
                 else if (l.Output > 0) l.Tag = l.Held < 180 ? "Late buy" : "Active";
@@ -385,8 +397,8 @@ namespace DeadlockReport
                 double w = r.Souls[0] / souls, sp = r.Souls[2] / souls;
                 if (w >= .45 && bulletShare < .35) r.Cons.Add(Pct(w) + " of your souls went into weapon items, but bullets were only " + Pct(bulletShare) + " of your hero damage.");
                 else if (sp >= .45 && spiritShare < .35) r.Cons.Add(Pct(sp) + " of your souls went into spirit items, but spirit was only " + Pct(spiritShare) + " of your hero damage.");
-                else if (w >= .4 && bulletShare >= .55) r.Pros.Add("Weapon-heavy build (" + Pct(w) + " of souls) for a bullet-heavy game: bullets were " + Pct(bulletShare) + " of your damage.");
-                else if (sp >= .4 && spiritShare >= .55) r.Pros.Add("Spirit-heavy build (" + Pct(sp) + " of souls) for a spirit-heavy game: spirit was " + Pct(spiritShare) + " of your damage.");
+                else if (w >= .5 && bulletShare >= .55) r.Pros.Add("Weapon-heavy build (" + Pct(w) + " of souls) for a bullet-heavy game: bullets were " + Pct(bulletShare) + " of your damage.");
+                else if (sp >= .5 && spiritShare >= .55) r.Pros.Add("Spirit-heavy build (" + Pct(sp) + " of souls) for a spirit-heavy game: spirit was " + Pct(spiritShare) + " of your damage.");
             }
             if (taken > 0)
             {
@@ -400,7 +412,7 @@ namespace DeadlockReport
             long stopped = r.Items.Sum(l => l.Prevent);
             if (topHealer != null && foeHeal > 4000 && foeHeal > medHeal * 2 && !anti)
                 r.Cons.Add(who(topHealer) + " healed " + N(foeHeal) + " and you had no healing reduction item." + Suggest(" ", "Healbane", "Toxic Bullets", "Spirit Burn"));
-            else if (anti && stopped > 0) r.Pros.Add("Your healing cuts stopped " + N(stopped) + " enemy healing.");
+            else if (anti && stopped >= 500) r.Pros.Add("Your healing cuts stopped " + N(stopped) + " enemy healing.");
             if (dealt > 0 && r.ItemDmg / dealt >= .15) r.Pros.Add("Item effects dealt " + Pct(r.ItemDmg / dealt) + " of your hero damage (" + N(r.ItemDmg) + ").");
             if (r.ItemHeal >= 2000) r.Pros.Add("Items restored " + N(r.ItemHeal) + " health.");
             if (souls > 0 && p.D >= Math.Max(3, medDeaths * 1.4) && r.Souls[1] / souls < .2)
@@ -409,10 +421,10 @@ namespace DeadlockReport
             r.BestSpike = r.Items.Where(l => l.HasSpike && l.Info.Cost >= 1600 && l.Spike >= .2).OrderByDescending(l => l.Spike).FirstOrDefault();
             if (r.BestSpike != null)
                 r.Pros.Add("Biggest power spike: after " + r.BestSpike.Info.Name + " at " + Clock(r.BestSpike.Buy.T) + " your damage went from " + X(r.BestSpike.Before) + " to " + X(r.BestSpike.After) + " the lobby average.");
-            var strong = r.Items.Where(l => l.Verdict == 1).OrderByDescending(l => l.PerMin / Math.Max(1, l.Usual)).FirstOrDefault();
-            if (strong != null) r.Pros.Add(strong.Info.Name + " did more than usual: " + N(strong.PerMin) + " a minute against " + N(strong.Usual) + " in your other games.");
-            var weak = r.Items.Where(l => l.Verdict == -1).OrderBy(l => l.PerMin / Math.Max(1, l.Usual)).FirstOrDefault();
-            if (weak != null) r.Cons.Add(weak.Info.Name + " did less than usual: " + N(weak.PerMin) + " a minute against " + N(weak.Usual) + " in your other games.");
+            var strong = r.Items.Where(l => l.Verdict == 1 && l.PerMin >= 40).OrderByDescending(l => l.PerMin / Math.Max(1, l.Usual)).FirstOrDefault();
+            if (strong != null) r.Pros.Add(strong.Info.Name + " did more than usual: " + N(strong.PerMin) + " a minute instead of " + N(strong.Usual) + ".");
+            var weak = r.Items.Where(l => l.Verdict == -1 && l.Usual >= 40).OrderBy(l => l.PerMin / Math.Max(1, l.Usual)).FirstOrDefault();
+            if (weak != null) r.Cons.Add(weak.Info.Name + " did less than usual: " + N(weak.PerMin) + " a minute instead of " + N(weak.Usual) + ".");
             return r;
         }
 

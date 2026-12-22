@@ -16,6 +16,12 @@ namespace DeadlockReport
     static class Program
     {
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string s);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+        /// <summary>Broadcast by a second copy to bring the first one's window forward.</summary>
+        public static readonly int ShowMe = RegisterWindowMessage("DeadlockMatchReport.Show");
+        static Mutex only;
         /// <summary>
         /// --demo: for screenshots. You appear as "Lunar", everyone else by hero, match numbers are hidden,
         /// the default look is used and nothing is saved.
@@ -27,10 +33,50 @@ namespace DeadlockReport
         static void Main(string[] args)
         {
             Demo = args.Contains("--demo"); Updated = args.Contains("--updated");
+            if (!Demo)
+            {
+                // two copies would overwrite each other's settings; after an update, wait for the old one to finish closing
+                only = new Mutex(false, @"Local\DeadlockMatchReport"); bool mine;
+                try { mine = only.WaitOne(Updated ? 15000 : 0); } catch (AbandonedMutexException) { mine = true; }
+                if (!mine && !Updated) { AllowSetForegroundWindow(-1); PostMessage((IntPtr)0xFFFF, ShowMe, IntPtr.Zero, IntPtr.Zero); return; }
+            }
             SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            MainForm f = null;
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (o, e) => { ErrorLog.Add(e.Exception); if (f != null) f.Problem(); };
+            AppDomain.CurrentDomain.UnhandledException += (o, e) =>
+            {
+                ErrorLog.Add(e.ExceptionObject as Exception);
+                MessageBox.Show("Deadlock Match Report ran into a problem and has to close. Your matches are safe.\n\nThe details are in:\n" + ErrorLog.File + "\n\nPlease report it on GitHub so it can be fixed:\n" + Updater.IssuesPage, "Deadlock Match Report", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            };
+            f = new MainForm();
+            Application.Run(f);
+            GC.KeepAlive(only);
+        }
+    }
+
+    /// <summary>Errors go to a text file on this PC, never anywhere else. The Windows user name is left out so it's safe to share.</summary>
+    static class ErrorLog
+    {
+        public static string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeadlockMatchReport");
+        public static string File { get { return Path.Combine(Dir, "errors.txt"); } }
+        public static string Clean(string s)
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return home.Length < 4 ? s : System.Text.RegularExpressions.Regex.Replace(s, System.Text.RegularExpressions.Regex.Escape(home), "%USERPROFILE%", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
+        public static void Add(Exception e)
+        {
+            if (e == null) return;
+            try
+            {
+                var i = new FileInfo(File); if (i.Exists && i.Length > 200000) i.Delete();
+                System.IO.File.AppendAllText(File, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  version " + Updater.Show(Updater.Current) + "\r\n" + Clean(e.ToString()) + "\r\n\r\n");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -41,12 +87,13 @@ namespace DeadlockReport
         public int Updates;                                     // 0 not asked yet, 1 check automatically, 2 don't
         public string SkipTag = ""; public DateTime Checked;
         readonly string file;
+        public Action Failed;                                   // told when a save didn't work
         public Settings(string dir)
         {
             file = Path.Combine(dir, "settings.txt");
             if (!File.Exists(file)) return;
             bool noTips = false, themed = false;
-            foreach (var l in File.ReadAllLines(file))
+            foreach (var l in Read(file))
             {
                 int i = l.IndexOf('=');
                 if (i < 0) continue;
@@ -64,12 +111,23 @@ namespace DeadlockReport
             }
             if (noTips && !themed) Look.Hidden.Add("tips");
         }
+        /// <summary>A virus scanner or backup can hold the file for a moment. Starting on defaults would then overwrite the real settings.</summary>
+        static string[] Read(string f)
+        {
+            for (int i = 0; ; i++)
+                try { return File.ReadAllLines(f); }
+                catch (IOException) { if (i == 10) throw; Thread.Sleep(100); }
+        }
         public void Save()
         {
             if (Program.Demo) return;
             string w = Webhook == "" ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(Webhook), null, DataProtectionScope.CurrentUser));
-            File.WriteAllLines(file, new[] { "look=" + Look.Encode(), "online=" + (OnlineOk ? 1 : 0), "webhook=" + w,
-                "updates=" + Updates, "skip=" + SkipTag, "checked=" + Checked.Ticks });
+            var lines = new[] { "look=" + Look.Encode(), "online=" + (OnlineOk ? 1 : 0), "webhook=" + w,
+                "updates=" + Updates, "skip=" + SkipTag, "checked=" + Checked.Ticks };
+            try { SteamData.WriteSafely(file, Encoding.UTF8.GetBytes(string.Join("\r\n", lines) + "\r\n")); return; }
+            catch (IOException e) { ErrorLog.Add(e); }
+            catch (UnauthorizedAccessException e) { ErrorLog.Add(e); }
+            if (Failed != null) Failed();
         }
     }
 
@@ -87,7 +145,7 @@ namespace DeadlockReport
         readonly Btn trends, copy, post, dots, gear, more, add, burger;
         readonly ToolTip tip = new ToolTip { InitialDelay = 150, ReshowDelay = 50, AutoPopDelay = 15000 }, btnTip = new ToolTip();
         readonly System.Windows.Forms.Timer toastTimer = new System.Windows.Forms.Timer { Interval = 5000 }, drawTimer = new System.Windows.Forms.Timer { Interval = 25 }, saveTimer = new System.Windows.Forms.Timer { Interval = 600 };
-        string iconFile;
+        string iconFile; readonly TextBox find = new TextBox(); List<Match> rows = new List<Match>(); bool ready, filling;    // rows: the matches in order that fit the search
         readonly Stack<string> undo = new Stack<string>(); DateTime lastEdit;
         readonly List<Hit> hits = new List<Hit>();
         List<Match> order = new List<Match>(); Match cur; Player sel; bool showTrends, loading, busy; Bitmap pic; float picScale; Hit over; int hotRow = -1, grown, tab; bool started, queuedOpen; List<long> queued; readonly OverviewState ov = new OverviewState();
@@ -97,6 +155,7 @@ namespace DeadlockReport
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeadlockMatchReport");
             Directory.CreateDirectory(dir);
             set = new Settings(dir); if (Program.Demo) set.Look = new Look(); Theme.Apply(set.Look);
+            set.Failed = () => Say("Your settings could not be saved. Check that the disk isn't full.");
             steam = new SteamData(SteamData.FindRoot(), Path.Combine(dir, "matches"));
             using (var g = CreateGraphics()) Ui.Dpi = g.DpiX / 96f;
 
@@ -119,15 +178,27 @@ namespace DeadlockReport
             }
 
             // sidebar
-            side.Width = S(296); sideTop.Dock = DockStyle.Top; sideTop.Height = S(92); sideFoot.Dock = DockStyle.Bottom; sideFoot.Height = S(52);
+            side.Width = S(296); sideTop.Dock = DockStyle.Top; sideTop.Height = S(132); sideFoot.Dock = DockStyle.Bottom; sideFoot.Height = S(52);
             trends = new Btn("Overview", "", Kind.Ghost, () => { showTrends = true; list.ClearSelected(); Redraw(true); }) { Leading = true, Bounds = new Rectangle(S(8), S(10), S(280), S(40)) };
             btnTip.SetToolTip(trends, "Your record, grades, heroes and habits across all matches");
-            caption.Text = "Match history"; caption.Bounds = new Rectangle(S(20), S(62), S(200), S(24)); caption.TextAlign = ContentAlignment.MiddleLeft;
-            sideTop.Controls.Add(trends); sideTop.Controls.Add(caption);
+            caption.Text = "Match history"; caption.Bounds = new Rectangle(S(20), S(58), S(256), S(24)); caption.TextAlign = ContentAlignment.MiddleLeft;
+            find.BorderStyle = BorderStyle.FixedSingle; find.Bounds = new Rectangle(S(16), S(88), S(264), S(28)); find.AccessibleName = "Search matches";
+            find.HandleCreated += (o, e) => Ui.Cue(find, "Search hero, mode, won, friend…");
+            find.TextChanged += (o, e) => { if (!filling) FillList(cur); };
+            find.KeyDown += (o, e) =>
+            {
+                if (e.KeyCode == Keys.Escape) { find.Text = ""; view.Focus(); }
+                else if ((e.KeyCode == Keys.Down || e.KeyCode == Keys.Enter) && rows.Count > 0) { list.Focus(); if (list.SelectedIndex < 0) list.SelectedIndex = 0; }
+                else return;
+                e.Handled = e.SuppressKeyPress = true;
+            };
+            btnTip.SetToolTip(find, "Every word has to match. Try \"graves won\", \"standard lost\", \"december\" or a friend's name. (Ctrl+F)");
+            sideTop.Controls.Add(trends); sideTop.Controls.Add(caption); sideTop.Controls.Add(find);
             add = new Btn("Add match by ID", "", Kind.Ghost, AddById) { Leading = true, Bounds = new Rectangle(S(8), S(8), S(280), S(36)) }; sideFoot.Controls.Add(add);
             more = new Btn("", "", Kind.Normal, FetchMissing) { Leading = true, Bounds = new Rectangle(S(8), S(8), S(280), S(38)), Visible = false }; sideFoot.Controls.Add(more);
             list.Dock = DockStyle.Fill; list.BorderStyle = BorderStyle.None; list.DrawMode = DrawMode.OwnerDrawFixed; list.IntegralHeight = false; list.DrawItem += DrawRow; list.AccessibleName = "Matches";
-            list.SelectedIndexChanged += (o, e) => { if (!loading && list.SelectedIndex >= 0) Show(order[list.SelectedIndex]); };
+            list.SelectedIndexChanged += (o, e) => { if (!filling && list.SelectedIndex >= 0) Show(rows[list.SelectedIndex]); };
+            list.MouseUp += (o, e) => { int i = list.IndexFromPoint(e.Location); if (e.Button == MouseButtons.Right && i >= 0 && i < rows.Count) RowMenu(rows[i], e.Location); };
             list.MouseMove += (o, e) => HotRow(list.IndexFromPoint(e.Location)); list.MouseLeave += (o, e) => HotRow(-1);
             side.Controls.Add(list); side.Controls.Add(sideFoot); side.Controls.Add(sideTop);
 
@@ -165,12 +236,15 @@ namespace DeadlockReport
             {
                 bool typing = ActiveControl is TextBox || custom.ContainsFocus && ActiveControl is TextBox;
                 if (e.KeyCode == Keys.F5) Rescan();
-                else if (e.Control && e.KeyCode == Keys.C && !typing && !Typing()) CopyImage();
+                else if (e.Control && e.KeyCode == Keys.C && !typing && !Typing()) { if (e.Shift) CopyPage(); else CopyImage(); }
+                else if (e.Control && e.KeyCode == Keys.S) SavePng();
+                else if (e.Control && e.KeyCode == Keys.F) { if (set.Look.SideHidden) { set.Look.SideHidden = false; LookChanged(); } find.Focus(); find.SelectAll(); }
+                else if (e.KeyCode == Keys.F1) ShowKeys();
                 else if (e.Control && e.KeyCode == Keys.Z && custom.Visible && !Typing()) Undo();
                 else if (e.KeyCode == Keys.Escape && custom.Visible) ShowCustom(false);
             };
-            Shown += (o, e) => { ApplyLook(); Rescan(); StartUpdates(); };
-            Activated += (o, e) => { if (!loading && IsHandleCreated && order.Count > 0) Rescan(); };
+            Shown += (o, e) => { ready = true; ApplyLook(); Rescan(); StartUpdates(); };
+            Activated += (o, e) => { if (!loading && ready) Rescan(); };     // also with no matches yet, or a new player's first one would never show up
         }
 
         static int S(float v) { return Ui.S(v); }
@@ -213,6 +287,7 @@ namespace DeadlockReport
             BackColor = bar.BackColor = view.BackColor = Theme.Page; ForeColor = Theme.Ink;
             side.BackColor = sideTop.BackColor = sideFoot.BackColor = list.BackColor = Theme.Card; list.ForeColor = Theme.Ink;
             caption.Font = Ui.Font(9, true); caption.ForeColor = Theme.Dim; tip.BackColor = btnTip.BackColor = Theme.Raised; tip.ForeColor = btnTip.ForeColor = Theme.Ink;
+            find.BackColor = Theme.Raised; find.ForeColor = Theme.Ink; find.Font = Ui.Font(10);
             int rh = S(new[] { 58, 66, 74 }[l.Density]); if (list.ItemHeight != rh) list.ItemHeight = rh;
             LayoutBar(); ResumeLayout();
             Ui.TitleBar(this); Ui.Scrollbars(list); Ui.Scrollbars(view);
@@ -230,12 +305,16 @@ namespace DeadlockReport
         {
             var menu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new MenuColors()), ShowImageMargin = false, Font = Ui.Font(10) };
             Action<string, bool, Action> item = (t, on, a) => menu.Items.Add(new ToolStripMenuItem(t, null, (o, e) => a()) { ForeColor = Theme.Ink, Enabled = on });
-            item("Copy as text", cur != null && !showTrends, CopyText);
+            item("Copy this page as an image", Ready && !showTrends, CopyPage);
+            item("Copy as text", Ready, CopyText);
             item("Save as PNG…", Ready, SavePng);
             menu.Items.Add(new ToolStripSeparator());
             item("Discord webhook…", true, () => EditWebhook());
             item("Check for new matches", true, Rescan);
+            if (steam.Removed.Count > 0) item("Bring back removed matches (" + steam.Removed.Count + ")", !loading && !busy, () => Restore(null));
             item("Create desktop shortcut", true, MakeShortcut);
+            item("Open data folder", true, () => OpenUrl(ErrorLog.Dir));
+            item("Keyboard shortcuts", true, ShowKeys);
             menu.Items.Add(new ToolStripSeparator());
             item("Check for updates", !Program.Demo && !updating, () => CheckUpdates(true));
             item("Automatic updates: " + (set.Updates == 1 ? "On" : "Off"), !Program.Demo, () =>
@@ -298,14 +377,15 @@ namespace DeadlockReport
             loading = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                string err = null; int n = 0;
-                try { if (steam.MyAccounts.Count == 0) steam.LoadNames(); n = steam.Scan(true); }
-                catch (Exception e) { err = e.Message; }
+                string err = null; int n = 0; bool names = false;
+                try { names = steam.LoadNames(); n = steam.Scan(true); }
+                catch (Exception e) { err = e.Message; ErrorLog.Add(e); }
                 OnUi(() =>
                 {
                     loading = false; steam.Commit();         // the scan only staged its finds, so drawing never races it
                     if (err != null) Say("Could not read Steam files: " + err);
-                    else if (n > 0 || order.Count == 0) { Fill(null); Say(steam.Unreadable > 0 ? steam.Unreadable + " match files could not be read" : ""); }
+                    else if (n > 0 || order.Count == 0) { Fill(null); if (steam.Unreadable > 0) Say(steam.Unreadable + (steam.Unreadable == 1 ? " match file" : " match files") + " could not be read"); }
+                    else if (names) Fill(null);              // another account signed in, or a friend changed their name
                     UpdateMissing(); if (pic == null) view.Invalidate();
                     if (queued != null) { var q = queued; queued = null; Fetch(q, queuedOpen); }
                 });
@@ -334,15 +414,24 @@ namespace DeadlockReport
         void Fill(Match open)
         {
             Match was = open ?? cur;
-            loading = true;
             order = steam.Matches.Values.OrderByDescending(m => m.Start).ToList();
+            if (was != null && !steam.Matches.ContainsKey(was.Id)) was = null;      // just removed
             if (!started && order.Count > 0) { started = true; showTrends = open == null && order.Any(m => steam.Me(m) != null); }   // open on the overview
-            list.BeginUpdate(); list.Items.Clear(); foreach (var m in order) list.Items.Add(m.Id); list.EndUpdate();
             if (was == null && order.Count > 0) was = order.FirstOrDefault(m => steam.Me(m) != null) ?? order[0];
             if (open != null) showTrends = false;
-            if (was != null && !showTrends) list.SelectedIndex = order.IndexOf(was);
-            loading = false;
+            if (open != null && !steam.Fits(open, find.Text)) { filling = true; find.Text = ""; filling = false; }      // never hide a match that was just asked for
+            FillList(was);
             if (was != null && !showTrends && was != cur) Show(was); else Redraw(false);
+        }
+        /// <summary>Shows the matches that fit the search and marks the open one, without touching the report.</summary>
+        void FillList(Match mark)
+        {
+            filling = true; hotRow = -1;
+            rows = order.Where(m => steam.Fits(m, find.Text)).ToList();
+            caption.Text = "Match history" + (order.Count == 0 ? "" : "  ·  " + (rows.Count == order.Count ? order.Count.ToString() : rows.Count + " of " + order.Count));
+            list.BeginUpdate(); list.Items.Clear(); foreach (var m in rows) list.Items.Add(m.Id);
+            if (mark != null && !showTrends) list.SelectedIndex = rows.IndexOf(mark);
+            list.EndUpdate(); filling = false;
         }
         void Show(Match m)
         {
@@ -370,6 +459,7 @@ namespace DeadlockReport
             string s = Ask("Add a match", "Match ID (shown in Deadlock's match history):", "", false); long id;
             if (s == null) return;
             if (!long.TryParse(s.Trim(), out id) || id <= 0) { Say("That is not a match ID"); return; }
+            if (steam.Removed.Contains(id)) { Restore(id); return; }
             Match have; if (steam.Matches.TryGetValue(id, out have)) { Fill(have); return; }
             if (OnlineAllowed()) Fetch(new List<long> { id }, true);
         }
@@ -402,7 +492,7 @@ namespace DeadlockReport
                     // matches are added here, on the window's thread, because drawing reads the same list
                     int ok = 0;
                     foreach (var raw in got)
-                        try { steam.Add(raw, true); ok++; }
+                        try { if (steam.Add(raw, true)) ok++; }
                         catch (Exception e) { err = e is IOException && !(e is InvalidDataException) ? "could not save a file" : "a file could not be read"; }
                     busy = false; more.Enabled = add.Enabled = true;
                     Match m = null; if (open && ok > 0) steam.Matches.TryGetValue(ids[0], out m);
@@ -412,6 +502,7 @@ namespace DeadlockReport
                     if (limited > 0) msg.Add(limited + " not on the site yet. It fetches 2 an hour from Steam, so try again" + (wait > 0 ? " in " + Math.Max(1, (wait + 59) / 60) + " min" : " later") + ", or open them in Deadlock's match history.");
                     if (absent > 0) msg.Add(absent + " not available online.");
                     if (err != null) msg.Add((ids.Count - ok - limited - absent) + " failed: " + err);
+                    int same = got.Count - ok; if (err == null && same > 0) msg.Add(same == 1 ? "That match is already in the list." : same + " were already in the list.");
                     if (msg.Count == 0) msg.Add("Nothing new to add.");
                     Say(string.Join(" ", msg.ToArray()));
                 });
@@ -430,7 +521,7 @@ namespace DeadlockReport
             pic = Canvas.ToBitmap(picScale, c => Draw(c, true), hits);
             if (old != null) old.Dispose();
             view.AutoScrollMinSize = new Size(0, pic.Height);
-            post.Enabled = !showTrends && !busy; trends.On = showTrends;
+            post.Enabled = !busy; trends.On = showTrends;
             view.Invalidate();
         }
         float Draw(Canvas c, bool live)
@@ -441,7 +532,7 @@ namespace DeadlockReport
         }
         void Open(Match m)
         {
-            int i = order.IndexOf(m); if (i < 0) return;
+            int i = rows.IndexOf(m); if (i < 0) { list.ClearSelected(); Show(m); return; }      // hidden by the search
             if (list.SelectedIndex == i) Show(m); else list.SelectedIndex = i;
         }
         const TextFormatFlags TipFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.Left;
@@ -449,8 +540,8 @@ namespace DeadlockReport
         {
             var g = e.Graphics; var r = e.Bounds;
             using (var b = new SolidBrush(Theme.Card)) g.FillRectangle(b, r);
-            if (e.Index < 0 || e.Index >= order.Count) return;
-            var m = order[e.Index]; var p = steam.Me(m);
+            if (e.Index < 0 || e.Index >= rows.Count) return;
+            var m = rows[e.Index]; var p = steam.Me(m);
             bool on = (e.State & DrawItemState.Selected) != 0;
             var box = new RectangleF(r.X + S(8), r.Y + S(3), r.Width - S(16), r.Height - S(6));
             Color back = on ? Theme.Selected : e.Index == hotRow ? Theme.Raised : Theme.Card;
@@ -509,9 +600,57 @@ namespace DeadlockReport
             if (h != null && h.Tip != null) tip.Show(h.Tip, view, e.X + S(14), e.Y + S(18)); else tip.Hide(view);
         }
 
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Program.ShowMe && !Program.Demo)
+            {
+                if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9);        // SW_RESTORE keeps a maximized window maximized
+                Activate();
+            }
+            base.WndProc(ref m);
+        }
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+
+        /// <summary>After an unexpected error the app keeps running; this says where the details went.</summary>
+        public void Problem() { if (IsHandleCreated && !IsDisposed) Say("Something went wrong. The details are in errors.txt (More > Open data folder). Please attach it with More > Send feedback so it can be fixed."); }
+        void ShowKeys()
+        {
+            MessageBox.Show(this, "Ctrl+C\tCopy the report as an image\nCtrl+Shift+C\tCopy the page you're looking at\nCtrl+S\tSave as PNG\nCtrl+F\tSearch your matches\nCtrl+Tab\tNext tab (add Shift for the previous one)\nF5\tCheck for new matches\nCtrl+Z\tUndo a change while Customize is open\nEsc\tClear the search or close Customize\nF1\tThis list", "Keyboard shortcuts", MessageBoxButtons.OK, MessageBoxIcon.None);
+        }
+
+        // ---- match list ----
+        void RowMenu(Match m, Point at)
+        {
+            var menu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new MenuColors()), ShowImageMargin = false, Font = Ui.Font(10) };
+            Action<string, bool, Action> item = (t, on, a) => menu.Items.Add(new ToolStripMenuItem(t, null, (o, e) => a()) { ForeColor = Theme.Ink, Enabled = on });
+            item("Open", true, () => Open(m));
+            item("Copy match ID", !Program.Demo, () => { try { Clipboard.SetText(m.Id.ToString()); Say("Match ID copied"); } catch (ExternalException) { Say("The clipboard is busy, try again"); } });
+            item("Remove from list", !Program.Demo && !loading && !busy, () => RemoveMatch(m));
+            menu.Show(list, at);
+        }
+        void RemoveMatch(Match m)
+        {
+            try { steam.Remove(m.Id); } catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Say("Could not remove it: " + e.Message); return; }
+            if (cur == m) { cur = null; showTrends = true; }
+            Fill(null); UpdateMissing(); Say("Removed, and left out of your totals. More > Bring back removed matches undoes this.");
+        }
+        void Restore(long? id)
+        {
+            try { steam.Restore(id); } catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; Say("Could not bring it back: " + e.Message); return; }
+            Rescan(); Say(id == null ? "Removed matches are back." : "That match is back in the list.");
+        }
+
         // ---- sharing ----
         Bitmap Share() { return Canvas.ToBitmap(1.6f, c => Draw(c, false), null); }
         bool Ready { get { return cur != null || showTrends; } }
+        /// <summary>The open tab exactly as it is, for details the shared report leaves out.</summary>
+        void CopyPage()
+        {
+            if (!Ready) return;
+            if (showTrends) { CopyImage(); return; }
+            try { using (var b = Canvas.ToBitmap(1.6f, c => { c.Still = true; return c.Report(steam, cur, sel, null, tab, t => { }); }, null)) Clipboard.SetImage(b); Say(Canvas.TabNames[tab] + " page copied. Paste it into Discord with Ctrl+V."); }
+            catch (ExternalException) { Say("The clipboard is busy, try again"); }
+        }
         void CopyImage()
         {
             if (!Ready) return;
@@ -520,8 +659,8 @@ namespace DeadlockReport
         }
         void CopyText()
         {
-            if (cur == null || showTrends) return;
-            try { Clipboard.SetText(set.Look.Shows("tips") ? Discord.SummaryWithTips(steam, cur, sel) : Discord.Summary(steam, cur, sel)); Say("Text copied"); }
+            if (!Ready) return;
+            try { Clipboard.SetText(showTrends ? Discord.OverviewSummary(steam, ov) : set.Look.Shows("tips") ? Discord.SummaryWithTips(steam, cur, sel) : Discord.Summary(steam, cur, sel)); Say("Text copied"); }
             catch (ExternalException) { Say("The clipboard is busy, try again"); }
         }
         void SavePng()
@@ -543,9 +682,9 @@ namespace DeadlockReport
         }
         void PostDiscord()
         {
-            if (cur == null || showTrends || busy || (set.Webhook == "" && !EditWebhook())) return;
+            if (!Ready || busy || (set.Webhook == "" && !EditWebhook())) return;
             byte[] png; using (var b = Share()) png = Discord.Png(b);
-            string msg = Discord.Summary(steam, cur, sel), url = set.Webhook;
+            string msg = showTrends ? Discord.OverviewSummary(steam, ov) : Discord.Summary(steam, cur, sel), url = set.Webhook;
             busy = true; post.Enabled = false; Say("Posting…");
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -557,7 +696,7 @@ namespace DeadlockReport
                     err = c == 401 || c == 404 ? "that webhook no longer exists" : c == 429 ? "Discord asked to slow down, try again shortly" : e.Message;
                 }
                 catch (Exception e) { err = e.Message; }
-                OnUi(() => { busy = false; post.Enabled = !showTrends; Say(err == null ? "Posted to Discord" : "Not posted: " + err); });
+                OnUi(() => { busy = false; post.Enabled = true; Say(err == null ? "Posted to Discord" : "Not posted: " + err); });
             });
         }
 

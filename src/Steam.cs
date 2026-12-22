@@ -18,8 +18,9 @@ namespace DeadlockReport
         const long IdBase = 76561197960265728L;
         public readonly string Root;
         public readonly string Store;                           // our own copy, because Steam eventually clears its cache
-        public readonly List<long> MyAccounts = new List<long>();
-        public readonly Dictionary<long, string> Names = new Dictionary<long, string>();
+        public List<long> MyAccounts = new List<long>();        // these two are replaced whole, never edited, so a background reload is safe
+        public Dictionary<long, string> Names = new Dictionary<long, string>();
+        public HashSet<long> Removed = new HashSet<long>();     // taken off the list by the user; replaced whole too
         public readonly Dictionary<long, Match> Matches = new Dictionary<long, Match>();
         public readonly HashSet<long> Played = new HashSet<long>();
         public int Unreadable { get { return broken.Count; } }
@@ -33,6 +34,34 @@ namespace DeadlockReport
         {
             Root = root; Store = store;
             Directory.CreateDirectory(store);
+            try { if (File.Exists(RemovedFile)) foreach (var l in File.ReadAllLines(RemovedFile)) { long id; if (long.TryParse(l, out id)) Removed.Add(id); } }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        string RemovedFile { get { return Path.Combine(Store, "removed.txt"); } }
+
+        /// <summary>Writes beside the target and then swaps it in, so a crash or full disk can't leave half a file.</summary>
+        public static void WriteSafely(string file, byte[] data)
+        {
+            string tmp = file + ".tmp";
+            File.WriteAllBytes(tmp, data);
+            if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
+        }
+        static void WriteLines(string file, IEnumerable<string> lines) { WriteSafely(file, Encoding.UTF8.GetBytes(string.Join("\r\n", lines.ToArray()) + "\r\n")); }
+
+        /// <summary>Takes a match off the list and out of every total. Its file stays, so Restore can bring it back.</summary>
+        public void Remove(long id)
+        {
+            var next = new HashSet<long>(Removed) { id };
+            WriteLines(RemovedFile, next.Select(x => x.ToString(CultureInfo.InvariantCulture)));
+            Removed = next; Matches.Remove(id);
+        }
+        /// <summary>Brings one removed match back, or all of them. The next scan loads their files again.</summary>
+        public void Restore(long? id)
+        {
+            var next = new HashSet<long>(id == null ? Enumerable.Empty<long>() : Removed.Where(x => x != id.Value));
+            WriteLines(RemovedFile, next.Select(x => x.ToString(CultureInfo.InvariantCulture)));
+            Removed = next;
         }
 
         public static string FindRoot()
@@ -61,13 +90,22 @@ namespace DeadlockReport
         static string Unesc(string s) { return Regex.Replace(s, @"\\(.)", "$1"); }
         const string Str = "\"((?:[^\"\\\\]|\\\\.)*)\"";
 
-        /// <summary>Accounts signed in on this PC and the names of their Steam friends.</summary>
-        public void LoadNames()
+        string nameStamp;
+        static string Stamp(string f) { var i = new FileInfo(f); return i.Exists ? i.LastWriteTimeUtc.Ticks + ":" + i.Length : "-"; }
+
+        /// <summary>
+        /// Accounts signed in on this PC and the names of their Steam friends. Cheap to repeat: files that haven't changed
+        /// aren't read again. Returns true if anything the report shows is different.
+        /// </summary>
+        public bool LoadNames()
         {
-            if (Root == null) return;
-            MyAccounts.Clear();
+            if (Root == null) return false;
+            var MyAccounts = new List<long>(); var Names = new Dictionary<long, string>(); string stamp;
             try
             {
+                stamp = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", 0) + "|" + Stamp(Path.Combine(Root, @"config\loginusers.vdf"))
+                    + string.Join("|", this.MyAccounts.OrderBy(x => x).Select(x => Stamp(Path.Combine(Root, "userdata", x.ToString(), @"config\localconfig.vdf"))).ToArray());
+                if (stamp == nameStamp) return false;
                 foreach (Rx m in Regex.Matches(ReadText(Path.Combine(Root, @"config\loginusers.vdf")), @"""(7656\d{13})""\s*\{(.*?)\n\t\}", RegexOptions.Singleline))
                 {
                     long id = long.Parse(m.Groups[1].Value) - IdBase;
@@ -79,7 +117,8 @@ namespace DeadlockReport
                 long a = active is int ? (uint)(int)active : 0;
                 if (MyAccounts.Remove(a)) MyAccounts.Insert(0, a);
             }
-            catch (IOException) { }
+            catch (IOException) { return false; }               // Steam is writing it: keep what we have and try again next time
+            catch (UnauthorizedAccessException) { return false; }
             foreach (long me in MyAccounts)
             {
                 try
@@ -98,6 +137,10 @@ namespace DeadlockReport
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+            foreach (var kv in this.Names) if (!Names.ContainsKey(kv.Key)) Names[kv.Key] = kv.Value;     // someone unfriended keeps their name in old matches
+            bool changed = !MyAccounts.SequenceEqual(this.MyAccounts) || Names.Count != this.Names.Count || Names.Any(kv => { string was; return !this.Names.TryGetValue(kv.Key, out was) || was != kv.Value; });
+            nameStamp = stamp; this.Names = Names; this.MyAccounts = MyAccounts;
+            return changed;
         }
 
         /// <summary>
@@ -110,13 +153,14 @@ namespace DeadlockReport
             foreach (var f in Directory.GetFiles(Store, "*.meta"))
             {
                 long id;
-                if (long.TryParse(Path.GetFileNameWithoutExtension(f), out id) && (Matches.ContainsKey(id) || staged.ContainsKey(id))) continue;
+                if (long.TryParse(Path.GetFileNameWithoutExtension(f), out id) && (Matches.ContainsKey(id) || staged.ContainsKey(id) || Removed.Contains(id))) continue;
                 string path = f;
                 added += TryAdd(f, () => File.ReadAllBytes(path), false, stage);
             }
             string cache = Root == null ? null : Path.Combine(Root, @"appcache\httpcache");
-            if (cache != null && Directory.Exists(cache))
-                foreach (var fi in new DirectoryInfo(cache).EnumerateFiles("*", SearchOption.AllDirectories))
+            try
+            {
+                if (cache != null && Directory.Exists(cache)) foreach (var fi in new DirectoryInfo(cache).EnumerateFiles("*", SearchOption.AllDirectories))
                 {
                     string f = fi.FullName; long stamp = fi.LastWriteTimeUtc.Ticks ^ fi.Length, old;
                     if (seen.TryGetValue(f, out old) && old == stamp) continue;
@@ -128,6 +172,9 @@ namespace DeadlockReport
                     }
                     seen[f] = stamp;
                 }
+            }
+            catch (IOException) { }                             // Steam cleared a folder mid-scan: the next scan picks up the rest
+            catch (UnauthorizedAccessException) { }
             FindPlayed();
             if (!stage) Commit();
             return added;
@@ -135,7 +182,7 @@ namespace DeadlockReport
         /// <summary>Moves what a staged scan found into Matches and Played. Call on the thread that reads them.</summary>
         public void Commit()
         {
-            foreach (var m in staged.Values) Matches[m.Id] = m;
+            foreach (var m in staged.Values) if (!Removed.Contains(m.Id)) Matches[m.Id] = m;
             staged.Clear();
             Played.UnionWith(playedStaged); playedStaged.Clear();
         }
@@ -158,6 +205,8 @@ namespace DeadlockReport
             catch (IndexOutOfRangeException) { broken.Add(key); }
             catch (ArgumentException) { broken.Add(key); }
             catch (OverflowException) { broken.Add(key); }
+            catch (IOException) { if (keep) throw; }            // one of our files is locked: skip it this time
+            catch (UnauthorizedAccessException) { if (keep) throw; }
             return 0;
         }
 
@@ -167,7 +216,8 @@ namespace DeadlockReport
         {
             var m = Match.Load(raw);
             string file = Path.Combine(Store, m.Id + ".meta");
-            if (keep && !File.Exists(file)) File.WriteAllBytes(file, raw);
+            if (keep && (!File.Exists(file) || broken.Contains(file))) { WriteSafely(file, raw); broken.Remove(file); }     // a good copy replaces a damaged one
+            if (Removed.Contains(m.Id)) return false;
             if (Matches.ContainsKey(m.Id) || staged.ContainsKey(m.Id)) return false;
             Analysis.ScoreAll(m);
             if (stage) staged[m.Id] = m; else Matches[m.Id] = m;
@@ -179,19 +229,23 @@ namespace DeadlockReport
         {
             string list = Path.Combine(Store, "played.txt");
             long id; var all = new HashSet<long>(Played); all.UnionWith(playedStaged);
-            if (File.Exists(list)) foreach (var l in File.ReadAllLines(list)) if (long.TryParse(l, out id)) all.Add(id);
+            try { if (File.Exists(list)) foreach (var l in File.ReadAllLines(list)) if (long.TryParse(l, out id)) all.Add(id); }
+            catch (IOException) { return; }                     // locked: rewriting it now could lose match numbers
             int before = all.Count;
             foreach (var lib in Libraries())
             {
                 string log = Path.Combine(lib, @"steamapps\common\Deadlock\game\citadel\console.log");
                 if (!File.Exists(log)) continue;
-                try { foreach (Rx m in Regex.Matches(ReadText(log), @"Lobby \d+ for Match (\d+) destroyed")) all.Add(long.Parse(m.Groups[1].Value)); }
+                try { foreach (Rx m in Regex.Matches(ReadText(log), @"Lobby \d+ for Match (\d+) destroyed")) if (long.TryParse(m.Groups[1].Value, out id)) all.Add(id); }
                 catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
-            if (all.Count != before || !File.Exists(list)) File.WriteAllLines(list, all.Select(x => x.ToString()).ToArray());
+            try { if (all.Count != before || !File.Exists(list)) WriteLines(list, all.Select(x => x.ToString(CultureInfo.InvariantCulture))); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             all.ExceptWith(Played); playedStaged.UnionWith(all);
         }
-        public List<long> Missing() { return Played.Where(x => !Matches.ContainsKey(x)).OrderByDescending(x => x).Take(20).ToList(); }
+        public List<long> Missing() { return Played.Where(x => !Matches.ContainsKey(x) && !Removed.Contains(x)).OrderByDescending(x => x).Take(20).ToList(); }
 
         IEnumerable<string> Libraries()
         {
@@ -201,9 +255,10 @@ namespace DeadlockReport
             try
             {
                 foreach (Rx m in Regex.Matches(ReadText(Path.Combine(Root, @"steamapps\libraryfolders.vdf")), "\"path\"\\s+" + Str))
-                    r.Add(Path.GetFullPath(Unesc(m.Groups[1].Value)));
+                    try { r.Add(Path.GetFullPath(Unesc(m.Groups[1].Value))); } catch (ArgumentException) { } catch (NotSupportedException) { }
             }
             catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             return r;
         }
 
@@ -245,6 +300,22 @@ namespace DeadlockReport
         {
             foreach (long a in MyAccounts) { var p = m.Players.FirstOrDefault(x => x.Account == a); if (p != null) return p; }
             return null;
+        }
+        /// <summary>True if every word typed in the search box starts a word of the match: hero, mode, won or lost, grade, month, friends or match number.</summary>
+        public bool Fits(Match m, string search)
+        {
+            var want = (search ?? "").ToLowerInvariant().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            if (want.Length == 0) return true;
+            var p = Me(m); var have = new List<string> { m.ModeName, m.Brawl ? "brawl" : "", m.Start.ToString("d MMMM yyyy") };
+            if (!Program.Demo) have.Add(m.Id.ToString(CultureInfo.InvariantCulture));
+            if (p != null)
+            {
+                bool? w = m.Won(p.Team);
+                have.Add(Assets.Hero(p.Hero)); have.Add(Analysis.Grade(p.Score)); if (w != null) have.Add(w.Value ? "won win victory" : "lost loss defeat");
+            }
+            foreach (var q in m.Players) if (q != p) { string n = NameOf(q); if (n != null) have.Add(n); }
+            var words = string.Join(" ", have.ToArray()).ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            return want.All(t => words.Any(x => x.StartsWith(t, StringComparison.Ordinal)));
         }
         public string NameOf(Player p)
         {

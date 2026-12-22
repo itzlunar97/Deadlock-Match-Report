@@ -10,6 +10,7 @@ A small Windows app that turns the Deadlock match files Steam already keeps on y
 
 - [Getting started](#getting-started)
 - [Your overview](#your-overview)
+- [Finding a match](#finding-a-match)
 - [Match reports](#match-reports)
 - [Sharing to Discord](#sharing-to-discord)
 - [Make it yours](#make-it-yours)
@@ -50,6 +51,12 @@ The home page sums up every match you have saved. Filter it by mode at the top.
 
 </details>
 
+## Finding a match
+
+Type in the search box above the match list (`Ctrl+F`). Every word has to fit: `graves won`, `standard lost`, `december`, a friend's name or a match number.
+
+Right-click a match to open it, copy its ID, or **remove it from the list** and your totals. **More > Bring back removed matches** undoes that.
+
 ## Match reports
 
 Every match has four tabs. `Ctrl+Tab` switches between them, and hovering over any stat, heading or chart point explains it.
@@ -86,9 +93,11 @@ Comparisons get better the more matches you keep. Items whose effect isn't recor
 
 - **Copy image** (`Ctrl+C`), then paste into any channel or DM with `Ctrl+V`.
 - **Post to Discord** sends the image straight to a channel through a webhook. Set one up under **More > Discord webhook**: in Discord, open channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL. Anyone with that URL can post to the channel, so keep it private; the app stores it encrypted for your Windows account.
-- **More > Copy as text** gives a short summary in Discord formatting, and **Save as PNG** saves the image.
+- **More > Copy this page as an image** (`Ctrl+Shift+C`) copies the tab you're on, such as the full item breakdown.
+- **More > Copy as text** gives a short summary in Discord formatting, and **Save as PNG** (`Ctrl+S`) saves the image.
+- All of these work on the home page too, to share your overview.
 
-The shared image is one page with everything on it. Choose which sections it includes, and in what order, under Customize. Players who aren't your Steam friends are shown by hero only.
+The shared image is one page with the scoreboard, tips, chart, build and build verdict. Choose which sections it includes, and in what order, under Customize. Players who aren't your Steam friends are shown by hero only.
 
 ## Make it yours
 
@@ -144,7 +153,8 @@ A screenshot (the app's **Copy image** works) and the hero you played help a lot
 - The app reads Deadlock match files from Steam's cache and your Steam friends' names from Steam's own files, all on your PC. It never writes to the Steam folder.
 - **Get missing matches** and **Add match by ID** ask first, then send only the match number to deadlock-api.com, a community site not run by Valve.
 - **Update checks** (only if you allow them, or when you choose **Check for updates**) ask GitHub for the latest release and send nothing about you. Like any website, deadlock-api.com and GitHub see your IP address.
-- Settings, saved matches and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Delete that folder to reset the app.
+- Settings, saved matches and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Delete that folder to reset the app (**More > Open data folder**).
+- If something goes wrong, the details are written to `errors.txt` in that folder. The app never sends it anywhere.
 
 ## Building from source
 

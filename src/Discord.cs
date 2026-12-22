@@ -29,6 +29,17 @@ namespace DeadlockReport
                 + who + ": **" + p.K + "/" + p.D + "/" + p.A + "**, " + Analysis.N(p.Cur(St.Damage)) + " damage, "
                 + Analysis.Pct(Analysis.KillPart(m, p)) + " kill participation, impact " + p.Score.ToString("0");
         }
+        /// <summary>The home page as a short message: record, win rate and most played heroes.</summary>
+        public static string OverviewSummary(SteamData s, OverviewState st)
+        {
+            var ms = Canvas.Mine(s, st); var ps = ms.Select(s.Me).ToList();
+            if (ms.Count == 0) return "No matches yet";
+            int w = ms.Where((m, i) => m.Won(ps[i].Team) == true).Count(), l = ms.Where((m, i) => m.Won(ps[i].Team) == false).Count();
+            string nm = s.NameOf(ps[0]); double imp = ps.Average(p => p.Score);
+            return "**" + (nm == null ? "Overview" : Escape(nm)) + "** · " + ms.Count + " match" + (ms.Count == 1 ? "" : "es") + (st.Mode == "all" ? "" : " of " + Canvas.ModeLabel(st.Mode)) + "\n"
+                + "**" + w + "–" + l + "**" + (w + l > 0 ? " (" + Analysis.Pct(w / (double)(w + l)) + " won)" : "") + ", average grade " + Analysis.Grade(imp) + " (" + imp.ToString("0") + "). Most played: "
+                + string.Join(", ", ps.GroupBy(p => p.Hero).OrderByDescending(g => g.Count()).Take(3).Select(g => Assets.Hero(g.Key) + " ×" + g.Count()).ToArray());
+        }
         public static string SummaryWithTips(SteamData s, Match m, Player p)
         {
             var sb = new StringBuilder(Summary(s, m, p));

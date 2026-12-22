@@ -30,7 +30,8 @@ namespace DeadlockReport
         public const string Repo = "itzlunar97/Deadlock-Match-Report";
         public const string Asset = "DeadlockMatchReport.exe";
         public static string ReleasesPage { get { return "https://github.com/" + Repo + "/releases/latest"; } }
-        public static string IssuesPage { get { return "https://github.com/" + Repo + "/issues/new/choose"; } }
+        /// <summary>The feedback form with this app's version already filled in.</summary>
+        public static string IssuesPage { get { return "https://github.com/" + Repo + "/issues/new?template=feedback.yml&version=" + Show(Current); } }
 
         /// <summary>This build's version as major.minor.patch.</summary>
         public static Version Current

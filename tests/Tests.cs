@@ -86,6 +86,7 @@ namespace DeadlockReport
                 Ok(!Discord.IsWebhook(u), "rejects " + u);
             Webhook();
             Looks();
+            Files();
             Updates();
             // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
             using (var pic = new System.Drawing.Bitmap(184, 120)) using (var g = System.Drawing.Graphics.FromImage(pic))
@@ -159,6 +160,12 @@ namespace DeadlockReport
                         using (var b = Canvas.ToBitmap(.8f, c => c.Report(s, big, who, null), null)) b.Save(Path.Combine(a[1], "theme-" + p.Name + ".png"));
                     }
                 }
+                foreach (var m in s.Matches.Values.Take(3)) for (int t = 0; t < Canvas.TabNames.Length; t++)
+                {
+                    int tab = t; var hits = new List<Hit>(); var who = s.Me(m) ?? m.Players[0];
+                    using (var b = Canvas.ToBitmap(1, c => { c.Still = true; return c.Report(s, m, who, null, tab, x => { }); }, hits))
+                    { Ok(b.Height > 150 && hits.All(h => h.Click == null), "copied page has nothing to click"); if (a.Length > 1) b.Save(Path.Combine(a[1], "page" + t + ".png")); }
+                }
                 // every section and column can be switched off without breaking the drawing
                 foreach (var m in s.Matches.Values)
                 {
@@ -170,6 +177,53 @@ namespace DeadlockReport
             finally { Directory.Delete(store, true); }
             Console.WriteLine("\n" + passed + " passed, " + failed + " failed");
             return failed == 0 ? 0 : 1;
+        }
+
+        /// <summary>Settings and match files: safe writes, a damaged file, removing and restoring, and search.</summary>
+        static void Files()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "dmr-files-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); bool demo = Program.Demo; Program.Demo = false; string log = ErrorLog.Dir; ErrorLog.Dir = dir;
+            try
+            {
+                var set = new Settings(dir) { SkipTag = "v9.9.9", Updates = 2, Webhook = "https://discord.com/api/webhooks/1/abc" }; bool failed = false; set.Failed = () => failed = true;
+                set.Save(); set.OnlineOk = true; set.Save(); var back = new Settings(dir);
+                Ok(!failed && back.SkipTag == "v9.9.9" && back.Updates == 2 && back.OnlineOk && back.Webhook == set.Webhook, "settings round trip");
+                Ok(!File.ReadAllText(Path.Combine(dir, "settings.txt")).Contains("webhooks/1/abc") && !File.Exists(Path.Combine(dir, "settings.txt.tmp")), "webhook is encrypted and no temporary file is left");
+                using (File.Open(Path.Combine(dir, "settings.txt"), FileMode.Open, FileAccess.Read, FileShare.None)) set.Save();
+                Ok(failed && new Settings(dir).SkipTag == "v9.9.9", "a failed save is reported and keeps the old settings"); Ok(File.Exists(Path.Combine(dir, "errors.txt")), "a failed save is logged");
+                string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                Ok(!ErrorLog.Clean("Could not open " + home.ToUpperInvariant() + "\\x").ToLowerInvariant().Contains(home.ToLowerInvariant()), "error log leaves out the user folder");
+
+                Ok(Items.Typical(new List<double> { 0, 0, 0, 90, 80 }) == 0, "an item that mostly reads zero is not judged");
+                Ok(Items.Typical(new List<double> { 10, 20, 30, 900 }) == 25, "one huge game doesn't move the usual output");
+                Ok(Items.Typical(new List<double> { 10, 20 }) == 0, "two builds are too few to compare");
+                Ok(Updater.IssuesPage.EndsWith("&version=" + Updater.Show(Updater.Current)), "feedback form gets the version");
+
+                string saved = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"DeadlockMatchReport\matches"), store = Path.Combine(dir, "m");
+                Directory.CreateDirectory(store);
+                var files = Directory.Exists(saved) ? Directory.GetFiles(saved, "*.meta").Take(3).ToList() : new List<string>();
+                if (files.Count < 3) { Console.WriteLine("No saved matches: skipped the match file checks"); return; }
+                foreach (var f in files) File.Copy(f, Path.Combine(store, Path.GetFileName(f)));
+                string bad = Path.Combine(store, Path.GetFileName(files[0])); byte[] good = File.ReadAllBytes(bad); File.WriteAllBytes(bad, good.Take(500).ToArray());
+                var s = new SteamData(null, store); Ok(s.Scan() == 2 && s.Unreadable == 1, "a damaged file doesn't stop the others");
+                Ok(s.Add(good, true) && s.Unreadable == 0 && File.ReadAllBytes(bad).SequenceEqual(good), "a good copy replaces the damaged file");
+                using (File.Open(bad, FileMode.Open, FileAccess.Read, FileShare.None)) { var locked = new SteamData(null, store); Ok(locked.Scan() == 2 && locked.Unreadable == 0, "a locked file is skipped, not called damaged"); }
+                var m = s.Matches.Values.First(); long id = m.Id;
+                s.Remove(id); Ok(!s.Matches.ContainsKey(id) && s.Scan() == 0, "a removed match stays away");
+                Ok(!s.Add(good, true) || m.Id != id, "adding a removed match again is refused");
+                var next = new SteamData(null, store); next.Scan(); Ok(next.Matches.Count == 2, "removal survives a restart");
+                next.Restore(null); Ok(next.Scan() == 1 && next.Matches.Count == 3 && next.Removed.Count == 0, "restore brings it back");
+
+                next.MyAccounts = new List<long> { m.Players[0].Account }; var p = m.Players[0]; bool? w = m.Won(p.Team);
+                string hero = Assets.Hero(p.Hero), won = w == true ? "won" : "lost", not = w == true ? "lost" : "won";
+                if (p.Account != 0)
+                {
+                    Ok(next.Fits(m, "") && next.Fits(m, hero.ToUpperInvariant() + " " + won) && next.Fits(m, id.ToString()), "search finds hero, result and match number");
+                    Ok(!next.Fits(m, hero + " " + not) && !next.Fits(m, "zzzz"), "search needs every word to fit");
+                    Ok(Discord.OverviewSummary(next, new OverviewState()).Contains("average grade"), "overview as text");
+                }
+            }
+            finally { Program.Demo = demo; ErrorLog.Dir = log; Directory.Delete(dir, true); }
         }
 
         static void Looks()

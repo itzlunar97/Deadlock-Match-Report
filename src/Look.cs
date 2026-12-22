@@ -13,7 +13,7 @@ namespace DeadlockReport
         public static readonly string[] ColorKeys = { "bg", "panel", "text", "muted", "accent", "compare", "win", "loss", "award" };
         public static readonly string[] ColorNames = { "Background", "Panels", "Text", "Secondary text", "Accent", "Comparison line", "Win", "Loss", "Tips and awards" };
         public static readonly string[] SectionKeys = { "mates", "foes", "summary", "tips", "chart", "build", "impact" };
-        public static readonly string[] SectionNames = { "Your team", "Enemy team", "Player summary", "Tips", "Chart", "Item build", "Item impact" };
+        public static readonly string[] SectionNames = { "Your team", "Enemy team", "Player summary", "Tips", "Chart", "Item build", "Build verdict" };
         public static readonly string[] ColumnKeys = { "impact", "kda", "kp", "souls", "spm", "lh", "damage", "objective", "allyheal", "selfheal", "taken" };
         public static readonly string[] ColumnNames = { "Impact", "K / D / A", "Kill part.", "Souls", "Souls / min", "Last hits", "Damage", "Objective", "Ally heal", "Self heal", "Taken" };
         static readonly string[] fontChoices = { "Segoe UI", "Bahnschrift", "Trebuchet MS", "Verdana", "Georgia", "Cascadia Mono", "Consolas" };

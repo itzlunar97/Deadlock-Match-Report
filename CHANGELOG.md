@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.3.0 (2026-12-21)
+
+**Feedback wanted.** The item ratings changed in this version. If one looks wrong for your game, tell us with **More > Send feedback**; the form now fills in your version for you.
+
+New:
+
+- **Search your matches** (`Ctrl+F`) by hero, mode, won or lost, grade, month, friend or match number. "graves won" works.
+- **Copy this page as an image** (`Ctrl+Shift+C`) copies the tab you're looking at, for the item details the shared report leaves out.
+- The home page can be **posted to Discord** and copied as text, like a match.
+- **Right-click a match** to open it, copy its ID or remove it from the list and your totals. More > Bring back removed matches undoes it.
+- `Ctrl+S` saves as PNG, and `F1` lists every shortcut.
+
+Better:
+
+- **Shared images are about a third of the height**, so they can be read in Discord. They keep the build verdict and leave the item cards to Copy this page. Hints about hovering and clicking are gone from them.
+- **Fairer item ratings.** Items whose effect isn't recorded, such as Escalating Exposure and Counterspell, are no longer called Low output. "Usual" is now the middle result instead of the average, so one huge game doesn't skew it.
+- Tiny amounts of stopped healing no longer count as something your build did well.
+
+Fixed:
+
+- With no matches saved yet, your first one didn't appear when you switched back from Deadlock.
+- Clicks on the match list were ignored while the app was checking for new matches.
+- Settings and match files can no longer be left half-written by a crash or a full disk, and a damaged match file is replaced when a good copy turns up.
+- Opening the app twice now brings the first window forward; two copies could overwrite each other's settings.
+- Signing in to another Steam account, or a friend changing their name, is picked up without a restart.
+- After an unexpected error the app keeps running when it can, and writes the details to `errors.txt` on your PC (More > Open data folder).
+
 ## 1.2.0 (2026-12-21)
 
 **Feedback wanted.** Tell us what's wrong, confusing or missing with **More > Send feedback**, which opens the feedback form on GitHub. Every report makes the grades, tips and item ratings better.

@@ -20,6 +20,8 @@ namespace DeadlockReport
         public static readonly string[] TabNames = { "Overview", "Scoreboard", "Tips", "Build & items" };
         readonly Graphics g;
         public readonly List<Hit> Hits = new List<Hit>();
+        /// <summary>Set when drawing a picture to share: leaves out tabs and hover hints, which mean nothing there.</summary>
+        public bool Still;
         static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
         static float R { get { return Theme.Radius; } }
 
@@ -122,17 +124,17 @@ namespace DeadlockReport
         /// </summary>
         public float Report(SteamData s, Match m, Player p, Action<Player> pick, int tab = 0, Action<int> setTab = null)
         {
-            var me = s.Me(m); var look = Theme.Look;
+            var me = s.Me(m); var look = Theme.Look; if (setTab == null) Still = true;
             float y = Banner(m, p, Pad) + Theme.Gap;
             if (setTab != null)
             {
-                y = Tabs(y, m, p, tab, setTab) + Theme.Gap;
-                if (tab == 0) y = MatchOverview(s, m, p, me, y, pick, () => setTab(2), () => setTab(3));
+                if (!Still) y = Tabs(y, m, p, tab, setTab) + Theme.Gap;
+                if (tab == 0) y = MatchOverview(s, m, p, me, y, pick, Still ? null : (Action)(() => setTab(2)), Still ? null : (Action)(() => setTab(3)));
                 else if (tab == 1)
                 {
                     y = Board(s, m, p.Team, p, me, y, pick) + Theme.Gap;
                     y = Board(s, m, 1 - p.Team, p, me, y, pick) + 10;
-                    y += Wrapped(Analysis.ScoreHelp(m) + " Click a player to see the report from their side.", Pad + 4, y, W - 2 * Pad - 8, 12, Theme.Dim);
+                    y += Wrapped(Analysis.ScoreHelp(m) + (Still ? "" : " Click a player to see the report from their side."), Pad + 4, y, W - 2 * Pad - 8, 12, Theme.Dim);
                 }
                 else if (tab == 2) y = TipCards(m, p, y, 8, null);
                 else
@@ -158,7 +160,7 @@ namespace DeadlockReport
                 else if (k == "tips") y = TipCards(m, p, y, 4, null);
                 else if (k == "chart") y = Chart(m, p, y);
                 else if (k == "build") y = Build(p, y, pick != null);
-                else if (k == "impact") y = Impact(s, m, p, y);
+                else if (k == "impact") { var r = Items.For(s, m, p); if (r.Items.Count > 0) y = BuildFit(r, y); }     // the item cards would make the picture too tall to read in Discord
                 if (y > was) y += Theme.Gap;
             }
             return y - Theme.Gap + Pad;
@@ -233,7 +235,7 @@ namespace DeadlockReport
         }
 
         /// <summary>"32% above avg" against the other players, coloured by whether that is good.</summary>
-        void Delta(Stat st, Match m, Player p, float x, float y)
+        void Delta(Stat st, Match m, Player p, float x, float y, bool brief = false)
         {
             var vals = m.Players.Where(q => q != p).Select(st.V).Where(v => v >= 0).ToList();
             if (vals.Count == 0) return;
@@ -241,7 +243,7 @@ namespace DeadlockReport
             if (avg <= 0) { Text(v0 <= 0 ? "Same as lobby" : "Lobby avg is 0", x, y, 12, false, Theme.Dim); return; }
             double d = v0 / avg - 1;
             if (Math.Abs(d) < .05) { Text("About average", x, y, 12, false, Theme.Dim); return; }
-            string t = d >= 1 ? (v0 / avg).ToString("0.0") + "× avg" : Analysis.Pct(Math.Abs(d)) + (d > 0 ? " above avg" : " below avg");
+            string t = d >= 1 ? (v0 / avg).ToString("0.0") + "× avg" : Analysis.Pct(Math.Abs(d)) + (brief ? "" : d > 0 ? " above avg" : " below avg");
             Color c = st.Better == 0 ? Theme.Dim : (d > 0) == (st.Better > 0) ? Theme.Win : Theme.Loss;
             Tri(x, y, 8, d > 0, c); Text(t, x + 13, y, 12, true, c);
         }
@@ -278,7 +280,7 @@ namespace DeadlockReport
                 float lx = x + 20, c = ty + rh / 2;
                 Text(t.Label, lx, c - 27, 12.5f, false, Theme.Dim, -1, cw - 28);
                 Text(t.Key == "kda" ? p.K + " / " + p.D + " / " + p.A : t.Fmt(t.V(p)), lx, c - 2, 23, true, Theme.Ink, -1, cw - 28);
-                if (t.Key == "kda") { Text(Analysis.Ratio(p) + " ratio", lx, c + 25, 12, false, Theme.Dim); Delta(t, m, p, lx + Width(Analysis.Ratio(p) + " ratio", 12, false) + 8, c + 25); }
+                if (t.Key == "kda") { Text(Analysis.Ratio(p) + " ratio", lx, c + 25, 12, false, Theme.Dim); Delta(t, m, p, lx + Width(Analysis.Ratio(p) + " ratio", 12, false) + 8, c + 25, true); }
                 else Delta(t, m, p, lx, c + 25);
                 Hot(x, ty, cw, rh, Analysis.Help(t.Key), null);
             }
@@ -539,7 +541,7 @@ namespace DeadlockReport
             float h = 42 + rows * (sz + gap) + 8;
             Card(y, h);
             Text("Final build, in purchase order", Pad + 16, y + 22, 14, true, Theme.Ink);
-            if (live) Text("Hover an item for when it was bought", W - Pad - 16, y + 22, 11.5f, false, Theme.Dim, 1);
+            if (live && !Still) Text("Hover an item for when it was bought", W - Pad - 16, y + 22, 11.5f, false, Theme.Dim, 1);
             for (int i = 0; i < l.Count; i++)
             {
                 float x = Pad + 16 + i % per * (sz + gap), iy = y + 42 + i / per * (sz + gap);
@@ -620,7 +622,7 @@ namespace DeadlockReport
 
             float cw = (W - 2 * Pad - Theme.Gap) / 2, tw = cw - 32;
             Text("Item by item", Pad + 4, y + 10, 14, true, Theme.Ink);
-            Text("Hover an item or a number for details", W - Pad - 4, y + 10, 11.5f, false, Theme.Dim, 1);
+            if (!Still) Text("Hover an item or a number for details", W - Pad - 4, y + 10, 11.5f, false, Theme.Dim, 1);
             y += 30;
             for (int i = 0; i < r.Items.Count; i += 2)
             {
@@ -732,7 +734,7 @@ namespace DeadlockReport
             float rh = TwoLists(null, r.CounterPros, null, r.CounterCons, rx, y + 52, rw, false) - y;
             float h = Math.Max(th, rh) + 12;
             Card(y, h);
-            Header(Pad, y, W - 2 * Pad, "How the enemies answered your build", "Hover a row for the breakdown");
+            Header(Pad, y, W - 2 * Pad, "How the enemies answered your build", Still ? null : "Hover a row for the breakdown");
             string[] heads = { "You dealt", "They dealt", "Blocked", "Cut heal", "Kills" };
             float[] cx = { tx + 250, tx + 330, tx + 410, tx + 480, tx + tw - 4 };
             string[] tips = { "Hero damage you did to them.", "Hero damage they did to you.", "Your damage their resist, barriers and abilities stopped.", "Your healing their healing reduction stopped.", "Your kills on them – their kills on you." };
@@ -938,7 +940,14 @@ namespace DeadlockReport
 
         // ---- overview across matches ----
         public static string ModeKey(Match m) { return m.Brawl ? "brawl" : m.Mode == 1 ? "standard" : "other"; }
-        static string ModeLabel(string k) { return k == "brawl" ? "Street Brawl" : k == "standard" ? "Standard" : k == "other" ? "Other modes" : "All modes"; }
+        public static string ModeLabel(string k) { return k == "brawl" ? "Street Brawl" : k == "standard" ? "Standard" : k == "other" ? "Other modes" : "All modes"; }
+
+        /// <summary>Your matches under the page's mode filter, newest first.</summary>
+        public static List<Match> Mine(SteamData s, OverviewState st)
+        {
+            var all = s.Matches.Values.Where(m => s.Me(m) != null).OrderByDescending(m => m.Start).ToList();
+            return st.Mode == "all" || !all.Any(m => ModeKey(m) == st.Mode) ? all : all.Where(m => ModeKey(m) == st.Mode).ToList();
+        }
 
         /// <summary>The home page: totals, playstyle, form, calendar, heroes, stat tables and habits.</summary>
         public float Overview(SteamData s, OverviewState st, Action changed, Action<Match> open)
