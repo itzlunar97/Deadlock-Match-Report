@@ -106,7 +106,7 @@ namespace DeadlockReport
         {
             var m = Match.Load(Script.Brawl().File()); var l = m.Players[0].Macro;
             Same(m.Bouts.Select(b => b.S.A + "-" + b.S.B + ":" + b.Lane + ":" + b.Id[0] + "/" + b.Id[1]), "20-120:0:1/1 170-270:1:3/3 320-400:2:4/4 450-540:0:1/5", "rounds, their lanes and what each side protects: the Walker once one win is missing");
-            Same(m.Bouts.Select(b => b.Alone), "False False False True", "a round that ended with no attacker near the objective");
+            Same(m.Bouts.Select(b => b.Alone), "False False True True", "a round that ended with no attacker near the objective");
             Same(m.Bouts.Select(b => b.FirstTeam + ":" + b.FirstSlot), "1:5 0:1 1:6 1:7", "who fell first in each round"); Same(Macro.Real(m).Select(o => o.T + ":" + o.Team), "120:1 270:0 400:1 540:1", "objectives that really fell, without the arena resets");
             Same(m.Edges.Select(e => e.Team + ":" + e.A + "-" + e.B + ":" + e.Best + ":" + (e.Got ?? "nothing")), "0:61-92:2:nothing 0:101-120:2:Guardian 1:201-248:2:nothing 1:263-270:1:Guardian 0:351-375:1:nothing 0:481-505:1:nothing", "advantages inside rounds");
             Same(l.Falls.Select(f => f.Why + (f.First ? "!" : "") + ":" + f.Us + "v" + f.Them + ":" + f.Wait + ":" + (f.Cost ?? "-")), "even!:4v4:15:- back:1v4:20:- even:4v4:8:Guardian", "deaths in a round"); Ok(l.Play == 374 && l.Did[MacroLine.Dead] == 43, "only rounds count: " + l.Play + " s, " + l.Did[MacroLine.Dead] + " s out");

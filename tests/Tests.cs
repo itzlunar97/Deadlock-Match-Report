@@ -101,7 +101,7 @@ namespace DeadlockReport
             Files();
             Shell();
             Stories();
-            Movement(); Coaching(); MacroPages(a.Length > 1 ? a[1] : null);
+            Movement(); Coaching(); MacroPages(a.Length > 1 ? a[1] : null); Maps();
             Updates();
             // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
             using (var pic = new System.Drawing.Bitmap(184, 120)) using (var g = System.Drawing.Graphics.FromImage(pic))
@@ -131,7 +131,7 @@ namespace DeadlockReport
                 int n = s.Scan();
                 Console.WriteLine("Scan: " + n + " matches in " + w.ElapsedMilliseconds + " ms, unreadable " + s.Unreadable + ", missing " + s.Missing().Count);
                 w.Restart(); Ok(s.Scan() == 0, "second scan finds nothing new"); Console.WriteLine("Rescan: " + w.ElapsedMilliseconds + " ms");
-                Ok(s.Unreadable == 0, "all match files readable"); if (matches) AddsUp(s.Matches.Values);
+                Ok(s.Unreadable == 0, "all match files readable"); if (matches) { AddsUp(s.Matches.Values); RealMap(s); }
                 int came = 0; if (matches) foreach (int h in s.Matches.Values.Where(q => q.Brawl && s.Me(q) != null).Select(q => s.Me(q).Hero).Distinct().ToList()) using (var bmp = new System.Drawing.Bitmap(10, 10)) using (var g = System.Drawing.Graphics.FromImage(bmp)) { var c = new Canvas(g) { Texts = new List<KeyValuePair<string, System.Drawing.RectangleF>>() }; int hero = h; c.Overview(s, new OverviewState { Page = 1, Mode = "brawl", Hero = hero }, () => { }, q => { }); if (c.Texts.Any(q => q.Key.Contains("deaths come late"))) came++; Ok(c.Texts.Count > 40 && !c.Texts.Any(q => q.Key.Contains("Respawns are longest")), "Street Brawl on " + Assets.Hero(hero) + ": respawns start over each round, so late in the match isn't worst"); }
                 if (matches) Console.WriteLine("Hero pages where most deaths come late: " + came);
                 var st = new SteamData(SteamData.FindRoot(), store); st.LoadNames(); int sn = st.Scan(true);

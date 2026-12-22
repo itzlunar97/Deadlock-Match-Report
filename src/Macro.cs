@@ -4,25 +4,51 @@ using System.Linq;
 
 namespace DeadlockReport
 {
-    /// <summary>What the match file leaves out about the map, worked out from where players stood: objectives, lanes and sides.</summary>
+    /// <summary>What the match file leaves out about the map: where the objectives and lanes are. The numbers come from the game's own map file.</summary>
     static class Ground
     {
-        /// <summary>Half the width of the square the whole map fits in, in map units.</summary>
-        public const double Half = 11500;
-        // the first team's objectives, by their number in the file; the other team's are the same after half a turn
-        static readonly int[,] spots =
+        /// <summary>Half the width of the square the game's minimap covers, in map units.</summary>
+        public const double Half = 10752;
+        // where each team's objectives stand, by their number in the match file: the Patron, Guardians 1-4, Walkers 5-8, the Patron, both
+        // shrines and the middle of each pair of base Guardians. 2, 6 and 13 belong to a fourth lane the map used to have.
+        static readonly int[,,] spots =
         {
-            { -1280, -8000 }, { -8050, -1500 }, { 0, 0 }, { 0, -1380 }, { 7100, -1700 }, { -6700, -4650 }, { 0, 0 }, { -830, -3300 }, { 5680, -4550 },
-            { -1280, -8000 }, { -2200, -7300 }, { -360, -7300 }, { -3200, -6500 }, { -1230, -4680 }, { -1230, -4680 }, { 650, -6450 }
+            {
+                { -1280, -8034 }, { -8192, -1856 }, { 0, -1792 }, { 0, -1792 }, { 7040, -1984 }, { -6272, -4736 }, { -1288, -3472 }, { -1288, -3472 }, { 5628, -5060 },
+                { -1280, -8034 }, { 299, -7535 }, { -2859, -7535 }, { -3040, -6576 }, { -1280, -5456 }, { -1280, -5456 }, { 480, -6576 }
+            },
+            {
+                { 1280, 8048 }, { -7040, 1984 }, { 0, 1792 }, { 0, 1792 }, { 8128, 1856 }, { -5416, 5024 }, { 1288, 3472 }, { 1288, 3472 }, { 6444, 4776 },
+                { 1280, 8048 }, { 2816, 7536 }, { -256, 7536 }, { -480, 6592 }, { 1280, 5454 }, { 1280, 5454 }, { 3040, 6592 }
+            }
         };
-        static readonly int[] turned = { 0, 4, 2, 3, 1, 8, 6, 7, 5, 9, 11, 10, 15, 14, 13, 12 };
         public static void Spot(int team, int id, out double x, out double y)
         {
             if (id < 0 || id > 15) id = 0;
-            int q = team == 0 ? id : turned[id], s = team == 0 ? 1 : -1; x = s * spots[q, 0]; y = s * spots[q, 1];
+            x = spots[team == 0 ? 0 : 1, id, 0]; y = spots[team == 0 ? 0 : 1, id, 1];
         }
-        /// <summary>Metres from an objective that still count as being at it. Bases are larger than lanes.</summary>
-        public static double Reach(int id) { return id == 0 || id >= 9 ? 60 : 42; }
+        /// <summary>The zip line of each lane, x and y in turn, from the first team's base to the other's.</summary>
+        public static readonly int[][] Lines =
+        {
+            new[]
+            {
+                -1555, -10300, -1760, -9088, -1776, -7488, -2592, -6848, -3840, -6398, -4352, -5888, -4672, -5696, -4992, -5376, -6144, -4864, -6528, -4352, -6784, -3712,
+                -6912, -3200, -8156, -2448, -8224, -2208, -8181, -1870, -7942, -1280, -7794, -389, -7437, 387, -7168, 1920, -6994, 2560, -6464, 3052, -5779, 3968,
+                -5680, 4608, -5528, 4984, -4251, 5711, -3196, 6432, -2322, 6541, -1696, 6487, -512, 6592, 784, 7488, 880, 9088, 1045, 10300
+            },
+            new[] { -1280, -10300, -1264, -3880, -1184, -3448, -976, -3152, 0, -2560, 128, -1696, 128, -736, -128, 736, -128, 1696, 0, 2560, 976, 3152, 1200, 3440, 1272, 3856, 1280, 10300 },
+            new[]
+            {
+                -1005, -10300, -800, -9088, -784, -7488, 288, -6592, 2315, -6272, 3082, -6016, 4078, -5120, 5131, -5106, 5392, -4992, 5610, -4608, 5696, -3968,
+                6400, -3520, 6539, -3116, 7197, -2560, 7179, -1920, 7448, -388, 7805, 388, 7953, 1280, 8192, 1870, 8224, 2208, 8167, 2448, 6912, 3200,
+                6769, 3712, 6848, 4352, 6464, 4800, 4027, 6452, 3232, 6608, 2592, 6848, 1776, 7488, 1680, 9088, 1507, 10300
+            }
+        };
+        /// <summary>
+        /// Metres from an objective that still count as being at it. In the seconds before one in a lane fell, attackers near it were within
+        /// 50 m nine times out of ten. Bases are larger than lanes.
+        /// </summary>
+        public static double Reach(int id) { return id == 0 || id >= 9 ? 60 : 50; }
 
         /// <summary>0, 1 or 2 across the map, as the first team sees it.</summary>
         public static int LaneOf(double x) { return x < -3800 ? 0 : x > 3800 ? 2 : 1; }

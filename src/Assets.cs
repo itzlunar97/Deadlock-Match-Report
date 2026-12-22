@@ -124,27 +124,28 @@ namespace DeadlockReport
             }
             cache[key] = b; return b;
         }
-        static byte[] ground; static int groundSize; static Bitmap map; static Color mapColor;
+        static volatile MapPic gameMap; static string gameStamp; static MapPic ownMap, mapOf; static Bitmap map; static string mapLook;
         /// <summary>
-        /// The game map in one color on a clear background, or null. It covers Ground.Half to each side of the middle and looks
-        /// the same after half a turn. Drawn from where players walked, see tools\MakeMap.cs.
+        /// Takes the map out of Deadlock's file index (pak01_dir.vpk), or null when the game isn't on this PC. True if that changed the map. Meant for
+        /// every scan: it only reads a game that has changed since. If it can't, because it is being updated right now, the last map stays.
         /// </summary>
-        public static Bitmap Map(Color c)
+        public static bool ReadMap(string index)
         {
-            if (map != null && c == mapColor) return map;
-            if (ground == null)
-            {
-                var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("map.png"); if (s == null) return null;
-                using (s) using (var b = new Bitmap(s))
-                {
-                    int n = Math.Min(b.Width, b.Height); var px = new byte[n * n * 4]; var d = b.LockBits(new Rectangle(0, 0, n, n), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-                    for (int y = 0; y < n; y++) Marshal.Copy(d.Scan0 + y * d.Stride, px, y * n * 4, n * 4); b.UnlockBits(d);
-                    ground = new byte[n * n]; for (int i = 0; i < ground.Length; i++) ground[i] = px[i * 4]; groundSize = n;
-                }
-            }
-            var o = new byte[ground.Length * 4]; for (int i = 0; i < ground.Length; i++) { int a = ground[i]; o[i * 4] = (byte)(c.B * a / 255); o[i * 4 + 1] = (byte)(c.G * a / 255); o[i * 4 + 2] = (byte)(c.R * a / 255); o[i * 4 + 3] = (byte)a; }
-            var r = new Bitmap(groundSize, groundSize, PixelFormat.Format32bppPArgb); var q = r.LockBits(new Rectangle(0, 0, groundSize, groundSize), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb); Marshal.Copy(o, 0, q.Scan0, o.Length); r.UnlockBits(q);
-            if (map != null) map.Dispose(); map = r; mapColor = c; return r;
+            string stamp = index == null ? null : index + File.GetLastWriteTimeUtc(index).Ticks; if (stamp == gameStamp) return false;
+            var g = index == null ? null : GameMap.Load(index); if (g == null && index != null) return false; gameMap = g; gameStamp = stamp; return true;
+        }
+        /// <summary>The map a match was played on: the game's own, or the app's drawing (assets\map.png) without the game or for a match that doesn't fit it.</summary>
+        public static MapPic Land(IEnumerable<Track> tracks)
+        {
+            var g = gameMap; if (g != null && GameMap.Fits(g, tracks)) return g;
+            if (ownMap == null) using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("map.png")) ownMap = s == null ? new MapPic { Size = 1, Street = new byte[1] } : GameMap.Drawn(s);
+            return ownMap;
+        }
+        /// <summary>A map in these colors, see GameMap.Paint. The last one is kept, because a replay draws it over and over.</summary>
+        public static Bitmap Map(MapPic of, Color back, Color block, Color street, Color line, bool turned)
+        {
+            string look = back.ToArgb() + "," + block.ToArgb() + "," + street.ToArgb() + "," + line.ToArgb() + "," + turned; if (of == mapOf && look == mapLook) return map;
+            if (map != null) map.Dispose(); map = GameMap.Paint(of, back, block, street, line, turned); mapOf = of; mapLook = look; return map;
         }
         static Image Icon(string name)
         {

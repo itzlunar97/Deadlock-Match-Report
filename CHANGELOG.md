@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.1 (2026-12-22)
+
+**Feedback wanted.** The map on the Macro tab didn't match the game, and now it does. If something on it still isn't where you know it, or a replay looks odd, tell us with **More > Send feedback** and give the time in the match.
+
+Better:
+
+- **The Macro tab now shows the game's own minimap.** The app reads it from your Deadlock folder and changes nothing there. Streets, buildings and walls are where you know them, and when Valve updates the picture, so does the app. The old map was drawn from footsteps as if both halves were the same, and they aren't.
+- **Lanes in their colors,** yellow, blue and green, and objectives in the game's symbols: a diamond for a Guardian, a double one for a Walker or a shrine, and half a ring for the Patron. Dark ones have fallen.
+- In Street Brawl, the view of a round shows more of the side lanes and less of the empty space next to them.
+- Without the game on your PC, the app still draws its own map, now with both halves as they are.
+
+Fixed:
+
+- **Objectives stand exactly where they do in the game.** Some marks were up to 20 metres off, and the two shrines in each base were swapped.
+- Time at objectives is measured from those places, so a macro grade can move by a point or two.
+
 ## 1.6.0 (2026-12-22)
 
 **Feedback wanted.** The app now has a macro coach, and it judges decisions: where you were, who was with you, and what your team did with an advantage. Its rules were tuned on 25 matches, most of them Street Brawl, so it will sometimes call a good play bad. When it does, tell us with **More > Send feedback** and give the time it points at.

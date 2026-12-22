@@ -265,6 +265,9 @@ namespace DeadlockReport
         }
         public List<long> Missing() { return Played.Where(x => !Matches.ContainsKey(x) && !Removed.Contains(x)).OrderByDescending(x => x).Take(20).ToList(); }
 
+        /// <summary>The index of Deadlock's own files, or null when the game isn't on this PC. The Macro tab takes the map from there.</summary>
+        public string GameFiles() { return Libraries().Select(l => Path.Combine(l, @"steamapps\common\Deadlock\game\citadel\pak01_dir.vpk")).FirstOrDefault(File.Exists); }
+
         IEnumerable<string> Libraries()
         {
             var r = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -167,15 +167,15 @@ namespace DeadlockReport
 
             // what the chosen moment says, under the map
             string hint = all.Count == 0 ? "You didn't die, and your team never had two players more than theirs for long. There's nothing to replay." : redraw == null ? "Numbers match the list. Red: a death that came down to position or timing. Grey: a fair fight. " + (all.Any(q => !q.Death) ? "Yellow: an advantage your team didn't use." : "") : "Pick a moment, on the map or in the list, to see where everyone was in the seconds before it.";
-            hint += all.Count == 0 ? "" : m.Brawl ? " Diamonds are the objectives of each round." : " Diamonds are objectives; the hollow ones had fallen by the end.";
+            hint += all.Count == 0 ? "" : m.Brawl ? " Diamonds are the objectives of each round." : " Diamonds are objectives; the dark ones had fallen by the end.";
             const string key = "Round faces are your team, square ones the enemy, and the ring marks you. The dashed circle is 45 m, the distance that counts as near you. A cross is where someone just fell.";
             float dw = W - 2 * Pad - 64, dh = cur == null ? Tall(hint, dw, 13) + 24 : 40 + Tall(cur.What, dw, 13) + (cur.Do == "" ? 0 : 5 + Tall("Try: " + cur.Do, dw, 13)) + 8 + Tall(key, dw, 12) + 12, H = 50 + MS + 46 + dh + 16; Card(y, H);
             Header(Pad, y, W - 2 * Pad, "What happened where", "Your base is at the bottom");
 
-            var area = new RectangleF(x, my, MS, MS);
+            var area = new RectangleF(x, my, MS, MS); var land = Assets.Land(tracks.Values);
             if (cur != null)
             {
-                var film = new Film { Area = new RectangleF(x, my, MS, MS + 42), From = cur.From, To = cur.To, Draw = (c, t) => c.MomentMap(m, p, tracks, cur, area, t) }; Film = film; film.Draw(this, v.At);
+                var film = new Film { Area = new RectangleF(x, my, MS, MS + 42), From = cur.From, To = cur.To, Draw = (c, t) => c.MomentMap(m, p, tracks, cur, area, land, t) }; Film = film; film.Draw(this, v.At);
                 if (redraw != null)
                 {
                     Hot(x, my + MS + 8, 34, 34, "Play or stop these seconds", PlayMoment, 17); float bx = x + 48, bw = MS - 48 - 8; int steps = Math.Min(30, cur.To - cur.From);
@@ -185,8 +185,9 @@ namespace DeadlockReport
             }
             else
             {
-                var lens = Lens.Of(area, p.Team, 0, 0, Ground.Half); Floor(lens); if (m.Brawl && v.Part > 0) { lens = LaneLens(area, m, p.Team, m.Bouts[v.Part - 1]); Floor(lens); }
-                Posts(m, p.Team, lens, -1, v.Part > 0 && m.Brawl ? m.Bouts[v.Part - 1] : null); string end = m.Brawl && v.Part > 0 ? " side" : " base"; Text("Their" + end, x + 10, my + 18, 11.5f, false, Theme.Soft); Text("Your" + end, x + 10, my + MS - 16, 11.5f, false, Theme.Soft);
+                var lens = m.Brawl && v.Part > 0 ? LaneLens(area, p.Team, m.Bouts[v.Part - 1]) : Lens.Of(area, p.Team, 0, 0, Ground.Half); Floor(lens, land, 170);
+                Posts(m, p.Team, lens, -1, v.Part > 0 && m.Brawl ? m.Bouts[v.Part - 1] : null);
+                string end = m.Brawl && v.Part > 0 ? " side" : " base"; float ew = Width("Their" + end, 11.5f, false) + 16; Chip(x + 8, my + 8, ew, 24); Text("Their" + end, x + 16, my + 20, 11.5f, false, Theme.Soft); Chip(x + 8, my + MS - 32, ew, 24); Text("Your" + end, x + 16, my + MS - 20, 11.5f, false, Theme.Soft);
                 var at = Apart(shown.Select(i => lens.At(all[i].X, all[i].Y)).ToList(), area, 23);
                 for (int k = 0; k < shown.Count; k++)
                 {
@@ -249,17 +250,28 @@ namespace DeadlockReport
             return p.ToList();
         }
         static Color Plate { get { return Theme.Dark ? Theme.Mix(Theme.Page, Color.Black, .25) : Theme.Mix(Theme.Card, Theme.Ink, .06); } }
-        /// <summary>The ground: streets as people walk them, and the zip lines.</summary>
-        void Floor(Lens l)
+        static Color Street { get { return Theme.Dark ? Theme.Mix(Theme.Page, Color.Black, .55) : Theme.Mix(Theme.Card, Theme.Ink, .2); } }
+        static Color Built { get { return Theme.Mix(Theme.Card, Theme.Ink, Theme.Dark ? .14 : .05); } }
+        /// <summary>The colors players know the lanes by, left to right from the first team's base.</summary>
+        static readonly Color[] laneColors = { Color.FromArgb(255, 223, 64), Color.FromArgb(46, 199, 230), Color.FromArgb(107, 178, 71) };
+        /// <summary>The ground, see Assets.Land, and the zip lines on it. lanes: how strong those are, 0 to 255; faint while people move over them.</summary>
+        void Floor(Lens l, MapPic land, int lanes)
         {
-            float rr = Math.Min(12, R); Box(l.R.X, l.R.Y, l.R.Width, l.R.Height, rr, Plate); var pic = Assets.Map(Theme.Mix(Plate, Theme.Ink, Theme.Dark ? .52 : .42)); if (pic == null) return;
+            float rr = Math.Min(12, R); Color back = land.Real ? Theme.Mix(Theme.Card, Plate, .5) : Plate; Box(l.R.X, l.R.Y, l.R.Width, l.R.Height, rr, back);
+            var pic = Assets.Map(land, back, Built, land.Real ? Street : Theme.Mix(Plate, Theme.Ink, Theme.Dark ? .4 : .34), Theme.Mix(Theme.Card, Theme.Ink, Theme.Dark ? .42 : .5), l.Turn < 0);
             float k = pic.Width / (float)(2 * Ground.Half), n = (float)(2 * l.Half) * k; var from = new RectangleF((float)(l.X - l.Half + Ground.Half) * k, (float)(Ground.Half - l.Y - l.Half) * k, n, n);
-            var st = g.Save(); using (var clip = Ui.Round(l.R, rr)) g.SetClip(clip, CombineMode.Intersect); g.DrawImage(pic, l.R, from, GraphicsUnit.Pixel); g.Restore(st);
+            var st = g.Save(); using (var clip = Ui.Round(l.R, rr)) g.SetClip(clip, CombineMode.Intersect); g.DrawImage(pic, l.R, from, GraphicsUnit.Pixel);
+            for (int i = 0; i < 3; i++)
+            {
+                var way = Ground.Lines[i]; var pts = Enumerable.Range(0, way.Length / 2).Select(j => l.At(way[2 * j], way[2 * j + 1])).ToArray(); Color c = Theme.Dark ? laneColors[i] : Theme.Mix(laneColors[i], Theme.Ink, .25);
+                using (var pen = new Pen(Color.FromArgb(lanes, c), 2.4f) { LineJoin = LineJoin.Round }) g.DrawLines(pen, pts);
+            }
+            g.Restore(st);
         }
-        /// <summary>In Street Brawl a round only uses one lane, so the map shows just that.</summary>
-        static Lens LaneLens(RectangleF r, Match m, int team, Bout b) { return Lens.Of(r, team, new[] { -7600, 0, 7600 }[b.Lane], 0, 5600); }
+        /// <summary>In Street Brawl a round only uses one lane, so the map shows just that. All but a few in a thousand deaths are inside it.</summary>
+        static Lens LaneLens(RectangleF r, int team, Bout b) { return Lens.Of(r, team, (b.Lane - 1) * 5000, 0, 6000); }
 
-        /// <summary>Objectives: a filled diamond stands, an outline has fallen. at: the second shown, or -1 for the whole match.</summary>
+        /// <summary>Objectives: bright ones stand, dark ones have fallen. at: the second shown, or -1 for the whole match.</summary>
         void Posts(Match m, int team, Lens l, int at, Bout only)
         {
             var seen = new HashSet<int>(); var list = m.Brawl ? m.Bouts.Where(b => only == null || b == only).SelectMany(b => new[] { new Objective { Team = 0, Id = b.Id[0] }, new Objective { Team = 1, Id = b.Id[1] } }) : m.Objectives.Where(o => o.Team <= 1 && o.Team >= 0 && o.T != 1 && o.Id != 9);
@@ -267,20 +279,32 @@ namespace DeadlockReport
             foreach (var o in list)
             {
                 if (!seen.Add(o.Team * 100 + o.Id)) continue; double x, y; Ground.Spot(o.Team, o.Id, out x, out y); var c = l.At(x, y); if (!l.R.Contains(c)) continue;
-                bool fell = !m.Brawl && o.T > 1 && (at >= 0 ? o.T <= at : o.T <= m.Dur + 5); float r = o.Id == 0 ? 9 : o.Id <= 4 ? 6 : o.Id <= 8 ? 7.5f : 5; Color q = Theme.Mix(Plate, o.Team == team ? Theme.Win : Theme.Loss, fell ? .45 : .8);
-                var d = new[] { new PointF(c.X, c.Y - r), new PointF(c.X + r, c.Y), new PointF(c.X, c.Y + r), new PointF(c.X - r, c.Y) }; if (!fell) using (var b = new SolidBrush(q)) g.FillPolygon(b, d); using (var pen = new Pen(fell ? q : Plate, 1.5f)) g.DrawPolygon(pen, d);
+                bool fell = !m.Brawl && o.T > 1 && (at >= 0 ? o.T <= at : o.T <= m.Dur + 5); Symbol(c, o.Id, o.Team == team ? Theme.Win : Theme.Loss, fell, o.Team == team);
                 if (!Still && at < 0) Hot(c.X - 9, c.Y - 9, 18, 18, (o.Team == team ? "Your " : "Their ") + Story.ObjectiveName(o.Id) + (m.Brawl ? "" : o.T > 1 && o.T <= m.Dur + 5 ? "\nFell at " + Analysis.Clock(o.T) : "\nStill standing at the end"), null);
             }
             g.Restore(st);
         }
 
+        /// <summary>An objective in the game's own symbols: a diamond for Guardians, a double one for Walkers and shrines, half a ring for the Patron. Fallen ones are dark.</summary>
+        void Symbol(PointF c, int id, Color q, bool fell, bool ours)
+        {
+            float r = id == 0 ? 9 : id <= 4 ? 7 : id <= 8 ? 9 : id <= 11 ? 7 : 5.5f; Color rim = Theme.Mix(Street, Color.Black, Theme.Dark ? .5 : 0); if (fell) q = Theme.Mix(Street, q, .7);
+            Func<float, PointF[]> diamond = s => new[] { new PointF(c.X, c.Y - s), new PointF(c.X + s, c.Y), new PointF(c.X, c.Y + s), new PointF(c.X - s, c.Y) };
+            if (id == 0)
+            {
+                using (var a = new Pen(rim, 7.5f)) g.DrawArc(a, c.X - r, c.Y - r, 2 * r, 2 * r, ours ? -8 : 172, 196); using (var a = new Pen(q, fell ? 1.5f : 4.5f)) g.DrawArc(a, c.X - r, c.Y - r, 2 * r, 2 * r, ours ? 0 : 180, 180); return;
+            }
+            using (var b = new SolidBrush(rim)) g.FillPolygon(b, diamond(r + 2.2f)); if (!fell) using (var b = new SolidBrush(q)) g.FillPolygon(b, diamond(r)); else using (var a = new Pen(q, 1.4f)) g.DrawPolygon(a, diamond(r - .7f));
+            if (id > 4 && id <= 11) { using (var b = new SolidBrush(rim)) g.FillPolygon(b, diamond(r * .56f)); if (!fell) using (var b = new SolidBrush(q)) g.FillPolygon(b, diamond(r * .26f)); }
+        }
+
         /// <summary>One second of a moment: the map around you, everyone on it, the numbers near you, and the bar to move through it.</summary>
-        void MomentMap(Match m, Player p, Dictionary<int, Track> tracks, Moment q, RectangleF area, double t)
+        void MomentMap(Match m, Player p, Dictionary<int, Track> tracks, Moment q, RectangleF area, MapPic land, double t)
         {
             int s = Math.Max(0, Math.Min(m.Dur, (int)Math.Floor(t + 1e-6))); var mine = tracks[p.Slot]; var bout = m.Brawl ? m.Bouts.LastOrDefault(b => b.S.A <= q.T) : null; int face = Math.Max(0, Math.Min(m.Dur, q.Death ? q.T - 1 : q.From));
             double cx = q.X, cy = q.Y; if (q.Death && mine.Up(face)) { cx = mine.X[face]; cy = mine.Y[face]; }
-            var lens = q.Death ? Lens.Of(area, p.Team, cx, cy, 3300) : bout != null ? LaneLens(area, m, p.Team, bout) : Lens.Of(area, p.Team, 0, 0, Ground.Half);
-            Box(area.X - 2, area.Y - 2, area.Width + 4, area.Height + 44, 0, Theme.Card); Floor(lens); Posts(m, p.Team, lens, s, bout);
+            var lens = q.Death ? Lens.Of(area, p.Team, cx, cy, 3300) : bout != null ? LaneLens(area, p.Team, bout) : Lens.Of(area, p.Team, 0, 0, Ground.Half);
+            Box(area.X - 2, area.Y - 2, area.Width + 4, area.Height + 44, 0, Theme.Card); Floor(lens, land, 90); Posts(m, p.Team, lens, s, bout);
             var st = g.Save(); using (var clip = Ui.Round(area, Math.Min(12, R))) g.SetClip(clip, CombineMode.Intersect);
             // where people fell in the seconds before
             foreach (var o in m.Players) foreach (var d in o.Deaths.Where(z => z.T <= s && z.T >= s - 12)) { var c = lens.At(d.X, d.Y); Color col = o == p ? Theme.Ink : o.Team == p.Team ? Theme.Win : Theme.Loss; using (var pen = new Pen(col, 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { g.DrawLine(pen, c.X - 6, c.Y - 6, c.X + 6, c.Y + 6); g.DrawLine(pen, c.X - 6, c.Y + 6, c.X + 6, c.Y - 6); } }

@@ -461,6 +461,9 @@ namespace DeadlockReport
                     UpdateMissing(); if (view.Pic == null) Redraw(true);
                     if (queued != null) { var q = queued; queued = null; Fetch(q, queuedOpen); }
                 });
+                // last, because the game can be on a slower disk; a map that is already open gets drawn again
+                try { if (Assets.ReadMap(steam.GameFiles())) OnUi(() => { if (cur != null && !showTrends && tab == Canvas.MacroTab) Redraw(false); }); }
+                catch (Exception e) { ErrorLog.Add(e); }
             });
         }
         void OnUi(Action a) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(a); } catch (InvalidOperationException) { } }

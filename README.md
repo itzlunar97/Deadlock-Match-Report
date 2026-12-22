@@ -149,7 +149,7 @@ Macro is everything besides aim and abilities: where you are, who is with you, a
 
 - **Your macro:** a grade against this lobby and the five parts behind it: fighting with numbers, being where it happens, avoiding bad deaths, using an advantage, and staying on the map.
 - **Your coach:** what to work on first. Each point says what happened, gives one thing to try, and has the times to look at. Below that are your team's biggest missed chance and what you did well.
-- **What happened where:** your deaths, and the times your team had two or more players extra, placed on the map. Pick one to replay the seconds before it.
+- **What happened where:** your deaths, and the times your team had two or more players extra, placed on the game's own minimap with your base at the bottom. Pick one to replay the seconds before it.
 
 ![A death replayed on the map: both teams' positions and health, how many were near, and what decided it](docs/images/macro-moment.png)
 
@@ -241,7 +241,7 @@ A screenshot (the app's **Copy image** works), the hero you played and the time 
 
 ## Privacy
 
-- The app reads Deadlock match files from Steam's cache and your Steam friends' names from Steam's own files, all on your PC. It never writes to the Steam folder.
+- The app reads Deadlock match files from Steam's cache, your Steam friends' names from Steam's own files and the minimap from the Deadlock folder, all on your PC. It never writes to the Steam or Deadlock folder.
 - **Get missing matches** and **Add match by ID** ask first, then send only the match number to deadlock-api.com, a community site not run by Valve.
 - **Update checks** (only if you allow them, or when you choose **Check for updates**) ask GitHub for the latest release and send nothing about you. Like any website, deadlock-api.com and GitHub see your IP address.
 - Settings, your focus, saved matches and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Delete that folder to reset the app (**More > Open data folder**).
@@ -253,7 +253,7 @@ A screenshot (the app's **Copy image** works), the hero you played and the time 
 
 The first build downloads hero and item names, icons and portraits from deadlock-api.com into `assets\pack.zip`. After a patch adds heroes or items, run `tools\update-assets.ps1` and build again.
 
-The map behind the macro coach, `assets\map.png`, holds no game art: `tools\make-map.ps1` draws it from where players walked in the matches saved on your PC, all added together. Run it again only when Valve changes the map.
+The map on the Macro tab comes from each player's own Deadlock folder (`src/GameMap.cs`), so it always matches the version of the game they play. Without the game, or for a match that doesn't fit its map, the app shows `assets\map.png` instead. That one holds no game art: `tools\make-map.ps1` draws it from where players walked in the matches saved on your PC, all added together. When Valve moves lanes or objectives, correct them in `Ground` (`src/Macro.cs`) and run it again.
 
 **Publishing a release:** set the version in `src/AssemblyInfo.cs`, add a `## 1.2.0 (date)` section to `CHANGELOG.md`, commit, then push a tag such as `v1.2.0`. GitHub Actions checks that the tag, the version and the changelog agree, builds and tests the app, and publishes the release with the exe, its checksum and notes taken from the changelog. Every copy of the app with automatic updates turned on then offers it.
 
