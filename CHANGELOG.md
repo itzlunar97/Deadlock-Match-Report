@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.0 (2026-12-21)
+## 1.6.0 (2026-12-22)
 
 **Feedback wanted.** The app now has a macro coach, and it judges decisions: where you were, who was with you, and what your team did with an advantage. Its rules were tuned on 25 matches, most of them Street Brawl, so it will sometimes call a good play bad. When it does, tell us with **More > Send feedback** and give the time it points at.
 
