@@ -16,7 +16,7 @@ More private:
 
 - **`errors.txt` leaves out more:** Steam account numbers, match numbers and webhook addresses, besides your Windows user name. That makes it safer to attach to a report.
 - The [README](https://github.com/itzlunar97/Deadlock-Match-Report#privacy) now says exactly what Post to Discord sends and what saved match files contain.
-- With `--demo`, the name suggested for a saved picture no longer has the match number in it.
+- When you start the app with `--demo`, which replaces every name for screenshots, a saved picture no longer gets the match number as its name.
 
 Fixed:
 
