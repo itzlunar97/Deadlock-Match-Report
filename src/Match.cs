@@ -185,6 +185,10 @@ namespace DeadlockReport
             catch (OutOfMemoryException) { throw; }
             catch (Exception e) { throw new InvalidDataException("Damaged match file", e); }
         }
+        /// <summary>A number from the file, held to a range that every page can add up and draw. Real ones stay below a million.</summary>
+        static long Held(long v) { return v < 0 ? 0 : Math.Min(v, 100000000); }
+        /// <summary>A moment or a stretch of time in seconds, held to the longest match.</summary>
+        static int Time(long v) { return v < 0 ? 0 : (int)Math.Min(v, Longest); }
         static Match Read(byte[] data)
         {
             var body = new Msg(data).Sub(2);     // match_details is itself a message
@@ -202,35 +206,35 @@ namespace DeadlockReport
             {
                 var p = new Player
                 {
-                    Account = q.U(1), Slot = (int)q.U(2), Team = (int)q.U(6), K = (int)q.U(8), D = (int)q.U(9), A = (int)q.U(10), Net = (int)q.U(11),
-                    Hero = (int)q.U(12), LastHits = (int)q.U(13), Denies = (int)q.U(14), Lane = (int)q.U(17), Mvp = (int)q.U(28)
+                    Account = q.U(1), Slot = (int)q.U(2), Team = (int)q.U(6), K = (int)Held(q.U(8)), D = (int)Held(q.U(9)), A = (int)Held(q.U(10)), Net = (int)Held(q.U(11)),
+                    Hero = (int)q.U(12), LastHits = (int)Held(q.U(13)), Denies = (int)Held(q.U(14)), Lane = (int)q.U(17), Mvp = (int)q.U(28)
                 };
                 foreach (var d in q.Subs(3, 1000))
                 {
-                    var x = new Death { T = (int)d.U(1), Ttk = d.F(2), Killer = (int)d.U(9), Dur = (int)d.U(12) };
+                    var x = new Death { T = Time(d.U(1)), Ttk = d.F(2), Killer = (int)d.U(9), Dur = Time(d.U(12)) }; if (!(x.Ttk >= -1 && x.Ttk <= Longest)) x.Ttk = -1;     // -1: not timed
                     var at = d.Sub(10);
                     if (at != null && Math.Abs(at.F(1)) < 32000 && Math.Abs(at.F(2)) < 32000) { x.X = at.F(1); x.Y = at.F(2); }     // anything further out is damage
                     p.Deaths.Add(x);
                 }
-                foreach (var t in q.Subs(4, 2000)) p.Items.Add(new ItemBuy { T = (int)t.U(1), Id = unchecked((int)t.U(2)), Sold = (int)t.U(4) });
+                foreach (var t in q.Subs(4, 2000)) p.Items.Add(new ItemBuy { T = Time(t.U(1)), Id = unchecked((int)t.U(2)), Sold = Time(t.U(4)) });
                 Msg last = null;
                 foreach (var s in q.Subs(5, 2000))
                 {
-                    s.Spend(64); var x = new Snap { T = (int)s.U(1) }; last = s;
-                    foreach (var kv in s.Ints()) if (kv.Key < 64) x.V[kv.Key] = kv.Value;
+                    s.Spend(64); var x = new Snap { T = Time(s.U(1)) }; last = s;
+                    foreach (var kv in s.Ints()) if (kv.Key < 64) x.V[kv.Key] = Held(kv.Value);
                     p.Snaps.Add(x);
                 }
                 if (last != null && m.Mode == 1)
                 {
-                    foreach (var s in last.Subs(40)) { long k = s.U(1); if (k > 0 && k < p.Income.Length) p.Income[k] += s.U(4) + s.U(5); }
-                    if (unspent > 0) foreach (var s in last.Subs(41)) if (s.U(3) == unspent) p.UnspentMinutes = s.U(2);
+                    foreach (var s in last.Subs(40)) { long k = s.U(1); if (k > 0 && k < p.Income.Length) p.Income[k] += Held(s.U(4)) + Held(s.U(5)); }
+                    if (unspent > 0) foreach (var s in last.Subs(41)) if (s.U(3) == unspent) p.UnspentMinutes = Held(s.U(2));
                 }
                 if (p.Team == 0 || p.Team == 1) m.Players.Add(p);          // 16 = spectator
             }
             if (m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
-            foreach (var o in i.Subs(11, 1000)) m.Objectives.Add(new Objective { T = (int)o.U(2), Id = (int)o.U(9), Team = (int)o.U(10) });
-            foreach (var o in i.Subs(19, 1000)) m.MidBosses.Add(new MidBoss { Team = (int)o.U(2), T = (int)o.U(3) });
-            foreach (var r in i.Subs(33, 100)) m.Rounds.Add(new Round { Dur = (int)r.U(1), Winner = (int)r.U(2) });
+            foreach (var o in i.Subs(11, 1000)) m.Objectives.Add(new Objective { T = Time(o.U(2)), Id = (int)o.U(9), Team = (int)o.U(10) });
+            foreach (var o in i.Subs(19, 1000)) m.MidBosses.Add(new MidBoss { Team = (int)o.U(2), T = Time(o.U(3)) });
+            foreach (var r in i.Subs(33, 100)) m.Rounds.Add(new Round { Dur = Time(r.U(1)), Winner = (int)r.U(2) });
             Matrix(m, i.Sub(13));
             // the rest of the report doesn't need the movement, so a match where it's damaged still opens
             try { Macro.Build(m, Track.Read(i.Sub(12), m)); }
@@ -277,7 +281,7 @@ namespace DeadlockReport
             var sd = dm.Sub(3);
             if (sd == null) return;
             var types = sd.Nums(1); var names = sd.Strs(2);
-            m.Samples = dm.Nums(2);
+            m.Samples = dm.Nums(2).Select(t => Time(t)).ToList();
             int ns = m.Samples.Count; if (ns > 2000 || names.Any(z => z.Length > 200)) throw new InvalidDataException("Corrupt match data");
             var bySlot = new Dictionary<int, Player>();
             foreach (var p in m.Players) bySlot[p.Slot] = p;

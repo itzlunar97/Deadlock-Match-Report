@@ -1112,7 +1112,7 @@ namespace DeadlockReport
                 new[] { wins + "–" + losses, "Record", "Wins and losses" + (n - wins - losses > 0 ? ", plus " + (n - wins - losses) + " without a result" : "") + "." },
                 new[] { wins + losses == 0 ? "–" : Analysis.Pct(wins / (double)(wins + losses)), "Win rate", "Share of these matches you won." },
                 new[] { Analysis.Grade(imp) + " " + imp.ToString("0"), "Average grade", "Average impact across these matches. 50 is the lobby average." },
-                new[] { (ps.Sum(p => p.K + p.A) / (double)Math.Max(1, ps.Sum(p => p.D))).ToString("0.0"), "KDA ratio", "(Kills + assists) ÷ deaths, over all these matches." }
+                new[] { (ps.Sum(p => (double)p.K + p.A) / Math.Max(1, ps.Sum(p => (double)p.D))).ToString("0.0"), "KDA ratio", "(Kills + assists) ÷ deaths, over all these matches." }
             };
             for (int i = 0; i < 4; i++)
             {

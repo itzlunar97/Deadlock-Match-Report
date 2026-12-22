@@ -15,7 +15,7 @@ namespace DeadlockReport
     /// </summary>
     static partial class Tests
     {
-        static void Safety() { Bombs(); Nonsense(); Names(); Log(); Addresses(); Downloads(); Folder(); }
+        static void Safety() { Bombs(); Nonsense(); Extremes(); Names(); Log(); Addresses(); Downloads(); Folder(); }
 
         static bool Refuses(Action a) { try { a(); return false; } catch (InvalidDataException) { return true; } }
 
@@ -70,6 +70,51 @@ namespace DeadlockReport
             }
             finally { Canvas.Replay.Id = 0; if (Directory.Exists(dir)) Directory.Delete(dir, true); }
             Console.WriteLine("Matches with random numbers: " + read + " readable, " + no + " not"); Ok(broke == "" && read > 50 && no > 20, "matches with random numbers: " + read + " readable, " + no + " refused " + broke);
+        }
+        /// <summary>Numbers at the edge of what can be written down, one kind at a time, in a dozen matches of twelve players. No page may stumble over them, or over their sum.</summary>
+        static void Extremes()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "dmr-edge-" + Guid.NewGuid().ToString("N")), broke = ""; int drawn = 0, tabs = Canvas.TabNames.Length;
+            var kinds = new[] { "totals", "times", "times of the numbers", "numbers" };
+            try
+            {
+                foreach (int mode in new[] { 1, 4 }) foreach (long v in new[] { long.MinValue, int.MinValue, -1, 1L << 31, long.MaxValue }) for (int part = 0; part < 4; part++)
+                {
+                    string what = "\n    " + kinds[part] + " at " + v + (mode == 4 ? ", Street Brawl, " : ", Standard, "); var d = new SteamData(null, dir) { MyAccounts = new List<long> { 101 } }; Match m = null; Canvas.Replay.Id = 0;
+                    try { for (int id = 1; id <= 12; id++) { m = Match.Parse(Edge(mode, v, part, id)); d.Matches[m.Id] = m; } }
+                    catch (Exception e) { broke += what + "reading: " + (e.InnerException ?? e).GetType().Name; continue; }
+                    Func<int, bool> never = t => t < 0 || t > Match.Longest; var all = d.Matches.Values.SelectMany(x => x.Players).ToList();
+                    if (all.Any(p => p.Deaths.Count != 1 || p.Deaths.Any(x => never(x.T) || never(x.Dur) || x.Ttk != (part == 1 ? -1 : 4)) || p.Items.Any(x => never(x.T) || never(x.Sold)) || p.Snaps.Any(x => never(x.T)))) broke += what + "a time that can't be";
+                    for (int t = -1; t < tabs + Canvas.HomeNames.Length; t++)
+                    {
+                        int page = t; drawn++;
+                        try
+                        {
+                            if (page < 0) Discord.SummaryWithTips(d, m, m.Players[0]);
+                            using (Canvas.ToBitmap(.5f, c => page < 0 ? c.Report(d, m, m.Players[0], null) : page < tabs ? c.Report(d, m, m.Players[0], q => { }, page, q => { }) : c.Overview(d, new OverviewState { Page = page - tabs }, () => { }, q => { }), null)) { }
+                        }
+                        catch (Exception e) { broke += what + (page < 0 ? "Discord" : page < tabs ? Canvas.TabNames[page] : Canvas.HomeNames[page - tabs]) + ": " + e.GetType().Name; }
+                    }
+                }
+            }
+            finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            Ok(broke == "" && drawn == 40 * (1 + tabs + Canvas.HomeNames.Length), "every page copes with impossible numbers (" + drawn + " drawn)" + broke);
+        }
+        /// <summary>A made-up match in which one kind of number is v: 0 totals, 1 moments and lengths, 2 the times of the numbers over the match, 3 those numbers.</summary>
+        static byte[] Edge(int mode, long v, int part, int id)
+        {
+            Func<int, long, long> at = (k, usual) => part == k ? v : usual; var i = new Pb().U(1, 600).U(3, 0).U(5, 1767225600 + id * 3600).U(6, id).U(9, mode).U(10, 1);
+            for (int s = 1; s <= 12; s++)
+            {
+                var p = new Pb().U(1, 100 + s).U(2, s).U(6, s <= 6 ? 0 : 1).U(8, at(0, 3)).U(9, at(0, 2)).U(10, at(0, 4)).U(11, at(0, 9000)).U(12, s).U(13, at(0, 20)).U(14, at(0, 1)).U(17, 1);
+                p.Sub(3, new Pb().U(1, at(1, 200)).F(2, part != 1 ? 4 : v < 0 ? double.NaN : double.PositiveInfinity).U(9, s <= 6 ? 7 : 1).Sub(10, new Pb().F(1, 500).F(2, 500)).U(12, at(1, 20))).Sub(4, new Pb().U(1, at(1, 100)).U(2, 1).U(4, at(1, 0)));
+                foreach (int t in new[] { 180, 360, 600 }) { var n = new Pb().U(1, at(2, t)); foreach (int f in new[] { 2, 11, 17, 18, 19, 21, 23, 25, 28, 32, 33, 36, 37, 45, 46 }) n.U(f, at(3, t * f)); p.Sub(5, n.Sub(40, new Pb().U(1, 1).U(4, at(3, 50)).U(5, at(3, 5)))); }
+                i.Sub(4, p);
+            }
+            i.Sub(11, new Pb().U(2, at(1, 300)).U(9, 1)).Sub(19, new Pb().U(3, at(1, 300))); if (mode == 4) i.Sub(33, new Pb().U(1, at(1, 200)));
+            var by = new Pb().U(1, 1).Sub(2, new Pb().Sub(2, new Pb().U(1, 7).Nums(2, new[] { 5, 50, part == 3 ? -1 : 500 })));      // read as unsigned, so -1 is the largest there is
+            i.Sub(13, new Pb().Nums(2, part == 2 ? new[] { int.MinValue, -1, int.MaxValue } : new[] { 180, 360, 600 }).Sub(1, by).Sub(3, new Pb().Nums(1, new[] { 0 }).Str(2, "Bullet")));
+            return new Pb().Sub(2, new Pb().Sub(2, i)).Done();
         }
 
         /// <summary>Steam lets people call themselves anything. A name must stay a name on the screen and in Discord.</summary>

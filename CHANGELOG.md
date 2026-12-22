@@ -6,7 +6,7 @@
 
 Safer:
 
-- **A damaged or made-up match file can't use up your PC's memory any more.** A small file could claim to hold millions of entries, and the app believed it. Now it refuses such files at once.
+- **A damaged or made-up match file can't use up your PC's memory any more.** A small file could claim to hold millions of entries, and the app believed it. Now it refuses such files at once. And a number that can't be real, such as a death a thousand years into a match, no longer stops a page from drawing.
 - **The app takes Windows' own files only from the Windows folder.** Before, a file with the right name lying next to the exe, for example in Downloads, could be loaded instead.
 - **Stricter connections.** They always use TLS 1.2, are never passed on to an unencrypted address, and stop when an answer is larger than it should be. A downloaded match is only accepted if it's the one you asked for.
 - **Updates only come from this project's own pages,** and the update window can't lead anywhere else.
