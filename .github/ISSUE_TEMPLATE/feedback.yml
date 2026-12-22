@@ -49,4 +49,4 @@ body:
     attributes:
       label: App version
       description: Filled in for you when you come from the app. Otherwise it is at the bottom of the More menu.
-      placeholder: "1.6.1"
+      placeholder: "1.6.2"
