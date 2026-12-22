@@ -42,7 +42,7 @@ The home page sums up every match you have saved. Filter it by mode at the top.
 - **Playstyle:** six roles, each your average against the rest of the lobby. The dashed ring is the lobby average; your strongest role is highlighted.
 - **Win / loss history:** a running net-wins line with your best win streak and worst loss streak marked. Click any point to open that match.
 - **Activity calendar:** one square per day. The dot grows with the games you played and shows whether the day went mostly wins, mostly losses or even.
-- **Results by hero:** sort by net wins, win rate, grade or games played.
+- **Results by hero:** sort by net wins, win rate, grade or games played. Click a hero for the full breakdown.
 
 <details>
 <summary>Further down the page: stat tables, impact per match and repeated habits</summary>
@@ -51,7 +51,28 @@ The home page sums up every match you have saved. Filter it by mode at the top.
 
 </details>
 
-Two more pages sit beside the overview:
+### Heroes: one hero in depth
+
+![Heroes page: summary, numbers with explanations and comparisons](docs/images/heroes.png)
+
+Pick a hero to see how you play it, in plain words:
+
+- **In short:** what you're best and weakest at, what to fix first, what differs between your wins and losses, and your trend.
+- **Your numbers, and what they mean:** each stat is explained in a sentence, then compared with the lobby and with other people who played the same hero in your matches. A support's low damage is marked **Hero norm**, not a mistake.
+- **What keeps going wrong, and what to try:** mistakes that come back, what they mean, one thing to try, your record with and without them, and the latest match to look at.
+- **The rest:** when in a match you deal damage and die, your usual build, enemy heroes, and the main lesson from each game.
+
+The page says how far to trust it. Under three games on a hero it shows the numbers without judging them, because one match can swing an average a lot.
+
+<details>
+<summary>The full Heroes page</summary>
+
+![The full Heroes page](docs/images/heroes-full.png)
+
+</details>
+
+### Players and personal bests
+
 
 | Players | Personal bests |
 | --- | --- |

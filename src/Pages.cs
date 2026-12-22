@@ -9,7 +9,7 @@ namespace DeadlockReport
     /// <summary>The match timeline and the home page's Players and Personal bests pages.</summary>
     partial class Canvas
     {
-        public static readonly string[] HomeNames = { "Overview", "Players", "Personal bests" };
+        public static readonly string[] HomeNames = { "Overview", "Heroes", "Players", "Personal bests" };
 
         /// <summary>A card of tabs. count adds a small number after one of them.</summary>
         float TabStrip(float y, string[] names, int on, Action<int> set, int counted = -1, int count = 0)
@@ -256,7 +256,13 @@ namespace DeadlockReport
             }
             y += h + Theme.Gap;
 
-            // enemy heroes, best and worst by kills on them against deaths to them
+            return FoePanels(s, ms, y, "");
+        }
+
+        /// <summary>Enemy heroes, best and worst by kills on them against deaths to them. on: "on Graves" or nothing.</summary>
+        float FoePanels(SteamData s, List<Match> ms, float y, string on)
+        {
+            const float RowH = 48;
             var foes = People.Foes(s, ms); var often = foes.Where(v => v.Games >= 2).ToList();
             var good = often.Where(v => v.Net > 0).OrderByDescending(v => v.Net).ThenByDescending(v => v.Games).Take(6).ToList(); var bad = often.Where(v => v.Net < 0).OrderBy(v => v.Net).ThenByDescending(v => v.Games).Take(6).ToList();
             float half = (W - 2 * Pad - Theme.Gap) / 2, ph = 46 + 30 + Math.Max(1, Math.Max(good.Count, bad.Count)) * RowH + 8;
@@ -267,7 +273,7 @@ namespace DeadlockReport
                 float[] c = { xr - 216, xr - 100, xr }; string[] hd = { "Games", "Kills – deaths", "Record" };
                 for (int i = 0; i < 3; i++) Text(hd[i], c[i], y + 62, 11.5f, false, Theme.Dim, 1);
                 float ry = y + 76;
-                if (l.Count == 0) Text("Nobody you've met twice yet.", x + 16, ry + RowH / 2, 13, false, Theme.Dim);
+                if (l.Count == 0) Text("Nobody yet, among heroes you've met twice.", x + 16, ry + RowH / 2, 13, false, Theme.Dim);
                 foreach (var v in l)
                 {
                     float mid = ry + RowH / 2; HLine(x + 16, xr, ry, Theme.Line); string n = Assets.Hero(v.Hero);
@@ -280,7 +286,7 @@ namespace DeadlockReport
                 }
             }
             y += ph + 14;
-            return y + Wrapped("Counts only your own kills on them and your deaths to them, for heroes you've faced at least twice.", Pad + 4, y, W - 2 * Pad - 8, 12, Theme.Dim);
+            return y + Wrapped("Counts only your own kills on them and your deaths to them" + (on == "" ? "" : " " + on) + ", for heroes you've faced at least twice.", Pad + 4, y, W - 2 * Pad - 8, 12, Theme.Dim);
         }
     }
 }

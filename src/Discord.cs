@@ -34,6 +34,12 @@ namespace DeadlockReport
         {
             var ms = Canvas.Mine(s, st); var ps = ms.Select(s.Me).ToList();
             if (ms.Count == 0) return "No matches yet";
+            if (st.Page == Canvas.HeroPageIndex)
+            {
+                var played = HeroReport.Played(s, ms); var r = HeroReport.For(s, ms, played.Any(q => q.Key == st.Hero) ? st.Hero : played[0].Key); string me = s.NameOf(r.Ps[0]);
+                return "**" + (me == null ? r.Name : Escape(me) + " on " + r.Name) + "** · " + r.Games + " match" + (r.Games == 1 ? "" : "es") + (st.Mode == "all" ? "" : " of " + Canvas.ModeLabel(st.Mode)) + "\n"
+                    + string.Join("\n", r.Lines.Select(q => (q.Tone > 0 ? "✅ " : q.Tone < 0 ? "🔸 " : "▫️ ") + "**" + q.Label + ":** " + q.Text).ToArray());
+            }
             int w = ms.Where((m, i) => m.Won(ps[i].Team) == true).Count(), l = ms.Where((m, i) => m.Won(ps[i].Team) == false).Count();
             string nm = s.NameOf(ps[0]); double imp = ps.Average(p => p.Score);
             return "**" + (nm == null ? "Overview" : Escape(nm)) + "** · " + ms.Count + " match" + (ms.Count == 1 ? "" : "es") + (st.Mode == "all" ? "" : " of " + Canvas.ModeLabel(st.Mode)) + "\n"

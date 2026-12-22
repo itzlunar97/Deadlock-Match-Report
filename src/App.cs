@@ -149,7 +149,7 @@ namespace DeadlockReport
         string iconFile; readonly TextBox find = new TextBox(); List<Match> rows = new List<Match>(); bool ready, filling;    // rows: the matches in order that fit the search
         readonly Stack<string> undo = new Stack<string>(); DateTime lastEdit;
         readonly List<Hit> hits = new List<Hit>();
-        List<Match> order = new List<Match>(); Match cur; Player sel; bool showTrends, loading, busy; Bitmap pic; float picScale; Hit over; int hotRow = -1, grown, tab; bool started, queuedOpen; List<long> queued; readonly OverviewState ov = new OverviewState();
+        List<Match> order = new List<Match>(); Match cur; Player sel; bool showTrends, loading, busy; Bitmap pic; float picScale; Hit over; int hotRow = -1, grown, tab; bool started, queuedOpen; List<long> queued; readonly OverviewState ov = new OverviewState(); int seenPage, seenHero;
 
         public MainForm()
         {
@@ -527,7 +527,7 @@ namespace DeadlockReport
         }
         float Draw(Canvas c, bool live)
         {
-            if (showTrends) return c.Overview(steam, ov, live ? (Action)(() => Redraw(false)) : null, live ? (Action<Match>)Open : null);
+            if (showTrends) return c.Overview(steam, ov, live ? (Action)(() => { bool turned = ov.Page != seenPage || ov.Hero != seenHero; seenPage = ov.Page; seenHero = ov.Hero; Redraw(turned); }) : null, live ? (Action<Match>)Open : null);
             if (!live) return c.Report(steam, cur, sel, null);
             return c.Report(steam, cur, sel, p => { sel = p; Redraw(false); }, tab, t => { tab = t; Redraw(false); });
         }
@@ -584,8 +584,8 @@ namespace DeadlockReport
             if ((k & Keys.KeyCode) == Keys.Tab && (k & Keys.Control) != 0 && Ready)
             {
                 int n = showTrends ? Canvas.HomeNames.Length : Canvas.TabNames.Length, by = (k & Keys.Shift) != 0 ? n - 1 : 1;
-                if (showTrends) ov.Page = (ov.Page + by) % n; else tab = (tab + by) % n;
-                Redraw(false); return true;
+                if (showTrends) ov.Page = seenPage = (ov.Page + by) % n; else tab = (tab + by) % n;
+                Redraw(showTrends); return true;
             }
             return base.ProcessCmdKey(ref msg, k);
         }

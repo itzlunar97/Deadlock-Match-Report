@@ -196,6 +196,8 @@ namespace DeadlockReport
                         var who = s.Me(m) ?? m.Players[0]; look(c => c.Report(s, m, who, null));
                         for (int t = 0; t < Canvas.TabNames.Length; t++) { int tab = t; look(c => c.Report(s, m, who, q => { }, tab, q => { })); }
                     }
+                    foreach (var q in HeroReport.Played(s, Canvas.Mine(s, new OverviewState())))
+                    { int hero = q.Key; look(c => c.Overview(s, new OverviewState { Page = Canvas.HeroPageIndex, Hero = hero }, () => { }, v => { })); look(c => c.Overview(s, new OverviewState { Page = Canvas.HeroPageIndex, Hero = hero }, null, null)); }
                     for (int t = 0; t < Canvas.HomeNames.Length; t++) { int pg = t; look(c => c.Overview(s, new OverviewState { Page = pg }, () => { }, q => { })); }
                     Ok(bad == 0, font + " size " + z + ": " + bad + " text overlaps, such as " + first);
                 }
@@ -253,15 +255,53 @@ namespace DeadlockReport
                 Ok(Records.Set(s, ms[4]).Count == 0 && Records.Set(s, ms[6]).Any(b => b.Label == "Most kills") && !Records.Set(s, ms[5]).Any(b => b.Label == "Most kills"), "records need five earlier matches and a better number");
                 Ok(Records.All(s, ms).All(b => b.Label != "Most last hits"), "no farm records in Street Brawl");
                 string text = Discord.Summary(s, ms[6], s.Me(ms[6])); Ok(text.Contains("best KDA ratio (") && text.Contains("most kills (9)") && !Discord.Summary(s, ms[6], ms[6].Players[1]).Contains("personal best"), "bests in the Discord text, for you only");
-                foreach (int page in new[] { 0, 1, 2 }) { int k = page; using (var b = Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = k }, () => { }, q => { }), null)) Ok(b.Height > 300, "home page " + k + " from few matches"); }
+                foreach (int page in new[] { 0, 1, 2, 3 }) { int k = page; using (var b = Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = k }, () => { }, q => { }), null)) Ok(b.Height > 300, "home page " + k + " from few matches"); }
                 using (var b = Canvas.ToBitmap(1, c => c.Report(s, ms[6], s.Me(ms[6]), q => { }, 4, q => { }), null)) Ok(b.Height > 300, "timeline with no fights");
                 ms[6].Players[2].Deaths.Clear(); using (var b = Canvas.ToBitmap(1, c => c.Report(s, ms[6], s.Me(ms[6]), q => { }, 4, q => { }), null)) Ok(b.Height > 200, "timeline with no deaths");
-                var hits = new List<Hit>(); int opened = 0; using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 2 }, () => { }, q => opened++), hits)) { hits.Last(h => h.Click != null).Click(); Ok(opened == 1, "clicking a best opens its match"); }
-                hits.Clear(); using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 2 }, null, null), hits)) Ok(hits.All(h => h.Click == null), "the shared bests page has nothing to click");
+                var hits = new List<Hit>(); int opened = 0; using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 3 }, () => { }, q => opened++), hits)) { hits.Last(h => h.Click != null).Click(); Ok(opened == 1, "clicking a best opens its match"); }
+                hits.Clear(); using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 3 }, null, null), hits)) Ok(hits.All(h => h.Click == null), "the shared bests page has nothing to click");
+                HeroPages(s, ms);
                 for (int i = 0; i < 2000; i++) { var x = Made(1000 + i, 4, 1 + i % 28, i % 9); s.Matches[x.Id] = x; }
                 var w = System.Diagnostics.Stopwatch.StartNew(); Records.Set(s, s.Matches[2999]); Console.WriteLine("Personal bests over 2,000 matches: " + w.ElapsedMilliseconds + " ms"); Ok(w.ElapsedMilliseconds < 1000, "personal bests stay quick with many matches");
+                w.Restart(); var lots = HeroReport.For(s, Canvas.Mine(s, new OverviewState()), 1); Console.WriteLine("Hero report over 2,000 matches: " + w.ElapsedMilliseconds + " ms"); Ok(lots.Games > 1900 && w.ElapsedMilliseconds < 3000, "hero report stays quick with many matches");
             }
             finally { Program.Demo = demo; Directory.Delete(dir, true); }
+        }
+
+        static void Stat(Player p, int field, long v) { if (p.Snaps.Count == 0) p.Snaps.Add(new Snap { T = 600 }); p.Snaps[0].V[field] = v; }
+        /// <summary>The hero page's judgements: against the lobby, against others on the hero, and how it counts patterns.</summary>
+        static void HeroPages(SteamData s, List<Match> few)
+        {
+            // hero 1 is "me", dealing 1,000 where the lobby deals 3,000; other people on hero 1 deal the same
+            Func<int, bool, bool, List<Match>> make = (n, othersToo, win) => Enumerable.Range(0, n).Select(i =>
+            {
+                var m = Made(500 + i, 4, i + 1, 2); m.Winner = win || i % 2 == 0 ? 0 : 1;
+                foreach (var p in m.Players) { Stat(p, St.Damage, 3000); Stat(p, St.Boss, 1000); p.K = 2; }
+                Stat(m.Players[0], St.Damage, 1000); if (othersToo) { m.Players[3].Hero = 1; Stat(m.Players[3], St.Damage, 1000); }
+                Stat(m.Players[0], St.Boss, m.Winner == 0 ? 4000 : 1000);
+                return m;
+            }).ToList();
+            var r = HeroReport.For(s, make(6, false, false), 1); var dmg = r.Stats.First(x => x.Name.StartsWith("Hero damage")); var boss = r.Stats.First(x => x.Name.StartsWith("Objective"));
+            Ok(r.Games == 6 && r.W == 3 && r.L == 3 && r.Others == 0, "hero record");
+            Ok(Math.Abs(dmg.Mine - 100) < .01 && Math.Abs(dmg.Lobby - 300) < .01 && dmg.Verdict == -1 && dmg.Theirs < 0, "low damage is something to work on");
+            Ok(boss.Verdict == 1 && Math.Abs(boss.Wins - 400) < .01 && Math.Abs(boss.Losses - 100) < .01, "averages in wins and in losses");
+            Ok(r.Lines.Any(l => l.Label == "Weakest at" && l.Text.StartsWith("Hero damage: 100 a minute")) && r.Lines.Any(l => l.Label == "Wins vs losses" && l.Text.Contains("objective damage")), "the summary names the weakest number and what differs in losses");
+            Ok(r.Habits.Any(h => h.Key == "damage" && !h.Good && h.Games == 6 && h.Of == 6 && h.W == 3 && h.L == 3), "a mistake in every game is counted once per game");
+            var norm = HeroReport.For(s, make(6, true, false), 1); dmg = norm.Stats.First(x => x.Name.StartsWith("Hero damage"));
+            Ok(norm.Others == 6 && dmg.Verdict == 2 && norm.Lines.Any(l => l.Label == "Don't worry about") && !norm.Lines.Any(l => l.Label == "Fix first" && l.Text.StartsWith("Low hero damage")), "low damage that others on the hero share is not blamed on the player");
+            var part = make(6, true, false); foreach (var m in part) { Stat(m.Players[0], St.Damage, 300); m.Players[3].Snaps[0].V[St.Damage] = 1500; }
+            var pr = HeroReport.For(s, part, 1); Ok(pr.Stats.First(x => x.Name.StartsWith("Hero damage")).Verdict == -1 && pr.PartHero("damage") != null && pr.PartHero("kp") == null, "a weakness partly down to the hero says so");
+            var two = HeroReport.For(s, make(2, false, true), 1); Ok(two.Stats.All(x => x.Verdict == -2) && two.Lines.Count == 2 && two.Lines[1].Label == "Read with care", "two games are not judged");
+            var mixed = make(6, false, true); foreach (var m in mixed.Take(2)) { m.Mode = 1; m.Dur = 900; m.Players[0].Net = 1000; foreach (var p in m.Players.Skip(1)) p.Net = 9000; }
+            var std = HeroReport.For(s, mixed, 1).Habits.First(h => h.Key == "souls"); Ok(std.Games == 2 && std.Of == 2 && std.Where == "Standard games" && std.OtherW == 0, "farm patterns are counted against Standard games only");
+            Ok(HeroReport.For(s, mixed, 1).Stats.All(x => !x.Name.StartsWith("Souls")) && HeroReport.For(s, mixed.Take(2).ToList(), 1).Stats.Any(x => x.Name.StartsWith("Souls")), "income is only shown for Standard games");
+            foreach (string k in new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "lane", "creeps", "camps", "souls", "deathloss", "alone", "deadobj", "quiet" })
+                Ok(HeroReport.Advice(k, false).All(t => t.Length > 10) && Canvas.Label(k, false) != k, k + " is explained with something to try");
+            var st = new OverviewState(); var hits = new List<Hit>(); int redraws = 0;
+            using (Canvas.ToBitmap(1, c => c.Overview(s, st, () => redraws++, q => { }), hits)) { }
+            hits.First(h => h.Tip != null && h.Tip.EndsWith("Click for a full breakdown")).Click(); Ok(redraws == 1 && st.Page == Canvas.HeroPageIndex && st.Hero == s.Me(few[0]).Hero, "clicking a hero on the overview opens its page");
+            using (Canvas.ToBitmap(1, c => c.Overview(s, st, null, null), hits)) Ok(hits.All(h => h.Click == null), "the shared hero picture has nothing to click");
+            Ok(Discord.OverviewSummary(s, st).Contains("**Results:**"), "hero page as text");
         }
 
         /// <summary>Settings and match files: safe writes, a damaged file, removing and restoring, and search.</summary>

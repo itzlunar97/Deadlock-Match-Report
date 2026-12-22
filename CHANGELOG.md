@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.0 (2026-12-21)
+
+**Feedback wanted.** The Heroes page judges how you play a hero. If it calls something a strength or a weakness and you disagree, or an explanation doesn't make sense, tell us with **More > Send feedback** and say which hero.
+
+New:
+
+- **Heroes page** on the home page: one hero in depth, written to be understood without knowing the stats. Click a hero in Results by hero, or pick one at the top of the page.
+  - **In short:** what you're best and weakest at, what to fix first, what differs between your wins and losses, and whether you're improving.
+  - **Your numbers, and what they mean:** every stat explained in a sentence and compared with the lobby and with other people who played the same hero. If a number is low for everyone on that hero, the page says so instead of blaming you.
+  - **What keeps going wrong, and what to try:** repeated mistakes with an explanation, one thing to try, your record with and without them, and a link to the latest match. Lane and farm mistakes are counted against Standard games only.
+  - When you deal your damage, when and how you die, your usual build in buying order, enemy heroes, and the main lesson from each game.
+  - Every page says how far to trust it, based on how many games you have. Under three games it doesn't judge you at all.
+- Copy image, Post to Discord and Copy as text work on the Heroes page too.
+
 ## 1.4.0 (2026-12-21)
 
 **Feedback wanted.** What counts as a fight, and which records are worth keeping, are our first guess. If a fight is missing from your timeline or a personal best seems wrong or pointless, tell us with **More > Send feedback**.

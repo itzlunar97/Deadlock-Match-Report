@@ -10,7 +10,7 @@ namespace DeadlockReport
     class Hit { public RectangleF R; public string Tip; public Action Click; }
 
     /// <summary>What the overview page is showing: the page (see Canvas.HomeNames), the mode filter and how heroes are sorted.</summary>
-    class OverviewState { public string Mode = "all", Sort = "net"; public int Page; }
+    class OverviewState { public string Mode = "all", Sort = "net"; public int Page, Hero; public bool AllHeroes; }
 
     /// <summary>Draws reports in logical units (1000 wide). The window and the Discord image share this code.</summary>
     partial class Canvas
@@ -965,6 +965,7 @@ namespace DeadlockReport
             int wins = ms.Where((m, i) => m.Won(ps[i].Team) == true).Count(), losses = ms.Where((m, i) => m.Won(ps[i].Team) == false).Count();
             double imp = ps.Average(p => p.Score);
 
+            if (st.Page == HeroPageIndex && changed == null) return HeroPage(s, ms, y, st, null, open) + Pad;      // the picture starts with the hero
             // header
             const float H = 132;
             Card(y, H);
@@ -998,8 +999,9 @@ namespace DeadlockReport
                 y = Pills(Pad, y, keys.Select(k => ModeLabel(k) + "  " + (k == "all" ? all.Count : all.Count(m => ModeKey(m) == k))).ToList(), keys.IndexOf(mode), i => { st.Mode = keys[i]; changed(); }, 13) + Theme.Gap;
             }
 
-            if (st.Page == 1) return PlayersPage(s, ms, y) + Pad;
-            if (st.Page == 2) return BestsPage(s, ms, y, open) + Pad;
+            if (st.Page == HeroPageIndex) return HeroPage(s, ms, y, st, changed, open) + Pad;
+            if (st.Page == 2) return PlayersPage(s, ms, y) + Pad;
+            if (st.Page == 3) return BestsPage(s, ms, y, open) + Pad;
 
             // playstyle and net wins
             const float LW = 330, RH = 316;
@@ -1268,7 +1270,7 @@ namespace DeadlockReport
             const float RowH = 52;
             float h = 46 + 50 + order.Count * RowH + 8;
             if (!draw) return h;
-            Header(x, y, w, "Results by hero");
+            Header(x, y, w, "Results by hero", changed == null ? null : "click a hero for the breakdown");
             Pills(x + 16, y + 58, new List<string> { "Net wins", "Win rate", "Grade", "Games" }, sort, changed == null ? (Action<int>)null : i => { st.Sort = heroSorts[i]; changed(); }, 11.5f, 28);
             float ty = y + 96;
             for (int i = 0; i < order.Count; i++, ty += RowH)
@@ -1284,7 +1286,7 @@ namespace DeadlockReport
                 Pill(Analysis.Grade(q.Grade) + " " + q.Grade.ToString("0"), x + w - 74, mid, GradeColor(q.Grade), 11, 1);
                 Text(q.W + q.L == 0 ? "–" : Analysis.Pct(q.Rate), x + w - 146, mid, 13, true, q.W + q.L == 0 ? Theme.Dim : q.Rate >= .5 ? Theme.Win : Theme.Loss, 1);
                 Text(q.Games + (q.Games == 1 ? " game" : " games"), x + w - 202, mid, 12.5f, false, Theme.Soft, 1);
-                Hot(x, ty, w, RowH, Assets.Hero(q.Hero) + ": " + q.W + " won, " + q.L + " lost, average grade " + Analysis.Grade(q.Grade) + " (" + q.Grade.ToString("0") + ")", null);
+                Hot(x, ty, w, RowH, Assets.Hero(q.Hero) + ": " + q.W + " won, " + q.L + " lost, average grade " + Analysis.Grade(q.Grade) + " (" + q.Grade.ToString("0") + ")" + (changed == null ? "" : "\nClick for a full breakdown"), changed == null ? (Action)null : () => { st.Hero = q.Hero; st.Page = HeroPageIndex; changed(); });
             }
             return h;
         }
@@ -1389,7 +1391,7 @@ namespace DeadlockReport
             return y + H;
         }
 
-        static string Label(string key, bool good)
+        public static string Label(string key, bool good)
         {
             switch (key)
             {
