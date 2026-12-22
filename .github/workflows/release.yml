@@ -54,7 +54,7 @@ jobs:
 
           SHA-256: ``$sha``
           "@
-          Set-Content -Path notes.md -Value $notes -Encoding utf8
+          [IO.File]::WriteAllText("$PWD\notes.md", $notes)      # no byte-order mark: it would break the first heading
 
       - name: Publish
         shell: powershell
