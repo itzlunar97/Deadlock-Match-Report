@@ -55,13 +55,14 @@ namespace DeadlockReport
                 t.Write((byte)0);
             }
             t.Write((byte)0);
-            string index = Path.Combine(dir, "pak01_dir.vpk"); using (var b = new BinaryWriter(File.Create(index)))
-            {
-                b.Write(0x55AA1234); b.Write(version); b.Write((int)tree.Length); if (version == 2) b.Write(new byte[16]); b.Write(tree.ToArray()); if (part == 0x7fff) b.Write(data.ToArray());
-            }
-            if (part != 0x7fff) File.WriteAllBytes(Path.Combine(dir, "pak01_" + part.ToString("000") + ".vpk"), data.ToArray()); return index;
+            var o = new MemoryStream(); var b = new BinaryWriter(o); b.Write(0x55AA1234); b.Write(version); b.Write((int)tree.Length); if (version == 2) b.Write(new byte[16]); b.Write(tree.ToArray()); if (part == 0x7fff) b.Write(data.ToArray());
+            string index = Path.Combine(dir, "pak01_dir.vpk"); Put(index, o.ToArray()); if (part != 0x7fff) Put(Path.Combine(dir, "pak01_" + part.ToString("000") + ".vpk"), data.ToArray()); return index;
         }
         static KeyValuePair<string, byte[]> Entry(string name, byte[] b) { return new KeyValuePair<string, byte[]>(name, b); }
+        /// <summary>Does something with a file, and tries again while a virus scanner is still looking at what was there before.</summary>
+        static T Disk<T>(Func<T> f) { for (int i = 0; ; i++) try { return f(); } catch (IOException) { if (i == 150) throw; System.Threading.Thread.Sleep(20); } }
+        static void Put(string path, byte[] b) { Disk(() => { File.WriteAllBytes(path, b); return 0; }); }
+        static void Date(string path, int year) { Disk(() => { File.SetLastWriteTimeUtc(path, new DateTime(year, 1, 1)); return 0; }); }
 
         static void Maps()
         {
@@ -89,10 +90,10 @@ namespace DeadlockReport
 
                 // when it is read, and what happens when it can't be
                 Assets.ReadMap(null); var walk = new[] { Walk(0, 0), Walk(-3000, 2000) }; Ok(!Assets.Land(walk).Real, "without the game the app draws its own map"); Ok(Assets.ReadMap(at) && Assets.Land(walk).Real, "with it, it's the game's"); Ok(!Assets.ReadMap(at), "and it is only read once"); var had = Assets.Land(walk);
-                File.SetLastWriteTimeUtc(at, new DateTime(2030, 1, 1)); Ok(Assets.ReadMap(at) && !ReferenceEquals(had, Assets.Land(walk)), "an updated game is read again"); File.WriteAllBytes(at, new byte[5000]); File.SetLastWriteTimeUtc(at, new DateTime(2031, 1, 1)); Ok(!Assets.ReadMap(at) && Assets.Land(walk).Real, "during an update the last map stays");
-                at = Archive(dir, 2, 3, 0, Entry(MapFile, tex)); File.SetLastWriteTimeUtc(at, new DateTime(2031, 1, 1)); Ok(Assets.ReadMap(at), "and the next scan tries again"); using (File.Open(at, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) Ok(GameMap.Load(at) != null, "a file the game has open can be read"); using (File.Open(at, FileMode.Open, FileAccess.Read, FileShare.None)) Ok(GameMap.Load(at) == null, "a locked one can't");
+                Date(at, 2030); Ok(Assets.ReadMap(at) && !ReferenceEquals(had, Assets.Land(walk)), "an updated game is read again"); Put(at, new byte[5000]); Date(at, 2031); Ok(!Assets.ReadMap(at) && Assets.Land(walk).Real, "during an update the last map stays");
+                at = Archive(dir, 2, 3, 0, Entry(MapFile, tex)); Date(at, 2031); Ok(Assets.ReadMap(at), "and the next scan tries again"); using (Disk(() => File.Open(at, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))) Ok(GameMap.Load(at) != null, "a file the game has open can be read"); using (Disk(() => File.Open(at, FileMode.Open, FileAccess.Read, FileShare.None))) Ok(GameMap.Load(at) == null, "a locked one can't");
                 Ok(!Assets.Land(new[] { Walk(12.5 * u, 15 * u), Walk(0, 0) }).Real, "a match whose players walk through buildings was played on another map"); Ok(Assets.Land(new Track[0]).Real, "a match without movement gets the game's map");
-                Ok(GameMap.Load(Path.Combine(dir, "none_dir.vpk")) == null && GameMap.Load(Path.Combine(dir, "no", "folder_dir.vpk")) == null, "no file"); File.Delete(Path.Combine(dir, "pak01_003.vpk")); Ok(GameMap.Load(at) == null, "a missing part");
+                Ok(GameMap.Load(Path.Combine(dir, "none_dir.vpk")) == null && GameMap.Load(Path.Combine(dir, "no", "folder_dir.vpk")) == null, "no file"); Put(Path.Combine(dir, "pak01_003.vpk"), new byte[9]); Ok(GameMap.Load(at) == null, "a part that isn't all there"); at = Archive(dir, 2, 0x7fff, 0, Entry(MapFile, tex)); byte[] whole = File.ReadAllBytes(at); Put(at, whole.Take(whole.Length - 1).ToArray()); Ok(GameMap.Load(at) == null, "nor an index with its end missing");
                 foreach (var odd in new[] { Texture(Picture(), Px, Px, 20), Texture(Picture(), Px, Px * 2), Texture(Picture(), Px * 2, Px / 2), Texture(new byte[Px * Px * 4], Px, Px), Texture(Enumerable.Repeat((byte)255, Px * Px * 4).ToArray(), Px, Px), Texture(new byte[0], 0, 0), new byte[0], new byte[15], new byte[200] }) Ok(GameMap.Load(Archive(dir, 2, 0x7fff, 0, Entry(MapFile, odd))) == null, "a picture that isn't a map, " + odd.Length + " bytes");
 
                 // damaged files of every kind: no map is fine, an exception isn't
@@ -100,13 +101,13 @@ namespace DeadlockReport
                 for (int k = 0; k < 400; k++)
                 {
                     var x = (byte[])fi.Clone(); var y = (byte[])fd.Clone(); bool first = k % 2 == 0; var z = first ? x : y; for (int j = rnd.Next(1, 9); j > 0; j--) z[first ? rnd.Next(z.Length) : rnd.Next(120)] = (byte)(rnd.Next(3) == 0 ? 255 : rnd.Next(256));
-                    if (k % 5 == 0) { if (first) Array.Resize(ref x, rnd.Next(x.Length)); else Array.Resize(ref y, rnd.Next(y.Length)); } File.WriteAllBytes(at, x); File.WriteAllBytes(Path.Combine(dir, "pak01_003.vpk"), y);
+                    if (k % 5 == 0) { if (first) Array.Resize(ref x, rnd.Next(x.Length)); else Array.Resize(ref y, rnd.Next(y.Length)); } Put(at, x); Put(Path.Combine(dir, "pak01_003.vpk"), y);
                     try { if (GameMap.Load(at) != null) read++; else none++; } catch (Exception e) { broke = e.GetType().Name + " " + e.Message; }
                 }
                 Console.WriteLine("Damaged game files: " + read + " readable, " + none + " not"); Ok(broke == "" && read > 0 && none > 0, "damaged game files: " + read + " still readable, " + none + " not" + (broke == "" ? "" : ", " + broke));
 
                 // the page itself: the building is where it belongs from either side, with your own base at the bottom
-                at = Archive(dir, 2, 3, 0, Entry(MapFile, tex)); File.SetLastWriteTimeUtc(at, new DateTime(2032, 1, 1)); Assets.ReadMap(at); var file = Script.Standard(); File.WriteAllBytes(Path.Combine(dir, file.Id + ".meta"), file.File()); var s = new SteamData(null, dir) { MyAccounts = new List<long> { 101 } }; s.Scan(); var std = s.Matches[file.Id];
+                at = Archive(dir, 2, 3, 0, Entry(MapFile, tex)); Date(at, 2032); Assets.ReadMap(at); var file = Script.Standard(); File.WriteAllBytes(Path.Combine(dir, file.Id + ".meta"), file.File()); var s = new SteamData(null, dir) { MyAccounts = new List<long> { 101 } }; s.Scan(); var std = s.Matches[file.Id];
                 foreach (var p in new[] { std.Players[0], std.Players[7] })
                 {
                     Canvas.Replay.Id = 0; using (var b = Canvas.ToBitmap(1, c => c.Report(s, std, p, q => { }, Canvas.MacroTab, q => { }), null))
@@ -116,7 +117,7 @@ namespace DeadlockReport
                     }
                 }
             }
-            finally { Assets.ReadMap(null); Canvas.Replay.Id = 0; Directory.Delete(dir, true); }
+            finally { Assets.ReadMap(null); Canvas.Replay.Id = 0; Disk(() => { if (Directory.Exists(dir)) Directory.Delete(dir, true); return 0; }); }
             Places();
         }
         /// <summary>A player who stays in one place for a while.</summary>
