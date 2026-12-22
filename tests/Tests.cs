@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -87,6 +88,7 @@ namespace DeadlockReport
             Webhook();
             Looks();
             Files();
+            Shell();
             Stories();
             Updates();
             // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
@@ -212,7 +214,7 @@ namespace DeadlockReport
                 foreach (var m in s.Matches.Values)
                 {
                     var l = new Look(); foreach (var q in Look.SectionKeys) l.Hidden.Add(q); foreach (var q in Look.ColumnKeys) l.NoCols.Add(q);
-                    Theme.Apply(l); using (var b = Canvas.ToBitmap(1, c => c.Report(s, m, m.Players[0], null), null)) Ok(b.Height < 250, "all sections hidden");
+                    Theme.Apply(l); using (var b = Canvas.ToBitmap(1, c => c.Report(s, m, m.Players[0], null), null)) Ok(b.Height < 300, "all sections hidden, " + b.Height + " high");
                     l.Hidden.Clear(); using (var b = Canvas.ToBitmap(1, c => c.Report(s, m, m.Players[0], null), null)) Ok(b.Height > 500, "no columns");
                 }
             }
@@ -423,6 +425,30 @@ namespace DeadlockReport
             foreach (var bad in new[] { null, "", "hello", "dmr1;bg=000000" }) Ok(Look.Decode(bad) == null, "rejects non-code");
             Ok(Look.Decode("DMR1;bg=zzz;density=9;order=chart,chart,nope;hide=x;font=Nope;;=;a").Encode() == Look.Decode("DMR1;order=chart").Encode(), "damaged code keeps defaults");
             Ok(Look.Decode("DMR1;order=chart").Order.Count == Look.SectionKeys.Length, "missing sections are added back");
+            // people who never chose a look get the new one; everyone else keeps theirs
+            string carbon = "DMR1;bg=0A0B0E;panel=14161B;text=EDEFF3;muted=9097A6;accent=4CC2FF;compare=FF9F5A;win=3FD486;loss=FF5F6B;award=F6C453;density=1;corners=1;font=Bahnschrift;text=1";
+            Ok(Look.OldDefault(carbon), "the untouched old look is recognised"); Ok(!Look.OldDefault(carbon.Replace("accent=4CC2FF", "accent=E6E6E6")), "a changed color counts as a choice");
+            Ok(!Look.OldDefault(carbon.Replace("Bahnschrift", "Georgia")), "a changed font counts as a choice"); Ok(!Look.OldDefault(new Look { C = (Color[])Look.Presets.First(p => p.Name == "Carbon").C.Clone(), Font = "Bahnschrift" }.Encode()), "choosing Carbon again sticks"); Ok(!Look.OldDefault(null) && !Look.OldDefault("x"), "no saved look");
+        }
+
+        /// <summary>Art and font that come with the app, and the list of matches.</summary>
+        static void Shell()
+        {
+            // heroes Valve hasn't released have no art; the page then goes without
+            var drawn = Assets.HeroIds.Where(i => "cwl".Any(k => Assets.Portrait(i, k) != null)).ToList(); Ok(drawn.Count >= 44, "portraits for the heroes in the game: " + drawn.Count);
+            foreach (int id in drawn)
+                foreach (char mood in "cwl")
+                {
+                    var b = Assets.Portrait(id, mood) as Bitmap; Ok(b != null, Assets.Hero(id) + " portrait " + mood); if (b == null) continue;
+                    Ok(b.GetPixel(0, b.Height / 2).A == 0 && b.GetPixel(b.Width - 1, b.Height / 2).A == 0 && b.GetPixel(b.Width / 2, b.Height * 2 / 3).A > 200, Assets.Hero(id) + " portrait " + mood + " fades at the sides and is solid in the middle");
+                }
+            Ok(Assets.Portrait(987654, 'c') == null, "unknown hero has no portrait"); Ok(Ui.Font(10).Name == Look.DefaultFont, "the app's own font loads: " + Ui.Font(10).Name);
+            using (var tip = new System.Windows.Forms.ToolTip()) using (var l = new MatchList(m => null, tip) { Size = new Size(280, 400) })
+            {
+                var rows = Enumerable.Range(0, 9).Select(i => new Match { Id = i + 1, Start = DateTime.Today.AddHours(12 - i * 11) }).ToList(); l.Rows = rows; int full = l.Total, days = rows.Select(m => m.Start.Date).Distinct().Count();
+                Ok(full > rows.Count * 40 + days * 20, "list has a row per match and a heading per day"); l.Slim = true; Ok(l.Total < full, "slim list is shorter"); l.Slim = false; Ok(l.Total == full, "and back");
+                Match got = null; l.Picked = m => got = m; l.On = rows[3]; Ok(got == null && l.On == rows[3], "marking a match doesn't open it"); l.Rows = new List<Match>(); Ok(l.Total < 40, "empty list");
+            }
         }
 
         /// <summary>Posts to a throwaway local server and checks what arrives. Nothing leaves the PC.</summary>

@@ -49,7 +49,7 @@ namespace DeadlockReport
             for (int i = 0; i < 3; i++)
             {
                 float cx = x + 16 + i * (tw / 3); Color c = i == 0 ? (q.W > q.L ? Theme.Win : q.W < q.L ? Theme.Loss : Theme.Ink) : i == 1 ? GradeColor(q.Score) : Theme.Ink;
-                Text(big[i][0], cx, y + 70, Fit(big[i][0], 22, true, tw / 3 - 10), true, c); Text(big[i][1], cx, y + 95, 12, false, Theme.Dim);
+                Text(big[i][0], cx, y + 68, Fit(big[i][0], 26, true, tw / 3 - 10), true, c); Text(big[i][1], cx, y + 95, 12.5f, false, Theme.Dim);
             }
             float ry = y + 116; foreach (var t in say) ry += Wrapped(t, x + 16, ry, tw, px, Theme.Soft) + 6;
             float ly = y + h - 22; var best = q.Best; var bp = s.Me(best);
@@ -84,7 +84,7 @@ namespace DeadlockReport
                 + (res.Count < 5 ? "" : now <= then / 2 ? " That's working. Pick the next one when you're ready." : now >= then ? " No change yet: open one of the crossed matches and look at what happened just before." : " It's moving the right way.");
             string tip = "Try: " + HeroReport.Advice(Focus.Key, false)[1]; float a = Tall(tip, tw, px), b = Tall(text, tw, px), dots = res.Count == 0 ? 0 : 34;
             if (!draw) return 46 + 36 + a + 8 + dots + b + 12;
-            Panel(x, y, w, h); Header(x, y, w, "Your focus"); Link("Choose another", x + w - 16, y + 23, () => { Focus.Set(""); changed(); }, "Clears this focus and suggests what to pick next.", 1, 12);
+            Panel(x, y, w, h); Header(x, y, w, "Your focus"); Link("Choose another", x + w - 16, y + 26, () => { Focus.Set(""); changed(); }, "Clears this focus and suggests what to pick next.", 1, 12);
             Text(Label(Focus.Key, false), x + 16, y + 66, 16, true, Theme.Ink, -1, tw); Hot(x + 16, y + 52, tw, 28, HeroReport.Advice(Focus.Key, false)[0], null);
             float ty = y + 82; ty += Wrapped(tip, x + 16, ty, tw, px, Theme.Ink) + 8;
             float dx = x + 16; int fit = (int)(tw / 28);
@@ -108,7 +108,7 @@ namespace DeadlockReport
         {
             if (Still || p != s.Me(m)) return y; var r = Focus.Of(s, m); if (r == null) return y;
             const float H = 46; Card(y, H); Color c = r.CameUp ? Theme.Loss : Theme.Win;
-            float x = Pad + 16 + Caps("Your focus", Pad + 16, y + H / 2, 11.5f, Theme.Soft) + 18; string t = Label(Focus.Key, false); Text(t, x, y + H / 2, 13.5f, true, Theme.Ink); x += Width(t, 13.5f, true) + 12;
+            Text("Your focus", Pad + 16, y + H / 2, 13.5f, false, Theme.Dim); float x = Pad + 16 + Width("Your focus", 13.5f, false) + 14; string t = Label(Focus.Key, false); Text(t, x, y + H / 2, 13.5f, true, Theme.Ink); x += Width(t, 13.5f, true) + 12;
             x += Pill(r.CameUp ? "Came up" : "Avoided", x, y + H / 2, c, 12) + 12; string d = r.CameUp ? r.Detail : "Not in this match. Well done."; Text(d, x, y + H / 2, 12.5f, false, Theme.Dim, -1, W - Pad - 16 - x);
             Hot(Pad, y, W - 2 * Pad, H, (d + "\n" + HeroReport.Advice(Focus.Key, false)[0]).Trim(), null); return y + H + Theme.Gap;
         }
@@ -123,13 +123,32 @@ namespace DeadlockReport
             const float H = 156; float cw = (W - 2 * Pad) / (float)l.Count; Card(y, H); Header(Pad, y, W - 2 * Pad, "Against your usual " + hero, "Average of your " + n + " other " + ModeLabel(ModeKey(m)) + " games on " + hero);
             for (int i = 0; i < l.Count; i++)
             {
-                var z = l[i]; float x = Pad + i * cw, tx = x + 16; if (i > 0) VLine(x, y + 58, y + 114, Theme.Line); Color c = z.Verdict == 1 ? Theme.Win : z.Verdict == -1 ? Theme.Loss : Theme.Dim;
-                Text(z.Name, tx, y + 62, Fit(z.Name, 12, false, cw - 22), false, Theme.Dim); Text(z.Fmt(z.Mine), tx, y + 84, 19, true, Theme.Ink); string u = "usual " + z.Fmt(z.Lobby);
+                var z = l[i]; float x = Pad + i * cw, tx = x + 16; Color c = z.Verdict == 1 ? Theme.Win : z.Verdict == -1 ? Theme.Loss : Theme.Dim;
+                Text(z.Name, tx, y + 62, Fit(z.Name, 12, false, cw - 22), false, Theme.Dim); Text(z.Fmt(z.Mine), tx, y + 84, 22, true, Theme.Ink); string u = "usual " + z.Fmt(z.Lobby);
                 if (z.Verdict != 0) Tri(tx, y + 107, 8, z.Mine > z.Lobby, c); Text(u, tx + (z.Verdict != 0 ? 13 : 0), y + 107, Fit(u, 12, z.Verdict != 0, cw - 34), z.Verdict != 0, c);
                 Hot(x, y + 46, cw, 74, z.Name + ": " + z.Fmt(z.Mine) + " here, " + z.Fmt(z.Lobby) + " usually.\n" + z.Means, null);
             }
             float lw = OpenHero == null || Still ? 0 : Link("Your " + hero + " page  →", W - Pad - 16, y + H - 22, () => OpenHero(p.Hero), null, 1) + 20;
             Text(text, Pad + 16, y + H - 22, Fit(text, 13, false, W - 2 * Pad - 32 - lw), false, Theme.Soft); return y + H + Theme.Gap;
+        }
+
+        // ---- first start ----
+        /// <summary>What to do when there are no matches yet.</summary>
+        public float Welcome(bool steam, Action again, Action add)
+        {
+            const float H = 470; float y = Pad; var card = new RectangleF(Pad, y, W - 2 * Pad, H); Card(y, H); Rays(card, W / 2f, y + H + 40, 560, Theme.Accent, 40);
+            Text(steam ? "Let's find your matches" : "Steam wasn't found on this PC", W / 2f, y + 72, 34, true, Theme.Ink, 0);
+            Text(steam ? "Steam keeps a match's stats on your PC once you've looked at it in the game." : "The app reads the match files Steam saves. You can still add a match by its number.", W / 2f, y + 112, 14.5f, false, Theme.Soft, 0);
+            string[][] steps = { new[] { "Open Deadlock", "Go to your profile and find your match history." }, new[] { "Click a match", "Its stats load, and Steam saves them. Click as many as you like." }, new[] { "Come back here", "Reports appear on their own when you return to this window." } }; float cw = 270, x = W / 2f - (3 * cw + 2 * 20) / 2;
+            for (int i = 0; i < 3; i++, x += cw + 20)
+            {
+                Box(x, y + 158, cw, 170, R, Theme.Raised); Box(x + 20, y + 178, 34, 34, 17, Theme.Accent); Text((i + 1).ToString(), x + 37, y + 195, 16, true, Theme.OnAccent, 0);
+                Text(steps[i][0], x + 20, y + 238, 17, true, Theme.Ink); Wrapped(steps[i][1], x + 20, y + 256, cw - 40, 13, Theme.Soft);
+            }
+            string a = "Check again", b = "Add a match by ID"; float aw = Width(a, 14, true) + 44, bw = Width(b, 14, true) + 44, bx = W / 2f - (aw + bw + 12) / 2, by = y + 368;
+            Box(bx, by, aw, 44, Math.Min(12, R), Theme.Accent); Text(a, bx + aw / 2, by + 22, 14, true, Theme.OnAccent, 0); Hot(bx, by, aw, 44, null, again, 12); bx += aw + 12;
+            Box(bx, by, bw, 44, Math.Min(12, R), Theme.Mix(Theme.Card, Theme.Ink, .22)); Text(b, bx + bw / 2, by + 22, 14, true, Theme.Ink, 0); Hot(bx, by, bw, 44, null, add, 12);
+            return y + H + Pad;
         }
 
         // ---- guide ----

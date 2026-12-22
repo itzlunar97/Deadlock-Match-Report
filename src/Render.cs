@@ -7,7 +7,8 @@ using System.Linq;
 
 namespace DeadlockReport
 {
-    class Hit { public RectangleF R; public string Tip; public Action Click; }
+    /// <summary>A place on the page that shows a tip, can be clicked, or both. Round: corner size of its hover state, or -1 for a whole card.</summary>
+    class Hit { public RectangleF R; public string Tip; public Action Click; public float Round = 9; }
 
     /// <summary>What the overview page is showing: the page (see Canvas.HomeNames), the mode filter and how heroes are sorted.</summary>
     class OverviewState { public string Mode = "all", Sort = "net", Period = "all"; public int Page, Hero; public bool AllHeroes; }
@@ -58,15 +59,18 @@ namespace DeadlockReport
         {
             px = Theme.Grow(px, 11, 22);
             string k = Theme.Look.Font + px + (bold ? "b" : ""); Font f;
-            if (!fonts.TryGetValue(k, out f)) fonts[k] = f = new Font(Theme.Look.Font, px, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+            if (!fonts.TryGetValue(k, out f)) fonts[k] = f = Faces.Make(Theme.Look.Font, px, bold, GraphicsUnit.Pixel);
             return f;
         }
         /// <summary>Distance from the top of a line to the middle of its letters, so every font sits on the same centre.</summary>
-        static float Middle(float px, bool bold) { var f = F(px, bold); return f.Size * ((float)f.FontFamily.GetCellAscent(f.Style) / f.FontFamily.GetEmHeight(f.Style) - .39f); }
-        float Width(string s, float px, bool bold) { return g.MeasureString(s, F(px, bold), 5000, StringFormat.GenericTypographic).Width; }
+        static float Middle(float px, bool bold) { var f = F(px, bold); return f.Size * ((float)f.FontFamily.GetCellAscent(f.Style) / f.FontFamily.GetEmHeight(f.Style) - .36f); }
+        /// <summary>Emoji in player names would draw as empty boxes, so they are left out.</summary>
+        static string Plain(string s) { if (!s.Any(char.IsSurrogate)) return s; string t = new string(s.Where(c => !char.IsSurrogate(c) && c != '\u200D' && c != '\uFE0F').ToArray()).Trim(); return t == "" ? "?" : t; }
+        float Width(string s, float px, bool bold) { s = Plain(s); return g.MeasureString(s, F(px, bold), 5000, StringFormat.GenericTypographic).Width; }
         /// <summary>align: -1 left, 0 centre, 1 right of x. y is the vertical middle of the line.</summary>
         void Text(string s, float x, float y, float px, bool bold, Color c, int align = -1, float max = 0)
         {
+            s = Plain(s);
             if (max > 0 && Width(s, px, bold) > max)
             {
                 while (s.Length > 1 && Width(s + "…", px, bold) > max) s = s.Substring(0, s.Length - 1);
@@ -97,11 +101,13 @@ namespace DeadlockReport
             if (w <= 0 || h <= 0) return;
             using (var b = new SolidBrush(c)) using (var p = Ui.Round(new RectangleF(x, y, w, h), r)) g.FillPath(b, p);
         }
-        /// <summary>A card: panel colour with a faint edge, which keeps cards apart on near-black pages.</summary>
+        /// <summary>A card: a touch lighter along the top edge, as if lit from above. Light themes get a soft shadow instead.</summary>
         void Panel(float x, float y, float w, float h)
         {
-            if (w <= 0 || h <= 0) return;
-            Box(x, y, w, h, R, Theme.Card);
+            if (w <= 0 || h <= 0) return; var r = new RectangleF(x, y, w, h);
+            if (!Theme.Dark) for (int i = 3; i >= 1; i--) Box(x - i, y - i + 2, w + 2 * i, h + 2 * i, R + i, Color.FromArgb(7, 20, 24, 40));
+            using (var p = Ui.Round(r, R)) using (var b = new LinearGradientBrush(new RectangleF(x, y - 1, w, h + 2), Theme.Sheen, Theme.Card, 90f))
+            { b.InterpolationColors = new ColorBlend { Colors = new[] { Theme.Sheen, Theme.Card, Theme.Card }, Positions = new[] { 0, Math.Min(1, 110 / (h + 2)), 1 } }; g.FillPath(b, p); }
             using (var p = Ui.Round(new RectangleF(x + .5f, y + .5f, w - 1, h - 1), R)) using (var pen = new Pen(Theme.Edge, 1)) g.DrawPath(pen, p);
         }
         void Card(float y, float h) { Panel(Pad, y, W - 2 * Pad, h); }
@@ -113,22 +119,50 @@ namespace DeadlockReport
                          : new[] { new PointF(x, y - s * .5f), new PointF(x + s, y - s * .5f), new PointF(x + s / 2, y + s * .45f) };
             using (var b = new SolidBrush(c)) g.FillPolygon(b, pts);
         }
-        void Icon(Image i, float x, float y, float s, string fallback, bool tile = true)
+        /// <summary>A hero's face on a tile in their own color.</summary>
+        void Face(int hero, float x, float y, float s)
         {
-            float r = Math.Min(R * .6f, s * .25f);
-            if (tile) Box(x, y, s, s, r, Theme.Raised);
-            if (i == null) { Text(fallback.Substring(0, 1), x + s / 2, y + s / 2, s * .5f, true, Theme.Dim, 0); return; }
-            g.DrawImage(i, x, y, s, s);
+            var i = Assets.HeroIcon(hero); Ui.Tile(g, i, Assets.Hue(hero), new RectangleF(x, y, s, s), Theme.Card);
+            if (i == null) Text(Assets.Hero(hero).Substring(0, 1), x + s / 2, y + s / 2, s * .5f, true, Theme.Soft, 0);
         }
-        void Hot(float x, float y, float w, float h, string tip, Action click) { Hits.Add(new Hit { R = new RectangleF(x, y, w, h), Tip = tip, Click = click }); }
-        static Color GradeColor(double s) { string l = Analysis.Grade(s); return l == "S" || l == "A" ? Theme.Win : l == "B" ? Theme.Accent : l == "C" ? Theme.Award : Theme.Loss; }
+        /// <summary>An item's picture with rounded corners.</summary>
+        void Icon(Image i, float x, float y, float s, string fallback)
+        {
+            float r = Math.Min(R * .6f, s * .24f); if (i != null) Box(x, y, s, s, r, Color.FromArgb(44, 40, 58));
+            if (i == null) { Box(x, y, s, s, r, Theme.Raised); Text(fallback.Substring(0, 1), x + s / 2, y + s / 2, s * .5f, true, Theme.Dim, 0); return; }
+            using (var b = new TextureBrush(i, WrapMode.Clamp)) using (var p = Ui.Round(new RectangleF(x, y, s, s), r)) { b.TranslateTransform(x, y); b.ScaleTransform(s / i.Width, s / i.Height); g.FillPath(b, p); }
+        }
+        /// <summary>Thin rays fanning out behind a portrait, in the style of the game's 1930s posters.</summary>
+        void Rays(RectangleF card, float cx, float cy, float r, Color c, int strength)
+        {
+            var st = g.Save(); using (var clip = Ui.Round(card, R)) g.SetClip(clip, CombineMode.Intersect);
+            using (var glow = new GraphicsPath())
+            {
+                glow.AddEllipse(cx - r, cy - r, 2 * r, 2 * r);
+                using (var b = new PathGradientBrush(glow) { CenterColor = Color.FromArgb(strength, c), SurroundColors = new[] { Color.FromArgb(0, c) } }) g.FillPath(b, glow);
+                using (var b = new PathGradientBrush(glow) { CenterColor = Color.FromArgb(strength * 9 / 10, c), SurroundColors = new[] { Color.FromArgb(0, c) } })
+                    for (int i = 0; i < 24; i++) g.FillPie(b, cx - r, cy - r, 2 * r, 2 * r, i * 15 + 2, i % 3 == 0 ? 6 : 3);
+            }
+            g.Restore(st);
+        }
+        /// <summary>A half-length portrait standing on the bottom edge of a card, with its head a little above the top. Returns its width.</summary>
+        float Bust(int hero, char mood, float right, float bottom, float h)
+        {
+            var i = Assets.Portrait(hero, mood) ?? Assets.Portrait(hero, 'c');
+            if (i == null) { float s = h * .62f; Face(hero, right - s, bottom - h / 2 - s / 2 + 6, s); return s; }
+            float w = h * i.Width / i.Height; g.DrawImage(i, right - w, bottom - h, w, h); return w;
+        }
+        void Hot(float x, float y, float w, float h, string tip, Action click, float round = 9) { Hits.Add(new Hit { R = new RectangleF(x, y, w, h), Tip = tip, Click = click, Round = round }); }
+        public static Color GradeColor(double s) { string l = Analysis.Grade(s); return l == "S" || l == "A" ? Theme.Win : l == "B" ? Theme.Accent : l == "C" ? Theme.Award : Theme.Loss; }
         /// <summary>Small rounded label such as Won, MVP or a grade.</summary>
         float Pill(string t, float x, float mid, Color c, float px = 11, int align = -1)
         {
-            float w = Width(t, px, true) + 16; if (align == 1) x -= w; else if (align == 0) x -= w / 2;
-            Box(x, mid - 9, w, 18, Math.Min(9, R), Theme.Mix(Theme.Card, c, .2)); Text(t, x + w / 2, mid, px, true, c == Theme.Win || c == Theme.Loss ? Theme.Ink : c, 0);
+            float w = Width(t, px, true) + 18, h = 21; if (align == 1) x -= w; else if (align == 0) x -= w / 2;
+            Box(x, mid - h / 2, w, h, Math.Min(7, R), Theme.Mix(Theme.Card, c, .16)); Text(t, x + w / 2, mid, px, true, Legible(c, Theme.Mix(Theme.Card, c, .16)), 0);
             return w;
         }
+        /// <summary>A color nudged toward the text color until small text in it is comfortable to read.</summary>
+        static Color Legible(Color c, Color back) { Color q = c; for (int i = 1; i <= 8 && Look.Contrast(q, back) < 4.5; i++) q = Theme.Mix(c, Theme.Ink, i * .1); return q; }
 
         // ---- match report ----
         /// <summary>
@@ -158,7 +192,7 @@ namespace DeadlockReport
                     float mid = Chart(m, p, y), start = mid > was ? mid + Theme.Gap : mid, end = Impact(s, m, p, start);
                     if (end <= start) end = Build(p, start);
                     y = end > start ? end : mid;
-                    if (y <= was) { y = was; Card(y, 70); Text("This match has no item or timeline data.", Pad + 18, y + 35, 13.5f, false, Theme.Dim); y += 70; }
+                    if (y <= was) { y = was; Card(y, 70); Text("This match has no item or timeline data.", Pad + 16, y + 35, 13.5f, false, Theme.Dim); y += 70; }
                 }
                 return y + Pad;
             }
@@ -181,32 +215,32 @@ namespace DeadlockReport
             return y - Theme.Gap + Pad;
         }
 
+        /// <summary>The result, large, with the hero gloating after a win and battered after a loss.</summary>
         float Banner(Match m, Player p, float y)
         {
-            const float H = 108;
-            bool? won = m.Won(p.Team);
-            Color c = won == null ? Theme.Dim : won.Value ? Theme.Win : Theme.Loss;
-            Card(y, H);
-            if (Theme.Look.Tint)
+            const float H = 176; var card = new RectangleF(Pad, y, W - 2 * Pad, H);
+            bool? won = m.Won(p.Team); Color c = won == null ? Theme.Dim : won.Value ? Theme.Win : Theme.Loss, hue = Theme.Look.Tint && won != null ? c : Assets.Hue(p.Hero);
+            Card(y, H); Wash(card, hue, Theme.Dark ? 46 : 34); float bw = 160, right = W - Pad - 34; Rays(card, right - bw / 2, y + H * .55f, 330, Theme.Mix(Assets.Hue(p.Hero), hue, .35), Theme.Dark ? 58 : 46);
+            Bust(p.Hero, won == true ? 'w' : won == false ? 'l' : 'c', right, y + H, H + 14);
+            float tx = Pad + 28; string head = won == null ? (m.Outcome == 2 ? "Draw" : "No result") : won.Value ? "Victory" : "Defeat";
+            Text(m.ModeName + "  ·  " + m.Start.ToString("ddd d MMM yyyy, HH:mm") + "  ·  " + Analysis.Clock(m.Dur) + (Program.Demo ? "" : "  ·  Match " + m.Id), tx, y + 34, 13.5f, false, Theme.Soft, -1, 620);
+            Text(head, tx - 2, y + 78, 52, true, won == null ? Theme.Ink : c); float hx = tx + Width(head, 52, true) + 18;
+            if (m.Rounds.Count > 0) Text(m.RoundWins(p.Team) + "–" + m.RoundWins(1 - p.Team), hx, y + 81, 34, false, Theme.Ink);
+            string hero = Assets.Hero(p.Hero); Text(hero, tx, y + (m.Rounds.Count > 0 ? 118 : 126), 17, true, Theme.Ink);
+            float rx = tx;
+            for (int i = 0; i < m.Rounds.Count; i++, rx += 84)
             {
-                var r = new RectangleF(Pad, y, W - 2 * Pad, H);
-                using (var path = Ui.Round(r, R))
-                using (var b = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height), Color.FromArgb(78, c), Color.FromArgb(4, c), 0f)) g.FillPath(b, path);
-            }
-            Icon(Assets.HeroIcon(p.Hero), Pad + 18, y + 12, 84, Assets.Hero(p.Hero), false);
-            float tx = Pad + 120;
-            Text(won == null ? (m.Outcome == 2 ? "Draw" : "No result") : won.Value ? "Victory" : "Defeat", tx, y + 41, 38, true, won == null ? Theme.Ink : c);
-            Text(m.ModeName + (m.Rounds.Count > 0 ? "  ·  " + m.RoundWins(p.Team) + "–" + m.RoundWins(1 - p.Team) : "") + "  ·  " + Analysis.Clock(m.Dur) + "  ·  " + m.Start.ToString("ddd d MMM yyyy, HH:mm"), tx, y + 77, 14.5f, false, Theme.Soft);
-            if (!Program.Demo) Text("Match " + m.Id, W - Pad - 20, y + 77, 12.5f, false, Theme.Dim, 1);
-            float rx = W - Pad - 20 - m.Rounds.Count * 72 + 6;
-            for (int i = 0; i < m.Rounds.Count; i++, rx += 72)
-            {
-                bool w = m.Rounds[i].Winner == p.Team; Color rc = w ? Theme.Win : Theme.Loss;
-                Box(rx, y + 24, 66, 26, Math.Min(13, R), Theme.Mix(Theme.Card, rc, .22));
-                Text((w ? "W  " : "L  ") + Analysis.Clock(m.Rounds[i].Dur), rx + 33, y + 37, 12, true, Theme.Ink, 0);
-                Hot(rx, y + 24, 66, 26, "Round " + (i + 1) + (w ? " won" : " lost") + " in " + Analysis.Clock(m.Rounds[i].Dur), null);
+                bool w = m.Rounds[i].Winner == p.Team; Color rc = w ? Theme.Win : Theme.Loss, back = Theme.Mix(Theme.Card, rc, .2);
+                Box(rx, y + 136, 78, 24, Math.Min(8, R), back); Text(w ? "W" : "L", rx + 10, y + 148, 12, true, Legible(rc, back)); Text(Analysis.Clock(m.Rounds[i].Dur), rx + 68, y + 148, 12, false, Theme.Ink, 1);
+                Hot(rx, y + 136, 78, 24, "Round " + (i + 1) + (w ? " won" : " lost") + "\nIt took " + Analysis.Clock(m.Rounds[i].Dur) + ".", null);
             }
             return y + H;
+        }
+        /// <summary>A tint that comes in from the right and is gone by the middle of the card.</summary>
+        void Wash(RectangleF r, Color c, int strength)
+        {
+            using (var path = Ui.Round(r, R)) using (var b = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height), Color.FromArgb(0, c), Color.FromArgb(strength, c), 0f))
+            { b.Blend = new Blend { Positions = new[] { 0, .35f, .75f, 1 }, Factors = new[] { .12f, .2f, .8f, 1 } }; g.FillPath(b, path); }
         }
 
         float Tabs(float y, Match m, Player p, int tab, Action<int> set) { return TabStrip(y, TabNames, tab, set, 2, Analysis.For(m, p).Count); }
@@ -246,23 +280,18 @@ namespace DeadlockReport
 
         float MatchOverview(SteamData s, Match m, Player p, Player me, float y, Action<Player> pick, Action allTips, Action openBuild)
         {
-            const float H = 220, GW = 300;
+            const float H = 226, GW = 270;
             y = FocusStrip(s, m, p, y); y = BestStrip(s, m, p, y);
-            // grade
+            // grade, on a dial that starts at 0 and ends at 100 with the lobby average at the top
             Panel(Pad, y, GW, H);
-            string nm = s.NameOf(p); Color gc = GradeColor(p.Score);
-            Text(p == me ? "Your grade" : (nm ?? Assets.Hero(p.Hero)) + "'s grade", Pad + 20, y + 28, 13, true, Theme.Dim, -1, GW - 40);
-            Box(Pad + 20, y + 50, 96, 96, 48, Theme.Mix(Theme.Card, gc, .16));
-            using (var pen = new Pen(Theme.Mix(Theme.Card, gc, .55), 2)) g.DrawEllipse(pen, Pad + 21, y + 51, 94, 94);
-            Text(Analysis.Grade(p.Score), Pad + 68, y + 98, 52, true, gc, 0);
-            Text(Analysis.GradeWord(p.Score), Pad + 134, y + 78, 21, true, Theme.Ink, -1, GW - 150);
-            Text("Impact " + p.Score.ToString("0"), Pad + 134, y + 104, 13.5f, false, Theme.Soft);
-            Text("#" + (1 + m.Players.Count(o => o.Score > p.Score)) + " of " + m.Players.Count + " in the lobby", Pad + 134, y + 125, 13, false, Theme.Dim);
-            float bx = Pad + 20, bw = GW - 40, by = y + 176;
-            Box(bx, by, bw, 6, 3, Theme.Raised); Box(bx, by, (float)(bw * Math.Min(100, p.Score) / 100), 6, 3, gc);
-            Box(bx + bw / 2 - 1, by - 4, 2, 14, 1, Theme.Axis);
-            Text("0", bx, by + 22, 11, false, Theme.Dim); Text("lobby avg 50", bx + bw / 2, by + 22, 11, false, Theme.Dim, 0); Text("100", bx + bw, by + 22, 11, false, Theme.Dim, 1);
-            Hot(Pad, y, GW, H, "Grade S ≥ 72, A ≥ 60, B ≥ 48, C ≥ 38, D below.\n" + Analysis.ScoreHelp(m), null);
+            string nm = s.NameOf(p); Color gc = GradeColor(p.Score); float gx = Pad + GW / 2, gy = y + 126, gr = 74;
+            Text(p == me ? "Your grade" : (nm ?? Assets.Hero(p.Hero)) + "'s grade", Pad + 16, y + 26, 15.5f, true, Theme.Ink, -1, GW - 130);
+            Text("#" + (1 + m.Players.Count(o => o.Score > p.Score)) + " of " + m.Players.Count, Pad + GW - 16, y + 26, 13, false, Theme.Dim, 1);
+            using (var pen = new Pen(Theme.Raised, 11) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(pen, gx - gr, gy - gr, 2 * gr, 2 * gr, 160, 220);
+            float sweep = (float)(220 * Math.Max(.02, Math.Min(100, p.Score) / 100)); using (var pen = new Pen(gc, 11) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(pen, gx - gr, gy - gr, 2 * gr, 2 * gr, 160, sweep);
+            Box(gx - 1, gy - gr - 9, 2, 18, 1, Theme.Ink); Text(Analysis.Grade(p.Score), gx, gy - 14, 58, true, gc, 0); Text(p.Score.ToString("0") + " impact", gx, gy + 28, 14, true, Theme.Ink, 0);
+            string word = Analysis.GradeWord(p.Score); Text(word, gx, y + 184, 16, true, Theme.Ink, 0); Text("The mark at the top is the lobby average, 50", gx, y + 207, Fit("The mark at the top is the lobby average, 50", 11.5f, false, GW - 28), false, Theme.Dim, 0);
+            Hot(Pad, y, GW, H, "How the grade works\nS from 72, A from 60, B from 48, C from 38, D below.\n" + Analysis.ScoreHelp(m), null);
 
             // stat tiles
             var st = Stats(m, p);
@@ -273,12 +302,11 @@ namespace DeadlockReport
             for (int i = 0; i < st.Count; i++)
             {
                 var t = st[i]; float x = sx + i % cols * cw, ty = y + i / cols * rh;
-                if (i % cols > 0) VLine(x, ty + 18, ty + rh - 18, Theme.Line);
-                float lx = x + 20, c = ty + rh / 2;
-                Text(t.Label, lx, c - 27, Fit(t.Label, 12.5f, false, cw - 28), false, Theme.Dim, -1, cw - 28);
-                Text(t.Key == "kda" ? p.K + " / " + p.D + " / " + p.A : t.Fmt(t.V(p)), lx, c - 2, 23, true, Theme.Ink, -1, cw - 28);
-                if (t.Key == "kda") { Text(Analysis.Ratio(p) + " ratio", lx, c + 25, 12, false, Theme.Dim); Delta(t, m, p, lx + Width(Analysis.Ratio(p) + " ratio", 12, false) + 8, c + 25, true); }
-                else Delta(t, m, p, lx, c + 25);
+                float lx = x + 16, c = ty + rh / 2;
+                Text(t.Label, lx, c - 29, Fit(t.Label, 12.5f, false, cw - 28), false, Theme.Dim, -1, cw - 28); string shown = t.Key == "kda" ? p.K + " / " + p.D + " / " + p.A : t.Fmt(t.V(p));
+                Text(shown, lx, c - 1, Fit(shown, 26, true, cw - 28), true, Theme.Ink);
+                if (t.Key == "kda") { Text(Analysis.Ratio(p) + " ratio", lx, c + 27, 12, false, Theme.Dim); Delta(t, m, p, lx + Width(Analysis.Ratio(p) + " ratio", 12, false) + 8, c + 27, true); }
+                else Delta(t, m, p, lx, c + 27);
                 Hot(x, ty, cw, rh, Analysis.Help(t.Key), null);
             }
             y += H + Theme.Gap;
@@ -302,16 +330,16 @@ namespace DeadlockReport
                 h = Math.Max(h, 46 + list.Count * rh + 8);
                 Panel(x, y, half, 46 + list.Count * rh + 8);
                 string title = me == null ? "Team " + (team + 1) : team == me.Team ? "Your team" : "Enemy team";
-                Text(title, x + 16, ty + 24, 14, true, Theme.Ink);
+                Text(title, x + 16, ty + 25, 15.5f, true, Theme.Ink);
                 bool? won = m.Won(team);
-                if (won != null) Pill(won.Value ? "Won" : "Lost", x + 26 + Width(title, 14, true), ty + 24, won.Value ? Theme.Win : Theme.Loss);
-                Text("K / D / A", x + half - 74, ty + 24, 11.5f, false, Theme.Dim, 1); Text("Grade", x + half - 16, ty + 24, 11.5f, false, Theme.Dim, 1);
+                if (won != null) Pill(won.Value ? "Won" : "Lost", x + 28 + Width(title, 15.5f, true), ty + 25, won.Value ? Theme.Win : Theme.Loss);
+                Text("K / D / A", x + half - 74, ty + 25, 12, false, Theme.Dim, 1); Text("Grade", x + half - 16, ty + 25, 12, false, Theme.Dim, 1);
                 ty += 46;
                 foreach (var q in list)
                 {
                     var player = q; float mid = ty + rh / 2;
-                    if (q == sel) { Box(x + 6, ty + 1, half - 12, rh - 2, R * .7f, Theme.Selected); Box(x + 6, ty + rh * .28f, 3, rh * .44f, 1.5f, Theme.Accent); }
-                    Icon(Assets.HeroIcon(q.Hero), x + 16, mid - 13, 26, Assets.Hero(q.Hero), false);
+                    if (q == sel) { Box(x + 6, ty + 1, half - 12, rh - 2, R * .6f, Theme.Selected); }
+                    Face(q.Hero, x + 16, mid - 13, 26);
                     string nm = s.NameOf(q);
                     Text(nm ?? Assets.Hero(q.Hero), x + 52, mid, 13.5f, q == sel, Theme.Ink, -1, half - 200);
                     Text(q.K + " / " + q.D + " / " + q.A, x + half - 74, mid, 13, false, Theme.Soft, 1);
@@ -356,13 +384,13 @@ namespace DeadlockReport
         float Board(SteamData s, Match m, int team, Player sel, Player me, float y, Action<Player> pick)
         {
             var list = m.Team(team).OrderByDescending(x => x.Score).ToList();
-            var cols = Columns(m, Pad + 216, W - Pad - 18);
+            var cols = Columns(m, Pad + 216, W - Pad - 16);
             float rh = Theme.Row, ic = Math.Min(34, rh - 8);
-            Card(y, 40 + rh * list.Count + 8);
+            Card(y, 46 + rh * list.Count + 8);
             bool? won = m.Won(team);
             string title = me == null ? "Team " + (team + 1) : team == me.Team ? "Your team" : "Enemy team";
-            Text(title, Pad + 16, y + 21, 14, true, Theme.Ink);
-            if (won != null) Pill(won.Value ? "Won" : "Lost", Pad + 26 + Width(title, 14, true), y + 21, won.Value ? Theme.Win : Theme.Loss);
+            Text(title, Pad + 16, y + 24, 15.5f, true, Theme.Ink);
+            if (won != null) Pill(won.Value ? "Won" : "Lost", Pad + 28 + Width(title, 15.5f, true), y + 24, won.Value ? Theme.Win : Theme.Loss);
             // wide fonts shrink just enough that no heading or value reaches its neighbour
             float hp = 11.5f, vp = 13.5f;
             foreach (var c in cols)
@@ -372,18 +400,18 @@ namespace DeadlockReport
             }
             foreach (var c in cols)
             {
-                Text(c.Head, c.Right, y + 21, hp, false, Theme.Dim, 1);
+                Text(c.Head, c.Right, y + 24, hp, false, Theme.Dim, 1);
                 Hot(c.Right - c.Slot + 4, y + 8, c.Slot - 4, 26, c.Key == "impact" ? Analysis.ScoreHelp(m) : Analysis.Help(c.Key), null);
             }
-            y += 40;
+            y += 46;
             bool afterSel = false;
             foreach (var q in list)
             {
                 var player = q; float mid = y + rh / 2;
-                if (q == sel) { Box(Pad + 6, y + 1, W - 2 * Pad - 12, rh - 2, R * .7f, Theme.Selected); Box(Pad + 6, y + rh * .28f, 3, rh * .44f, 1.5f, Theme.Accent); }
+                if (q == sel) { Box(Pad + 6, y + 1, W - 2 * Pad - 12, rh - 2, R * .6f, Theme.Selected); }
                 else if (!afterSel) HLine(Pad + 16, W - Pad - 16, y, Theme.Line);
                 afterSel = q == sel;
-                Icon(Assets.HeroIcon(q.Hero), Pad + 16, mid - ic / 2, ic, Assets.Hero(q.Hero), false);
+                Face(q.Hero, Pad + 16, mid - ic / 2, ic);
                 string nm = s.NameOf(q), hero = Assets.Hero(q.Hero);
                 float nx = Pad + 16 + ic + 10, award = q.Mvp >= 1 && q.Mvp <= 3 ? 38 : 0, edge = cols.Count == 0 ? W - Pad - 20 : cols[0].Right - Math.Max(Theme.Look.Bars ? 50 : 34, Width(cols[0].Val(q), 13.5f, true) + 12);
                 float nameMax = edge - award - nx;
@@ -391,7 +419,7 @@ namespace DeadlockReport
                 else { Text(nm, nx, mid - 7, 13.5f, true, Theme.Ink, -1, nameMax); Text(hero, nx, mid + 8, 11, false, Theme.Dim, -1, nameMax); }
                 if (award > 0)
                 {
-                    Box(edge - 34, mid - 9, 34, 18, Math.Min(9, R), Theme.Mix(Theme.Card, Theme.Award, .2));
+                    Box(edge - 34, mid - 10, 34, 20, Math.Min(7, R), Theme.Mix(Theme.Card, Theme.Award, .16));
                     Text(q.Mvp == 1 ? "MVP" : q.Mvp == 2 ? "2nd" : "3rd", edge - 17, mid, 11, true, Theme.Award, 0);
                 }
                 foreach (var c in cols)
@@ -418,18 +446,18 @@ namespace DeadlockReport
             const float H = 84;
             string nm = s.NameOf(p), hero = Assets.Hero(p.Hero);
             Card(y, H);
-            Icon(Assets.HeroIcon(p.Hero), Pad + 16, y + 14, 56, hero);
+            Face(p.Hero, Pad + 16, y + 14, 56);
             Text(nm ?? hero, Pad + 86, y + 33, 21, true, Theme.Ink, -1, 320);
             Text((nm == null ? "" : hero + "  ·  ") + "#" + (1 + m.Players.Count(o => o.Score > p.Score)) + " impact of " + m.Players.Count, Pad + 86, y + 57, 13, false, Theme.Dim);
 
             var t = new List<string[]>();
-            t.Add(new[] { Analysis.Grade(p.Score) + "  " + p.Score.ToString("0"), "Grade · impact" });
+            t.Add(new[] { Analysis.Grade(p.Score) + " " + p.Score.ToString("0"), "Grade · impact" });
             t.Add(new[] { Analysis.Ratio(p), "KDA ratio" });
             t.Add(new[] { Analysis.N(p.Cur(St.Damage) * 60.0 / m.Dur), "Damage / min" });
             t.Add(new[] { Analysis.Clock(Analysis.DeadTime(m, p)), "Time dead" });
             double acc = Analysis.Accuracy(p);
             if (acc >= 0) t.Add(new[] { Analysis.Pct(acc), "Accuracy" });
-            float x = W - Pad - 18 - t.Count * 104;
+            float x = W - Pad - 16 - t.Count * 104;
             foreach (var v in t)
             {
                 if (v != t[0]) Box(x + 16, y + 24, 1, H - 48, 0, Theme.Line);
@@ -451,9 +479,7 @@ namespace DeadlockReport
             Tips(bad, x2, y, half, "Work on", false, true);
             if (extra)
             {
-                string t = "All " + all.Count + " tips  →"; float tw = Width(t, 12.5f, true);
-                Text(t, x2 + half - 16, y + 22, 12.5f, true, Theme.Accent, 1);
-                Hot(x2 + half - 24 - tw, y + 8, tw + 16, 28, null, more);
+                Link("All " + all.Count + " tips  →", x2 + half - 18, y + 26, more, null, 1);
             }
             return y + h;
         }
@@ -461,8 +487,8 @@ namespace DeadlockReport
         float Tips(List<Insight> l, float x, float y, float w, string head, bool good, bool draw)
         {
             float y0 = y, tx = x + 42, tw = w - 58;
-            if (draw) Text(head, x + 16, y + 22, 14, true, Theme.Ink);
-            y += 42;
+            if (draw) Text(head, x + 16, y + 26, 15.5f, true, Theme.Ink);
+            y += 48;
             if (l.Count == 0) { if (draw) Text(good ? "Nothing stood out from the rest of the lobby." : "Nothing to flag: strong across the board.", x + 16, y + 8, 13, false, Theme.Dim); return y + 30 - y0; }
             foreach (var i in l)
             {
@@ -495,7 +521,7 @@ namespace DeadlockReport
             var va = ts.Select(q => p.At(field, q)).ToList(); var vb = ts.Select(q => vs.Average(z => z.At(field, q))).ToList();
             const float H = 236;
             Card(y, H);
-            Text(title, Pad + 16, y + 22, 14, true, Theme.Ink);
+            Text(title, Pad + 16, y + 25, 15.5f, true, Theme.Ink);
             float lx = W - Pad - 16 - Width(b, 12, false); Text(b, lx, y + 22, 12, false, Theme.Dim); Box(lx - 22, y + 21, 16, 2, 0, Theme.Compare);
             lx -= 44 + Width(a, 12, false); Text(a, lx, y + 22, 12, false, Theme.Dim); Box(lx - 22, y + 21, 16, 2, 0, Theme.Accent);
 
@@ -535,13 +561,13 @@ namespace DeadlockReport
             if (l.Count == 0) return y;
             const float sz = 44, gap = 8;
             int per = (int)((W - 2 * Pad - 32 + gap) / (sz + gap)), rows = (l.Count + per - 1) / per;
-            float h = 42 + rows * (sz + gap) + 8;
+            float h = 48 + rows * (sz + gap) + 8;
             Card(y, h);
-            Text("Final build, in purchase order", Pad + 16, y + 22, 14, true, Theme.Ink);
+            Text("Final build, in the order you bought it", Pad + 16, y + 25, 15.5f, true, Theme.Ink);
             if (live && !Still) Text("Hover an item for when it was bought", W - Pad - 16, y + 22, 11.5f, false, Theme.Dim, 1);
             for (int i = 0; i < l.Count; i++)
             {
-                float x = Pad + 16 + i % per * (sz + gap), iy = y + 42 + i / per * (sz + gap);
+                float x = Pad + 16 + i % per * (sz + gap), iy = y + 48 + i / per * (sz + gap);
                 string n = Assets.Item(l[i].Id);
                 Icon(Assets.ItemIcon(l[i].Id), x, iy, sz, n);
                 Hot(x, iy, sz, sz, n + "\nBought at " + Analysis.Clock(l[i].T), null);
@@ -551,8 +577,8 @@ namespace DeadlockReport
 
         // ---- item impact ----
         float WrapH(string s, float w, float px) { return g.MeasureString(s, F(px, false), new SizeF(w, 1000), StringFormat.GenericTypographic).Height; }
-        static Color[] SlotColors { get { return new[] { Theme.Compare, Theme.Win, Theme.Accent }; } }
-        static Color[] DamageColors { get { return new[] { Theme.Compare, Theme.Accent, Theme.Dim }; } }
+        static Color[] SlotColors { get { return Theme.Slots; } }
+        static Color[] DamageColors { get { return new[] { Theme.Slots[0], Theme.Slots[2], Theme.Dim }; } }
 
         /// <summary>A bar split into parts, with a 2 px gap between parts.</summary>
         void Split(float x, float y, float w, float h, double[] v, Color[] c)
@@ -619,9 +645,9 @@ namespace DeadlockReport
             if (r.Matrix && r.Foes.Count > 0) y = Answers(r, y) + Theme.Gap;
 
             float cw = (W - 2 * Pad - Theme.Gap) / 2, tw = cw - 32;
-            Text("Item by item", Pad + 4, y + 10, 14, true, Theme.Ink);
-            if (!Still) Text("Hover an item or a number for details", W - Pad - 4, y + 10, 11.5f, false, Theme.Dim, 1);
-            y += 30;
+            Text("Item by item", Pad + 2, y + 12, 20, true, Theme.Ink);
+            if (!Still) Text("Hover an item or a number for details", W - Pad - 4, y + 13, 12.5f, false, Theme.Dim, 1);
+            y += 38;
             for (int i = 0; i < r.Items.Count; i += 2)
             {
                 float rowH = 0;
@@ -635,7 +661,7 @@ namespace DeadlockReport
         /// <summary>Where the souls went and what the damage came from, beside the build's pros and cons.</summary>
         float BuildFit(BuildReport r, float y)
         {
-            float lx = Pad + 20, lw = 410, rx = lx + lw + 36, rw = W - Pad - 20 - rx;
+            float lx = Pad + 16, lw = 414, rx = lx + lw + 36, rw = W - Pad - 20 - rx;
             float lh = 52 + 96 + (r.Matrix ? 2 * 74 : 0);
             float rh = TwoLists(null, r.Pros, null, r.Cons, rx, y + 52, rw, false) - y;
             float h = Math.Max(lh, rh) + 6;
@@ -701,21 +727,29 @@ namespace DeadlockReport
             {
                 float a = X(w.A) + 3, b = X(w.B) - 3, top2 = Y(w.Ratio);
                 Color c = w == spikeWin ? Theme.Win : Theme.Accent;
-                Box(a, top2, Math.Max(2, b - a), py0 - top2, Math.Min(4, (b - a) / 2), Theme.Mix(Theme.Card, c, .75));
-                if (b - a >= 36) Text(w.Ratio.ToString("0.0") + "×", (a + b) / 2, top2 - 10, 11.5f, true, Theme.Soft, 0);
+                float bh = py0 - top2, bw = Math.Max(2, b - a);
+                if (bh > 1) using (var fill = new LinearGradientBrush(new RectangleF(a, top2 - 1, bw, bh + 2), Theme.Mix(Theme.Card, c, .62), Theme.Mix(Theme.Card, c, .2), 90f)) using (var bar = Ui.Round(new RectangleF(a, top2, bw, bh), Math.Min(Math.Min(6, R), Math.Min(bw, bh) / 2))) g.FillPath(fill, bar);
+                Box(a, top2, bw, 2.5f, 1.2f, c);
                 string tip = Analysis.Clock(w.A) + " – " + Analysis.Clock(w.B) + "\nYour hero damage: " + Analysis.N(w.Mine) + "\nLobby average: " + Analysis.N(w.Lobby) + "\nThat is " + w.Ratio.ToString("0.00") + "× the lobby"
                     + (w.Bought.Count > 0 ? "\n\nFirst stretch with: " + string.Join(", ", w.Bought.Select(z => z.Info.Name).ToArray()) : "")
                     + (w == spikeWin ? "\n\nYour biggest power spike." : "");
                 Hot(a, py1 - 10, b - a, ph + 10, tip, null);
             }
             using (var pen = new Pen(Theme.Compare, 1.5f) { DashStyle = DashStyle.Dash }) g.DrawLine(pen, x0, Y(1), x1, Y(1));
+            foreach (var w in r.Windows)
+            {
+                // the number sits on its bar, or inside it when the lobby line runs through that spot
+                float a = X(w.A) + 3, b = X(w.B) - 3, ly = Y(w.Ratio) - 11; if (b - a < 36) continue;
+                if (Math.Abs(ly - Y(1)) < 10) ly = py0 - Y(w.Ratio) > 30 ? Y(w.Ratio) + 13 : Y(1) - 11;
+                Text(w.Ratio.ToString("0.0") + "×", (a + b) / 2, ly, 12.5f, true, w == spikeWin ? Theme.Win : Theme.Ink, 0);
+            }
             int every = m.Dur > 1800 ? 600 : m.Dur > 900 ? 300 : 120;
             for (int t = 0; t <= m.Dur; t += every) Text(t / 60 + ":00", X(t), py0 + 14, 11.5f, false, Theme.Dim, 0);
             float iy = py0 + 30;
             foreach (var kv in place)
             {
                 var l = kv.Key; float cx = X(l.Buy.T), ty = iy + kv.Value * (IS + 4);
-                VLine(cx, py0 + 1, ty, Theme.Line);
+                if (kv.Value == 0) VLine(cx, py0 + 1, py0 + 6, Theme.Axis);
                 Icon(Assets.ItemIcon(l.Info.Id), cx - IS / 2, ty, IS, l.Info.Name);
                 if (l == r.BestSpike) using (var pen = new Pen(Theme.Win, 2)) using (var path = Ui.Round(new RectangleF(cx - IS / 2 - 1, ty - 1, IS + 2, IS + 2), Math.Min(R * .6f, 7))) g.DrawPath(pen, path);
                 Hot(cx - IS / 2, ty, IS, IS, l.Info.Name + " at " + Analysis.Clock(l.Buy.T) + (l.HasSpike ? "\nYour damage: " + l.Before.ToString("0.0") + "× the lobby before, " + l.After.ToString("0.0") + "× after" : ""), null);
@@ -744,7 +778,7 @@ namespace DeadlockReport
             {
                 float mid = ry + rowH / 2;
                 HLine(tx, tx + tw, ry, Theme.Line);
-                Icon(Assets.HeroIcon(f.P.Hero), tx, mid - 15, 30, f.Name, false);
+                Face(f.P.Hero, tx, mid - 15, 30);
                 Text(f.Name, tx + 40, mid, 13.5f, true, Theme.Ink, -1, 140);
                 for (int k = 0; k < 2; k++)
                 {
@@ -784,7 +818,7 @@ namespace DeadlockReport
         {
             var it = l.Info; int si = it.SlotIndex;
             Panel(x, y, w, h);
-            if (si >= 0) Box(x + 1, y + 16, 3, 44, 1.5f, SlotColors[si]);
+            if (si >= 0) Box(x + 13, y + 13, 50, 50, Math.Min(R * .8f, 13), Theme.Mix(Theme.Card, SlotColors[si], .55));
             Icon(Assets.ItemIcon(it.Id), x + 16, y + 16, 44, it.Name);
             Color tc = l.Verdict > 0 ? Theme.Win : l.Verdict < 0 ? Theme.Loss : l.Measured ? Theme.Accent : Theme.Dim;
             string tag = l.Tag.Length > 0 ? l.Tag : "Stats";
@@ -796,7 +830,7 @@ namespace DeadlockReport
             Hot(x, y, w, 70, Items.Tip(l), null);
 
             // four numbers
-            float cy = y + 76, cellW = (w - 32) / 4;
+            int from = l.Output > 0 || l.PerK > 0 ? 0 : 2; float cy = y + 76, cellW = (w - 32) / (4 - from);     // items the game doesn't measure skip the two output numbers
             Box(x + 16, cy, w - 32, 42, Math.Min(R * .7f, 8), Theme.Raised);
             var cells = new[]
             {
@@ -805,10 +839,9 @@ namespace DeadlockReport
                 new[] { "After buying", l.HasSpike ? (l.Spike >= 0 ? "+" : "") + l.Spike.ToString("0.0") + "×" : "–", l.HasSpike ? "Your hero damage against the lobby went from " + l.Before.ToString("0.00") + "× in the stretch before buying it to " + l.After.ToString("0.00") + "× in the stretch after" + (l.With.Count > 0 ? ", bought together with " + string.Join(", ", l.With.ToArray()) : "") + "." : "No full stretch before and after this purchase to compare." },
                 new[] { "Your record", l.RecW + l.RecL > 0 ? l.RecW + "–" + l.RecL : "–", "Your wins and losses in saved matches where this item was in your final build." }
             };
-            for (int i = 0; i < 4; i++)
+            for (int i = from; i < 4; i++)
             {
-                float ccx = x + 16 + i * cellW;
-                if (i > 0) VLine(ccx, cy + 9, cy + 33, Theme.Line);
+                float ccx = x + 16 + (i - from) * cellW;
                 Text(cells[i][0], ccx + 12, cy + 13, 11, false, Theme.Dim);
                 Color vc = Theme.Ink;
                 if (i == 2 && l.HasSpike) vc = l.Spike >= .2 ? Theme.Win : l.Spike <= -.25 ? Theme.Loss : Theme.Ink;
@@ -863,9 +896,7 @@ namespace DeadlockReport
             Header(Pad, y, W - 2 * Pad, "Your build", null);
             if (open != null)
             {
-                string link = "See how every item played  →"; float lw = Width(link, 12.5f, true);
-                Text(link, W - Pad - 16, y + 23, 12.5f, true, Theme.Accent, 1);
-                Hot(W - Pad - 16 - lw - 6, y + 8, lw + 12, 30, "Open the Build & items tab", open);
+                Link("See how every item played  →", W - Pad - 16, y + 26, open, "Open the Build & items tab", 1);
             }
             float ix = Pad + 16, iy = y + 58; const float IS = 30;
             int fit = (int)((380 + 4) / (IS + 4));
@@ -904,7 +935,7 @@ namespace DeadlockReport
             const float RowH = 44;
             float h = 46 + 30 + rec.Count * RowH + 10;
             Card(y, h);
-            Header(Pad, y, W - 2 * Pad, "Items you build", "Final builds in these matches · output compared with everyone else's builds of the same item");
+            Header(Pad, y, W - 2 * Pad, "Items you build", "Output is compared with everyone else's builds of the same item");
             float x0 = Pad + 16, x1 = W - Pad - 16;
             float[] cx = { x0 + 420, x0 + 500, x0 + 590, x0 + 690, x1 - 140, x1 };
             string[] heads = { "Games", "Record", "Win rate", "Bought at", "Output / min", "vs usual" };
@@ -915,9 +946,9 @@ namespace DeadlockReport
                 float mid = ry + RowH / 2;
                 HLine(x0, x1, ry, Theme.Line);
                 int si = x.Info.SlotIndex;
-                if (si >= 0) Box(x0, mid - 13, 3, 26, 1.5f, SlotColors[si]);
-                Icon(Assets.ItemIcon(x.Info.Id), x0 + 10, mid - 15, 30, x.Info.Name);
-                Text(x.Info.Name, x0 + 52, mid, 13.5f, true, Theme.Ink, -1, 300);
+                if (si >= 0) Box(x0, mid - 18, 36, 36, Math.Min(R * .7f, 10), Theme.Mix(Theme.Card, SlotColors[si], .55));
+                Icon(Assets.ItemIcon(x.Info.Id), x0 + 2, mid - 16, 32, x.Info.Name);
+                Text(x.Info.Name, x0 + 50, mid, 13.5f, true, Theme.Ink, -1, 300);
                 Text(x.Games.ToString(), cx[0], mid, 13, false, Theme.Soft, 1);
                 Text(x.W + "–" + x.L, cx[1], mid, 13, true, x.W > x.L ? Theme.Win : x.W < x.L ? Theme.Loss : Theme.Ink, 1);
                 Text(x.W + x.L == 0 ? "–" : Analysis.Pct(x.Rate), cx[2], mid, 13, false, Theme.Soft, 1);
@@ -968,39 +999,19 @@ namespace DeadlockReport
             double imp = ps.Average(p => p.Score);
 
             if (st.Page == HeroPageIndex && changed == null) return HeroPage(s, ms, y, st, null, open) + Pad;      // the picture starts with the hero
-            // header
-            const float H = 132;
-            Card(y, H);
-            var fav = ps.GroupBy(p => p.Hero).OrderByDescending(q => q.Count()).First().Key;
-            Icon(Assets.HeroIcon(fav), Pad + 20, y + 20, 92, Assets.Hero(fav));
-            Text(s.NameOf(ps[0]) ?? "Your overview", Pad + 132, y + 50, 28, true, Theme.Ink, -1, 330);
-            Text(n + " match" + (n == 1 ? "" : "es") + "  ·  " + ModeLabel(mode) + "  ·  " + (period == "session" ? ms[n - 1].Start.ToString("ddd d MMM") : ms[n - 1].Start.ToString("d MMM") + " – " + ms[0].Start.ToString("d MMM yyyy")), Pad + 132, y + 86, 13.5f, false, Theme.Dim, -1, 330);
-            var big = new[]
+            string span = period == "session" ? ms[n - 1].Start.ToString("ddd d MMM") : ms[n - 1].Start.ToString("d MMM") + " – " + ms[0].Start.ToString("d MMM yyyy"), what = n + " match" + (n == 1 ? "" : "es") + "  ·  " + ModeLabel(mode) + "  ·  " + span;
+            if (changed == null || st.Page == 0) y = Masthead(s.NameOf(ps[0]) ?? "Your overview", what, ms, ps, wins, losses, y) + Theme.Gap;
+            else
             {
-                new[] { wins + "–" + losses, "Record", "Wins and losses" + (n - wins - losses > 0 ? ", plus " + (n - wins - losses) + " without a result" : "") + "." },
-                new[] { wins + losses == 0 ? "–" : Analysis.Pct(wins / (double)(wins + losses)), "Win rate", null },
-                new[] { Analysis.Grade(imp) + " " + imp.ToString("0"), "Avg grade", "Average impact across these matches. 50 is the lobby average." },
-                new[] { (ps.Sum(p => p.K + p.A) / (double)Math.Max(1, ps.Sum(p => p.D))).ToString("0.0"), "KDA ratio", "(Kills + assists) ÷ deaths, over all these matches." }
-            };
-            float bx = W - Pad - 20 - big.Length * 118;
-            for (int i = 0; i < big.Length; i++, bx += 118)
-            {
-                if (i > 0) VLine(bx + 14, y + 36, y + H - 36, Theme.Line);
-                Color vc = i == 2 ? GradeColor(imp) : i == 1 && wins + losses > 0 ? (wins >= losses ? Theme.Win : Theme.Loss) : Theme.Ink;
-                Text(big[i][0], bx + 118, y + 56, 27, true, vc, 1);
-                Text(big[i][1], bx + 118, y + 86, 12.5f, false, Theme.Dim, 1);
-                if (big[i][2] != null) Hot(bx + 20, y + 30, 98, H - 60, big[i][2], null);
+                Text(HomeNames[st.Page], Pad + 2, y + 18, 32, true, Theme.Ink); Text(pageNotes[st.Page], Pad + 3, y + 50, 14, false, Theme.Dim); y += 66 + Theme.Gap;
             }
-            y += H + Theme.Gap;
-
-            if (changed != null) y = TabStrip(y, HomeNames, st.Page, i => { st.Page = i; changed(); }) + Theme.Gap;
             if (changed != null && st.Page == GuidePageIndex) return GuidePage(y) + Pad;
             // mode and time filters, on one line when they fit
             if (changed != null)
             {
                 var keys = new[] { "all" }.Concat(modes).ToList(); var names = keys.Select(k => ModeLabel(k) + "  " + Mine(s, new OverviewState { Mode = k, Period = period }).Count).ToList();
                 var times = periods.Where(k => { int c = InPeriod(inMode, k).Count; return k == "all" || c > 0 && c < inMode.Count; }).ToList(); var tn = times.Select(k => PeriodLabel(k)).ToList();
-                Func<List<string>, float, float> wide = (l, px) => l.Sum(q => Width(q, px, true) + 28) + 8 * (l.Count - 1); bool both = modes.Count > 1 && times.Count > 1, line = both && wide(names, 13) + wide(tn, 13) + 24 <= W - 2 * Pad; float top = y;
+                Func<List<string>, float, float> wide = PillsW; bool both = modes.Count > 1 && times.Count > 1, line = both && wide(names, 13) + wide(tn, 13) + 24 <= W - 2 * Pad; float top = y;
                 if (modes.Count > 1) y = Pills(Pad, y, names, keys.IndexOf(mode), i => { st.Mode = keys[i]; changed(); }, 13) + (both && !line ? 8 : Theme.Gap);
                 if (times.Count > 1) y = Pills(Pad, line ? top : y, tn, Math.Max(0, times.IndexOf(period)), i => { st.Period = times[i]; changed(); }, 13, 34, line ? 1 : -1, W - Pad) + Theme.Gap;
             }
@@ -1038,14 +1049,14 @@ namespace DeadlockReport
             {
                 bool good = side == 0; var top = habits.Where(q => q.Good == good).Take(6).ToList(); float bx2 = Pad + side * (half + Theme.Gap);
                 Panel(bx2, y, half, h);
-                Header(bx2, y, half, good ? "Strengths that keep showing up" : "Keeps coming up", good || changed == null ? null : "click one to make it your focus");
+                Header(bx2, y, half, good ? "What keeps going well" : "What keeps going wrong", good || changed == null ? null : "Click one to make it your focus");
                 float ty = y + 64;
                 if (top.Count == 0) Text("No repeated pattern yet.", bx2 + 16, ty, 13, false, Theme.Dim);
                 foreach (var q in top)
                 {
                     string key = q.Key, count = q.Games + " of " + q.Of + (q.Where == "games" ? "" : " Standard"); var a = HeroReport.Advice(key, good);
-                    Text(Label(key, good), bx2 + 16, ty, 13.5f, !good && key == Focus.Key && changed != null, Theme.Ink, -1, half - 260);
-                    Box(bx2 + half - 226, ty - 4, 100, 8, 4, Theme.Raised); Box(bx2 + half - 226, ty - 4, Math.Max(8, 100f * q.Games / q.Of), 8, 4, good ? Theme.Win : Theme.Award);
+                    Text(Label(key, good), bx2 + 16, ty, 13.5f, !good && key == Focus.Key && changed != null, Theme.Ink, -1, half - 268);
+                    Box(bx2 + half - 236, ty - 4, 100, 8, 4, Theme.Raised); Box(bx2 + half - 236, ty - 4, Math.Max(8, 100f * q.Games / q.Of), 8, 4, good ? Theme.Win : Theme.Award);
                     Text(count, bx2 + half - 16, ty, Fit(count, 13, false, 104), false, Theme.Dim, 1);
                     Hot(bx2, ty - 14, half, 28, a[0] + (a[1] == "" ? "" : "\nTry: " + a[1]) + "\nRecord when it happened: " + q.W + "–" + q.L, good || changed == null ? (Action)null : () => { Focus.Set(key); changed(); });
                     ty += 30;
@@ -1056,46 +1067,57 @@ namespace DeadlockReport
 
         /// <summary>The largest size up to px at which the text fits the width.</summary>
         float Fit(string s, float px, bool bold, float w) { while (px > 7 && Width(s, px, bold) > w) px -= .25f; return px; }
-        float CapsW(string t, float px) { return t.ToUpperInvariant().Sum(ch => (ch == ' ' ? px * .45f : Width(ch.ToString(), px, true)) + 1.1f); }
-        /// <summary>Spaced capitals for card titles. Returns the width drawn.</summary>
-        float Caps(string t, float x, float y, float px, Color c, int align = -1)
-        {
-            t = t.ToUpperInvariant(); const float track = 1.1f;
-            Func<char, float> cw = ch => ch == ' ' ? px * .45f : Width(ch.ToString(), px, true);   // typographic width of a space is 0
-            float w = t.Sum(ch => cw(ch) + track) - track;
-            if (align == 1) x -= w; else if (align == 0) x -= w / 2;
-            foreach (char ch in t) { if (ch != ' ') Text(ch.ToString(), x, y, px, true, c); x += cw(ch) + track; }
-            return w;
-        }
-        /// <summary>Card title with a hairline under it; content starts 46 below y.</summary>
+        /// <summary>Card title. Content starts 46 below y.</summary>
         void Header(float x, float y, float w, string t, string note = null)
         {
-            float tw = Caps(t, x + 16, y + 23, 11.5f, Theme.Soft);
-            if (note != null) Text(note, x + w - 16, y + 23, Fit(note, 11, false, w - tw - 44), false, Theme.Dim, 1);
-            HLine(x + 1, x + w - 1, y + 44, Theme.Line);
+            Text(t, x + 16, y + 26, 15.5f, true, Theme.Ink); float tw = Width(t, 15.5f, true); if (!string.IsNullOrEmpty(note)) note = char.ToUpper(note[0]) + note.Substring(1);
+            if (note != null) Text(note, x + w - 16, y + 27, Fit(note, 12, false, w - tw - 56), false, Theme.Dim, 1);
         }
-        /// <summary>A row of rounded choices; the chosen one is filled with the accent.</summary>
+        /// <summary>A row of choices on one track; the chosen one is raised. align 1 puts its right edge at right.</summary>
         float Pills(float x, float y, List<string> names, int on, Action<int> pick, float px = 12, float h = 34, int align = -1, float right = 0)
         {
-            float total = names.Sum(t => Width(t, px, true) + 28) + 8 * (names.Count - 1);
-            if (align == 1) x = right - total;
+            float total = PillsW(names, px); if (align == 1) x = right - total;
+            Box(x, y, total, h, Math.Min(h / 2, R * .75f), Theme.Dark ? Theme.Card : Theme.Mix(Theme.Page, Theme.Ink, .07)); x += 3;
             for (int i = 0; i < names.Count; i++)
             {
-                int k = i; float w = Width(names[i], px, true) + 28; bool sel = i == on;
-                Box(x, y, w, h, Math.Min(h / 2, R + 4), sel ? Theme.Accent : Theme.Card);
-                if (!sel) using (var p = Ui.Round(new RectangleF(x + .5f, y + .5f, w - 1, h - 1), Math.Min(h / 2, R + 4))) using (var pen = new Pen(Theme.Axis, 1)) g.DrawPath(pen, p);
-                Text(names[i], x + w / 2, y + h / 2, px, true, sel ? Theme.OnAccent : Theme.Soft, 0);
-                if (pick != null) Hot(x, y, w, h, null, () => pick(k));
-                x += w + 8;
+                int k = i; float w = Width(names[i], px, true) + 26; bool sel = i == on; float rr = Math.Max(0, Math.Min(h / 2, R * .75f) - 2);
+                if (sel) Box(x, y + 3, w, h - 6, rr, Theme.Dark ? Theme.Mix(Theme.Card, Theme.Ink, .15) : Theme.Card);
+                Text(names[i], x + w / 2, y + h / 2, px, sel, sel ? Theme.Ink : Theme.Dim, 0);
+                if (pick != null) Hot(x, y + 3, w, h - 6, null, () => pick(k), rr);
+                x += w;
             }
             return y + h;
+        }
+        float PillsW(List<string> names, float px) { return names.Sum(t => Width(t, px, true) + 26) + 6; }
+
+        static readonly string[] pageNotes = { "", "One hero at a time: what you do well, what to fix, and what every number means.", "Who you win with, and which enemy heroes give you trouble.", "Your best number for everything, and the match behind it.", "Every grade, number and mistake the app talks about, in plain words." };
+
+        /// <summary>Your name and totals, with the hero you play most.</summary>
+        float Masthead(string name, string what, List<Match> ms, List<Player> ps, int wins, int losses, float y)
+        {
+            const float H = 196; var card = new RectangleF(Pad, y, W - 2 * Pad, H); int fav = ps.GroupBy(p => p.Hero).OrderByDescending(q => q.Count()).First().Key; Color hue = Assets.Hue(fav); double imp = ps.Average(p => p.Score); int n = ms.Count;
+            Card(y, H); Wash(card, hue, Theme.Dark ? 40 : 40); float right = W - Pad - 34; Rays(card, right - 84, y + H * .55f, 350, hue, Theme.Dark ? 62 : 60); Bust(fav, 'c', right, y + H, H + 14);
+            float tx = Pad + 28; Text(what, tx, y + 34, 13.5f, false, Theme.Soft, -1, 620); Text(name, tx - 2, y + 78, Fit(name, 46, true, 600), true, Theme.Ink);
+            var big = new[]
+            {
+                new[] { wins + "–" + losses, "Record", "Wins and losses" + (n - wins - losses > 0 ? ", plus " + (n - wins - losses) + " without a result" : "") + "." },
+                new[] { wins + losses == 0 ? "–" : Analysis.Pct(wins / (double)(wins + losses)), "Win rate", "Share of these matches you won." },
+                new[] { Analysis.Grade(imp) + " " + imp.ToString("0"), "Average grade", "Average impact across these matches. 50 is the lobby average." },
+                new[] { (ps.Sum(p => p.K + p.A) / (double)Math.Max(1, ps.Sum(p => p.D))).ToString("0.0"), "KDA ratio", "(Kills + assists) ÷ deaths, over all these matches." }
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                float x = tx + i * 146; Color c = i == 2 ? GradeColor(imp) : i == 1 && wins + losses > 0 ? (wins >= losses ? Theme.Win : Theme.Loss) : Theme.Ink;
+                Text(big[i][0], x, y + 136, 30, true, c); Text(big[i][1], x, y + 164, 13, false, Theme.Soft); Hot(x - 6, y + 114, 136, 62, big[i][2], null);
+            }
+            return y + H;
         }
 
         // ---- playstyle ----
         /// <summary>Six roles, each your average against the rest of the lobby: the dashed ring is the lobby average.</summary>
         void Radar(List<Match> ms, List<Player> ps, float x, float y, float w, float h)
         {
-            Header(x, y, w, "Playstyle", "dashed ring = lobby avg");
+            Header(x, y, w, "Playstyle", "Dashed: lobby average");
             Func<Match, Player, Func<Player, double>, double, double> rel = (m, p, get, k) =>
             {
                 double avg = m.Players.Where(q => q != p).Select(get).DefaultIfEmpty(0).Average();
@@ -1126,24 +1148,25 @@ namespace DeadlockReport
 
             float cx = x + w / 2, cy = y + 46 + (h - 46) / 2 + 4, rad = Math.Min(w / 2 - 92, (h - 46) / 2 - 42);
             Func<int, float, PointF> P = (i, r) => { double a = -Math.PI / 2 + i * Math.PI / 3; return new PointF(cx + (float)Math.Cos(a) * rad * r, cy + (float)Math.Sin(a) * rad * r); };
-            foreach (float ring in new[] { .25f, .5f, .75f, 1f })
-                using (var pen = new Pen(ring == .5f ? Theme.Axis : Theme.Line, 1) { DashStyle = ring == .5f ? DashStyle.Dash : DashStyle.Solid })
+            using (var b = new SolidBrush(Theme.Mix(Theme.Card, Theme.Ink, .025))) g.FillPolygon(b, Enumerable.Range(0, 6).Select(i => P(i, 1)).ToArray());
+            foreach (float ring in new[] { .5f, 1f })
+                using (var pen = new Pen(ring == .5f ? Theme.Dim : Theme.Line, 1) { DashStyle = ring == .5f ? DashStyle.Dash : DashStyle.Solid })
                     g.DrawPolygon(pen, Enumerable.Range(0, 6).Select(i => P(i, ring)).ToArray());
             using (var pen = new Pen(Theme.Line, 1)) for (int i = 0; i < 6; i++) g.DrawLine(pen, cx, cy, P(i, 1).X, P(i, 1).Y);
             var shape = Enumerable.Range(0, 6).Select(i => P(i, v[i])).ToArray();
-            using (var b = new SolidBrush(Color.FromArgb(80, Theme.Accent))) g.FillPolygon(b, shape);
+            using (var b = new SolidBrush(Color.FromArgb(46, Theme.Accent))) g.FillPolygon(b, shape);
             using (var pen = new Pen(Theme.Accent, 2) { LineJoin = LineJoin.Round }) g.DrawPolygon(pen, shape);
             foreach (var pt in shape) { Box(pt.X - 4, pt.Y - 4, 8, 8, 4, Theme.Card); Box(pt.X - 2.5f, pt.Y - 2.5f, 5, 5, 2.5f, Theme.Accent); }
-            float cp = 10.5f;                                   // one size for all six labels, small enough for the longest
-            foreach (int i in new[] { 1, 2, 4, 5 }) { float room = w / 2 - 8 - Math.Abs(P(i, 1.2f).X - cx); while (cp > 7 && CapsW(names[i], cp) > room) cp -= .25f; }
+            float cp = 13;                                   // one size for all six labels, small enough for the longest
+            foreach (int i in new[] { 1, 2, 4, 5 }) { float room = w / 2 - 8 - Math.Abs(P(i, 1.2f).X - cx); while (cp > 7 && Width(names[i], cp, true) > room) cp -= .25f; }
             for (int i = 0; i < 6; i++)
             {
                 var at = P(i, 1.2f); int al = Math.Abs(at.X - cx) < 4 ? 0 : at.X < cx ? 1 : -1;
                 float ly = at.Y + (i == 0 ? -8 : i == 3 ? 8 : 0);
-                Caps(names[i], at.X, ly - 6, cp, i == best ? Theme.Accent : Theme.Soft, al);
+                Text(names[i], at.X, ly - 7, cp, true, i == best ? Theme.Ink : Theme.Soft, al);
                 string val = ratio[i].ToString("0.0") + "×";
-                Text(val, at.X, ly + 9, 11, false, Theme.Dim, al);
-                float lw = Width(names[i].ToUpperInvariant(), 10.5f, true) + 12;
+                Text(val, at.X, ly + 10, 12.5f, i == best, i == best ? Theme.Win : Theme.Dim, al);
+                float lw = Width(names[i], cp, true) + 12;
                 Hot(al == 0 ? at.X - lw / 2 : al == 1 ? at.X - lw : at.X, ly - 16, lw, 34, names[i] + ": " + val + " the lobby average\n" + help[i], null);
             }
         }
@@ -1151,7 +1174,7 @@ namespace DeadlockReport
         // ---- net wins ----
         void History(List<Match> ms, List<Player> ps, float x, float y, float w, float h, Action<Match> open)
         {
-            Header(x, y, w, "Win / loss history");
+            Header(x, y, w, "Wins and losses");
             int n = ms.Count;
             var res = Enumerable.Range(0, n).Select(i => { var r = ms[n - 1 - i].Won(ps[n - 1 - i].Team); return r == null ? 0 : r.Value ? 1 : -1; }).ToList();   // oldest first
             var cum = new List<int> { 0 }; foreach (int r in res) cum.Add(cum[cum.Count - 1] + r);
@@ -1161,16 +1184,16 @@ namespace DeadlockReport
             int lastN = Math.Min(10, n), recent = res.Skip(n - lastN).Sum();
 
             // figures
-            Text((net > 0 ? "+" : "") + net, x + w - 18, y + 23, 22, true, net > 0 ? Theme.Win : net < 0 ? Theme.Loss : Theme.Ink, 1);
-            Text("net wins", x + w - 26 - Width((net > 0 ? "+" : "") + net, 22, true), y + 24, 12, false, Theme.Dim, 1);
-            float fx = x + 16, fy = y + 66;
+            Text((net > 0 ? "+" : "") + net, x + w - 16, y + 28, 26, true, net > 0 ? Theme.Win : net < 0 ? Theme.Loss : Theme.Ink, 1);
+            Text("Net wins", x + w - 26 - Width((net > 0 ? "+" : "") + net, 26, true), y + 28, 12.5f, false, Theme.Dim, 1);
+            float fx = x + 16, fy = y + 60;
             Action<string, string, Color, string> fig = (label, val, c, tip) =>
             {
                 Text(label, fx, fy, 12, false, Theme.Dim); float lw = Width(label, 12, false);
                 Text(val, fx + lw + 6, fy, 12.5f, true, c); float vw = Width(val, 12.5f, true);
                 Hot(fx - 4, fy - 12, lw + vw + 14, 24, tip, null); fx += lw + vw + 26;
             };
-            fig("Last " + lastN, (recent > 0 ? "+" : "") + recent, recent > 0 ? Theme.Win : recent < 0 ? Theme.Loss : Theme.Ink, "Net wins over your last " + lastN + " matches.");
+            int rw = res.Skip(n - lastN).Count(v => v > 0), rl = res.Skip(n - lastN).Count(v => v < 0); fig("Last " + lastN, rw + "–" + rl, recent > 0 ? Theme.Win : recent < 0 ? Theme.Loss : Theme.Ink, "Wins and losses in your last " + lastN + " matches.");
             fig("Best win streak", ws.Item1 + "W", ws.Item1 > 0 ? Theme.Win : Theme.Ink, "Most wins in a row.");
             fig("Worst loss streak", ls.Item1 + "L", ls.Item1 > 0 ? Theme.Loss : Theme.Ink, "Most losses in a row.");
 
@@ -1178,25 +1201,24 @@ namespace DeadlockReport
             int lo = Math.Min(0, cum.Min()), hi = Math.Max(0, cum.Max());
             int step = Math.Max(1, (int)Math.Ceiling((hi - lo + 2) / 4.0)); foreach (int k in new[] { 1, 2, 5, 10, 20, 50 }) if (k >= step) { step = k; break; }
             int top = (int)Math.Ceiling((hi + .5) / step) * step, bot = (int)Math.Floor((lo - .5) / step) * step;
-            float x0 = x + 44, x1 = x + w - 20, y0 = y + h - 38, y1 = y + 94;
+            float x0 = x + 50, x1 = x + w - 22, y0 = y + h - 40, y1 = y + 90;
             Func<int, float> X = i => x0 + (x1 - x0) * i / Math.Max(1, n);
             Func<double, float> Y = v => y0 - (float)((v - bot) / (double)(top - bot)) * (y0 - y1);
             foreach (var band in new[] { new { S = ws, C = Theme.Win, T = "W" }, new { S = ls, C = Theme.Loss, T = "L" } })
                 if (band.S.Item1 >= 2)
                 {
                     float bx0 = X(band.S.Item2 + 1 - band.S.Item1), bx1 = X(band.S.Item2 + 1);
-                    Box(bx0, y1, bx1 - bx0, y0 - y1, 0, Color.FromArgb(34, band.C));
-                    using (var pen = new Pen(Color.FromArgb(120, band.C), 1) { DashStyle = DashStyle.Dash }) { g.DrawLine(pen, bx0, y1, bx0, y0); g.DrawLine(pen, bx1, y1, bx1, y0); }
-                    Text(band.S.Item1 + band.T, (bx0 + bx1) / 2, y1 + 10, 11, true, band.C, 0);
+                    using (var pb = Ui.Round(new RectangleF(bx0, y1, bx1 - bx0, y0 - y1), Math.Min(8, R))) using (var gb = new LinearGradientBrush(new RectangleF(bx0, y1 - 1, bx1 - bx0, y0 - y1 + 2), Color.FromArgb(48, band.C), Color.FromArgb(6, band.C), 90f)) g.FillPath(gb, pb);
+                    Text(band.S.Item1 + band.T, (bx0 + bx1) / 2, y1 + 13, 12, true, band.C, 0);
                 }
             for (int v = bot; v <= top; v += step)
             {
-                if (v == 0) HLine(x0, x1, Y(v), Theme.Axis); else using (var pen = new Pen(Theme.Line, 1) { DashStyle = DashStyle.Dash }) g.DrawLine(pen, x0, Y(v), x1, Y(v));
+                HLine(x0, x1, Y(v), v == 0 ? Theme.Axis : Theme.Line);
                 Text((v > 0 ? "+" : "") + v, x0 - 10, Y(v), 11, false, Theme.Dim, 1);
             }
             var pts = cum.Select((c, i) => new PointF(X(i), Y(c))).ToArray();
-            using (var pen = new Pen(Theme.Accent, 2.2f) { LineJoin = LineJoin.Round }) g.DrawLines(pen, pts);
-            if (n <= 40) for (int i = 1; i <= n; i++) { Color c = res[i - 1] > 0 ? Theme.Win : res[i - 1] < 0 ? Theme.Loss : Theme.Dim; Box(pts[i].X - 3.5f, pts[i].Y - 3.5f, 7, 7, 3.5f, c); }
+            using (var pen = new Pen(Theme.Mix(Theme.Card, Theme.Ink, .6), 2) { LineJoin = LineJoin.Round }) g.DrawLines(pen, pts);
+            if (n <= 40) for (int i = 1; i <= n; i++) { Color c = res[i - 1] > 0 ? Theme.Win : res[i - 1] < 0 ? Theme.Loss : Theme.Dim; Box(pts[i].X - 6, pts[i].Y - 6, 12, 12, 6, Theme.Card); Box(pts[i].X - 4, pts[i].Y - 4, 8, 8, 4, c); }
             int labels = Math.Min(n, 5);
             for (int k = 0; k < labels; k++)
             {
@@ -1216,13 +1238,13 @@ namespace DeadlockReport
         // ---- calendar ----
         static DateTime Monday(DateTime d) { d = d.Date; return d.AddDays(-(((int)d.DayOfWeek + 6) % 7)); }
         static int Weeks(List<Match> ms, float w) { int fit = (int)((w - 60) / 22); int span = (int)((Monday(ms[0].Start) - Monday(ms[ms.Count - 1].Start)).TotalDays / 7) + 1; return Math.Max(1, Math.Min(Math.Min(fit, 16), Math.Max(span, 8))); }
-        static float Cell(List<Match> ms, float w) { return Math.Min(28, (w - 60) / Weeks(ms, w)); }
+        static float Cell(List<Match> ms, float w) { return Math.Min(30, (w - 60) / Weeks(ms, w)); }
         float CalendarHeight(List<Match> ms, float w) { return 46 + 26 + 7 * Cell(ms, w) + 46; }
 
         /// <summary>One square per day for the last weeks; the dot grows with games played and shows how the day went.</summary>
         void Calendar(List<Match> ms, List<Player> ps, float x, float y, float w)
         {
-            Header(x, y, w, "Activity calendar", "bigger dot = more games");
+            Header(x, y, w, "Activity", "Stronger color: more games");
             int weeks = Weeks(ms, w); float cell = Cell(ms, w), gx = x + 48, gy = y + 46 + 26;
             var first = Monday(ms[0].Start).AddDays(-7 * (weeks - 1));
             var days = ms.Select((m, i) => new { D = m.Start.Date, R = m.Won(ps[i].Team) }).Where(q => q.D >= first).GroupBy(q => q.D).ToDictionary(q => q.Key, q => q.ToList());
@@ -1238,19 +1260,18 @@ namespace DeadlockReport
                 {
                     var d = wk.AddDays(r); float cx = gx + c * cell, cy = gy + r * cell;
                     if (d > DateTime.Today) continue;
-                    Box(cx + 1.5f, cy + 1.5f, cell - 3, cell - 3, Math.Min(4, R / 2), Theme.Raised);
                     var got = days.ContainsKey(d) ? days[d] : null;
-                    if (got == null) { Hot(cx, cy, cell, cell, d.ToString("ddd d MMM") + ": no matches", null); continue; }
+                    if (got == null) { Box(cx + 1.5f, cy + 1.5f, cell - 3, cell - 3, Math.Min(6, R / 2), Theme.Mix(Theme.Card, Theme.Ink, .045)); Hot(cx, cy, cell, cell, d.ToString("dddd d MMM") + "\nNo matches", null); continue; }
                     int wn = got.Count(q => q.R == true), ln = got.Count(q => q.R == false);
                     Color col = wn > ln ? Theme.Win : ln > wn ? Theme.Loss : Theme.Award;
-                    float dot = (cell - 6) * (.42f + .58f * got.Count / (float)most);
-                    Box(cx + cell / 2 - dot / 2, cy + cell / 2 - dot / 2, dot, dot, dot / 2, col);
-                    Hot(cx, cy, cell, cell, d.ToString("ddd d MMM") + ": " + got.Count + " match" + (got.Count == 1 ? "" : "es") + ", " + wn + " won, " + ln + " lost", null);
+                    double full = .38 + .62 * got.Count / most; Color fill = Theme.Mix(Theme.Card, col, full); Box(cx + 1.5f, cy + 1.5f, cell - 3, cell - 3, Math.Min(6, R / 2), fill);
+                    if (cell >= 20) Text(got.Count.ToString(), cx + cell / 2, cy + cell / 2, 11, true, Theme.On(fill), 0);
+                    Hot(cx, cy, cell, cell, d.ToString("dddd d MMM") + "\n" + got.Count + " match" + (got.Count == 1 ? "" : "es") + ", " + wn + " won, " + ln + " lost", null);
                 }
             }
             float ly = gy + 7 * cell + 24, lx = x + 16;
             foreach (var e in new[] { new { T = "More wins", C = Theme.Win }, new { T = "Even", C = Theme.Award }, new { T = "More losses", C = Theme.Loss } })
-            { Box(lx, ly - 5, 10, 10, 5, e.C); Text(e.T, lx + 15, ly, 11, false, Theme.Dim); lx += 15 + Width(e.T, 11, false) + 16; }
+            { Box(lx, ly - 5, 10, 10, Math.Min(3, R), e.C); Text(e.T, lx + 15, ly, 11, false, Theme.Dim); lx += 15 + Width(e.T, 11, false) + 16; }
         }
 
         // ---- heroes ----
@@ -1270,26 +1291,25 @@ namespace DeadlockReport
             int sort = Math.Max(0, Array.IndexOf(heroSorts, st.Sort));
             var order = (sort == 0 ? hs.OrderByDescending(q => q.W - q.L).ThenByDescending(q => q.Games) : sort == 1 ? hs.OrderByDescending(q => q.Rate).ThenByDescending(q => q.Games)
                 : sort == 2 ? hs.OrderByDescending(q => q.Grade) : hs.OrderByDescending(q => q.Games).ThenByDescending(q => q.W - q.L)).Take(6).ToList();
-            const float RowH = 52;
+            const float RowH = 56;
             float h = 46 + 50 + order.Count * RowH + 8;
             if (!draw) return h;
-            Header(x, y, w, "Results by hero", changed == null ? null : "click a hero for the breakdown");
-            Pills(x + 16, y + 58, new List<string> { "Net wins", "Win rate", "Grade", "Games" }, sort, changed == null ? (Action<int>)null : i => { st.Sort = heroSorts[i]; changed(); }, 11.5f, 28);
+            Header(x, y, w, "Heroes", changed == null ? null : "Click one for the full breakdown");
+            Pills(x + 16, y + 52, new List<string> { "Net wins", "Win rate", "Grade", "Games" }, sort, changed == null ? (Action<int>)null : i => { st.Sort = heroSorts[i]; changed(); }, 11.5f, 28);
             float ty = y + 96;
             for (int i = 0; i < order.Count; i++, ty += RowH)
             {
                 var q = order[i]; float mid = ty + RowH / 2;
                 if (i > 0) HLine(x + 16, x + w - 16, ty, Theme.Line);
-                Text((i + 1).ToString(), x + 24, mid, 13, true, Theme.Dim, 0);
-                Icon(Assets.HeroIcon(q.Hero), x + 40, mid - 17, 34, Assets.Hero(q.Hero));
-                Text(Assets.Hero(q.Hero), x + 86, mid - 8, 14, true, Theme.Ink, -1, w - 360);
-                Text(q.Kda + "  ·  " + Analysis.N(q.Dpm) + " dmg/min", x + 86, mid + 10, 11.5f, false, Theme.Dim, -1, w - 360);
+                Face(q.Hero, x + 16, mid - 19, 38);
+                Text(Assets.Hero(q.Hero), x + 68, mid - 9, 14.5f, true, Theme.Ink, -1, w - 340);
+                Text(q.Kda + "  ·  " + Analysis.N(q.Dpm) + " damage / min", x + 68, mid + 10, 12, false, Theme.Dim, -1, w - 340);
                 string net = (q.W - q.L > 0 ? "+" : "") + (q.W - q.L);
-                Text(net, x + w - 18, mid, 20, true, q.W > q.L ? Theme.Win : q.W < q.L ? Theme.Loss : Theme.Ink, 1);
+                Text(net, x + w - 16, mid, 20, true, q.W > q.L ? Theme.Win : q.W < q.L ? Theme.Loss : Theme.Ink, 1);
                 Pill(Analysis.Grade(q.Grade) + " " + q.Grade.ToString("0"), x + w - 74, mid, GradeColor(q.Grade), 11, 1);
                 Text(q.W + q.L == 0 ? "–" : Analysis.Pct(q.Rate), x + w - 146, mid, 13, true, q.W + q.L == 0 ? Theme.Dim : q.Rate >= .5 ? Theme.Win : Theme.Loss, 1);
                 Text(q.Games + (q.Games == 1 ? " game" : " games"), x + w - 202, mid, 12.5f, false, Theme.Soft, 1);
-                Hot(x, ty, w, RowH, Assets.Hero(q.Hero) + ": " + q.W + " won, " + q.L + " lost, average grade " + Analysis.Grade(q.Grade) + " (" + q.Grade.ToString("0") + ")" + (changed == null ? "" : "\nClick for a full breakdown"), changed == null ? (Action)null : () => { st.Hero = q.Hero; st.Page = HeroPageIndex; changed(); });
+                Hot(x, ty, w, RowH, Assets.Hero(q.Hero) + ": " + q.W + " won, " + q.L + " lost, average grade " + Analysis.Grade(q.Grade) + " (" + q.Grade.ToString("0") + ")" + (changed == null ? "" : "\nClick for a full breakdown"), changed == null ? (Action)null : () => { st.Hero = q.Hero; st.Page = HeroPageIndex; changed(); }, 10);
             }
             return h;
         }
@@ -1327,7 +1347,7 @@ namespace DeadlockReport
                     new[] { "Troopers secured", std.Count == 0 ? "–" : Analysis.Pct(std.Average(i => Math.Min(1, ps[i].Cur(St.Creeps) / (double)ps[i].Cur(St.Possible)))), "Share of the troopers available to you that you killed." },
                     new[] { "Souls lost to deaths", Analysis.N(avg((m, p) => p.Cur(St.DeathLoss))), "Average souls dropped by dying, per match." }
                 } },
-                new { T = "Misc", Rows = new[]
+                new { T = "Everything else", Rows = new[]
                 {
                     new[] { "Accuracy", acc.Count == 0 ? "–" : Analysis.Pct(acc.Average()), Analysis.Help("accuracy") },
                     new[] { "Obj. damage / match", Analysis.N(avg((m, p) => p.Cur(St.Boss))), Analysis.Help("objective") },
@@ -1340,12 +1360,12 @@ namespace DeadlockReport
             foreach (var gr in groups)
             {
                 Panel(x, y, cw, h);
-                Caps(gr.T, x + 16, y + 23, 11.5f, Theme.Accent); HLine(x + 1, x + cw - 1, y + 44, Theme.Line);
+                Text(gr.T, x + 16, y + 26, 15.5f, true, Theme.Ink);
                 float ry = y + 46 + 6;
                 foreach (var r in gr.Rows)
                 {
-                    Text(r[0], x + 16, ry + 15, Fit(r[0], 12, false, cw - 100), false, Theme.Dim);
-                    Text(r[1], x + cw - 16, ry + 15, 12.5f, true, Theme.Ink, 1, 110);
+                    Text(r[0], x + 16, ry + 15, Fit(r[0], 12.5f, false, cw - 100), false, Theme.Dim);
+                    Text(r[1], x + cw - 16, ry + 15, 13.5f, true, Theme.Ink, 1, 110);
                     if (r[2] != null) Hot(x, ry, cw, 30, r[2], null);
                     ry += 30;
                 }
@@ -1357,10 +1377,10 @@ namespace DeadlockReport
         /// <summary>Impact per match as bars, oldest on the left; a bar opens its match.</summary>
         float Form(List<Match> ms, List<Player> ps, float y, Action<Match> open)
         {
-            int n = Math.Min(20, ms.Count); const float H = 258;
+            int n = Math.Min(20, ms.Count); const float H = 276;
             Card(y, H);
-            Text("Impact in your last " + (n == 1 ? "match" : n + " matches"), Pad + 16, y + 24, 14, true, Theme.Ink);
-            Text(open != null ? "50 is the lobby average. Click a bar to open that match." : "50 is the lobby average.", Pad + 16, y + 46, 12, false, Theme.Dim);
+            Text("Impact in your last " + (n == 1 ? "match" : n + " matches"), Pad + 16, y + 26, 15.5f, true, Theme.Ink);
+            Text(open != null ? "50 is the lobby average. Click a bar to open that match." : "50 is the lobby average.", Pad + 16, y + 49, 12.5f, false, Theme.Dim);
             bool anyWin = false, anyLoss = false;
             for (int i = 0; i < n; i++) { var w = ms[i].Won(ps[i].Team); anyWin |= w == true; anyLoss |= w == false; }
             float lx = W - Pad - 16;
@@ -1369,7 +1389,7 @@ namespace DeadlockReport
                 if (!e.On) continue;
                 lx -= Width(e.T, 12, false); Text(e.T, lx, y + 24, 12, false, Theme.Dim); lx -= 18; Box(lx, y + 19, 10, 10, 2, e.C); lx -= 16;
             }
-            float x0 = Pad + 50, x1 = W - Pad - 20, top = y + 70, base0 = y + H - 50;
+            float x0 = Pad + 52, x1 = W - Pad - 20, top = y + 78, base0 = y + H - 50;
             Func<double, float> Y = v => base0 - (float)(Math.Min(100, v) / 100) * (base0 - top);
             foreach (int v in new[] { 0, 25, 50, 75, 100 })
             {
@@ -1382,10 +1402,10 @@ namespace DeadlockReport
             {
                 int i = n - 1 - k; var m = ms[i]; var p = ps[i]; bool? w = m.Won(p.Team);
                 Color c = w == null ? Theme.Dim : w.Value ? Theme.Win : Theme.Loss;
-                float cx = x0 + ((x1 - x0) - slot * n) / 2 + slot * (k + .5f), bt = Y(p.Score), r = Math.Min(4, bw / 2);
-                Box(cx - bw / 2, bt, bw, base0 - bt, r, c); Box(cx - bw / 2, base0 - r, bw, r, 0, c);
+                float cx = x0 + ((x1 - x0) - slot * n) / 2 + slot * (k + .5f), bt = Y(p.Score), r = Math.Min(Math.Min(6, R), bw / 2);
+                using (var fill = new LinearGradientBrush(new RectangleF(cx - bw / 2, bt - 1, bw, base0 - bt + 2), c, Theme.Mix(Theme.Card, c, .45), 90f)) using (var bar = Ui.Round(new RectangleF(cx - bw / 2, bt, bw, base0 - bt), r)) g.FillPath(fill, bar);
                 Text(p.Score.ToString("0"), cx, bt - 10, 11, true, Theme.Soft, 0);
-                if (ic >= 12) Icon(Assets.HeroIcon(p.Hero), cx - ic / 2, base0 + 8, ic, Assets.Hero(p.Hero), false);
+                if (ic >= 12) Face(p.Hero, cx - ic / 2, base0 + 8, ic);
                 string tip = m.Start.ToString("ddd d MMM, HH:mm") + "  ·  " + Analysis.Ago(m.Start) + "\n" + Assets.Hero(p.Hero) + "  ·  " + p.K + " / " + p.D + " / " + p.A + "  ·  " + (w == null ? "No result" : w.Value ? "Won" : "Lost")
                     + "\nGrade " + Analysis.Grade(p.Score) + ", impact " + p.Score.ToString("0") + (open != null ? "\nClick to open" : "");
                 var mm = m;

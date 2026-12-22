@@ -19,7 +19,7 @@ namespace DeadlockReport
         {
             if (family == null) size = Theme.Grow(size, 8, 14);      // points; icon glyphs keep their size
             string k = (family ?? Theme.Look.Font) + size + bold; Font f;
-            if (!fonts.TryGetValue(k, out f)) fonts[k] = f = new Font(family ?? Theme.Look.Font, size, bold ? FontStyle.Bold : FontStyle.Regular);
+            if (!fonts.TryGetValue(k, out f)) fonts[k] = f = Faces.Make(family ?? Theme.Look.Font, size, bold, GraphicsUnit.Point);
             return f;
         }
         public static Font Glyphs(float size) { return Font(size, false, "Segoe MDL2 Assets"); }
@@ -88,7 +88,18 @@ namespace DeadlockReport
         }
 
         /// <summary>Corner radius for small controls, following the chosen corner style.</summary>
-        public static float Rad { get { return S(Theme.Radius * .6f); } }
+        public static float Rad { get { return S(Theme.Radius * .62f); } }
+        /// <summary>A soft shadow under a floating box.</summary>
+        public static void Shade(Graphics g, RectangleF r, float size, float strength)
+        {
+            for (int i = 6; i >= 1; i--) { var q = r; q.Inflate(size * i / 7, size * i / 7); q.Offset(0, size * .35f); Fill(g, q, S(10) + size * i / 7, Color.FromArgb((int)((Theme.Dark ? 20 : 9) * strength), 0, 0, 0)); }
+        }
+        /// <summary>A hero on a tile in their own color.</summary>
+        public static void Tile(Graphics g, Image i, Color hue, RectangleF r, Color back)
+        {
+            Fill(g, r, Math.Min(r.Width * .28f, Theme.Radius * Dpi), Theme.Mix(back, hue, Theme.Dark ? .34 : .26));
+            if (i != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; float s = r.Width * .94f; g.DrawImage(i, r.X + (r.Width - s) / 2, r.Bottom - s, s, s); }
+        }
 
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string ids);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
@@ -98,6 +109,16 @@ namespace DeadlockReport
         public static void Cue(TextBox t, string s) { SendMessage(t.Handle, 0x1501, (IntPtr)1, s); }
         /// <summary>Dark or light native scrollbars.</summary>
         public static void Scrollbars(Control c) { if (c.IsHandleCreated) SetWindowTheme(c.Handle, Theme.Dark ? "DarkMode_Explorer" : "Explorer", null); }
+        /// <summary>Rounded corners on Windows 11; Windows 10 ignores this.</summary>
+        public static void RoundWindow(Form f) { int two = 2; try { DwmSetWindowAttribute(f.Handle, 33, ref two, 4); } catch (DllNotFoundException) { } }
+        [StructLayout(LayoutKind.Sequential)] struct Edges { public int L, T, R, B; }
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out Edges v, int size);
+        /// <summary>The window as it looks, without the invisible borders Windows adds for resizing.</summary>
+        public static Rectangle Frame(Form f)
+        {
+            Edges e; try { if (DwmGetWindowAttribute(f.Handle, 9, out e, 16) == 0 && e.R > e.L) return Rectangle.FromLTRB(e.L, e.T, e.R, e.B); } catch (DllNotFoundException) { }
+            return f.Bounds;
+        }
         /// <summary>Title bar: light or dark on Windows 10, the exact page colour on Windows 11.</summary>
         public static void TitleBar(Form f)
         {
@@ -119,78 +140,96 @@ namespace DeadlockReport
         }
     }
 
-    enum Kind { Normal, Primary, Ghost, Toggle, Color, Preset }
+    enum Kind { Normal, Primary, Ghost, Toggle, Color, Preset, Nav, Seg }
 
-    /// <summary>One themed control for buttons, tabs, switches, colour rows and theme tiles.</summary>
+    /// <summary>One themed control for buttons, navigation, switches, color rows and theme tiles.</summary>
     class Btn : Button
     {
-        public Kind Kind; public string Glyph; public bool Leading; public Color Swatch; public Color[] Preview;
-        bool on, hot, down;
-        public bool On { get { return on; } set { if (on != value) { on = value; AccessibleDescription = value ? "On" : "Off"; Invalidate(); } } }
+        public Kind Kind; public string Glyph; public bool Leading, Drop; public Color Swatch; public Color[] Preview;
+        /// <summary>Place in a row of choices: -1 first, 1 last, 0 between.</summary>
+        public int Place;
+        /// <summary>Only the icon is shown; the text stays for screen readers and the tooltip.</summary>
+        public bool Bare { get { return bare; } set { if (bare != value) { bare = value; Invalidate(); } } }
+        bool on, hot, down, bare; float heat, thumb;
+        public bool On { get { return on; } set { if (on != value) { on = value; AccessibleDescription = value ? "On" : "Off"; Run(); } } }
 
         public Btn(string text, string glyph, Kind kind, Action click)
         {
             Text = text; Glyph = glyph; Kind = kind; UseMnemonic = false; Margin = Padding.Empty;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand; Height = Ui.S(34);
+            Cursor = Cursors.Hand; Height = Ui.S(36);
             if (kind == Kind.Toggle) { AccessibleRole = AccessibleRole.CheckButton; AccessibleDescription = "Off"; }
             if (click != null) Click += (o, e) => click();
         }
-        public Btn Fit() { Width = TextRenderer.MeasureText(Text, Ui.Font(9.5f)).Width + Ui.S(Text == "" ? 34 : Glyph == null ? 24 : 46); return this; }
-        protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hot = down = false; Invalidate(); base.OnMouseLeave(e); }
+        Font Face { get { return Ui.Font(9.75f, Kind == Kind.Primary || Kind == Kind.Normal || on && Kind != Kind.Toggle); } }
+        public Btn Fit() { Width = Bare || Text == "" ? Ui.S(36) : (int)Ink.Width(Text, Ui.Font(9.75f, true)) + Ui.S(Glyph == null ? 28 : 50); return this; }
+        void Run()
+        {
+            if (!IsHandleCreated) { thumb = on ? 1 : 0; return; }
+            Motion.Run(this, () => { if (IsDisposed) return false; bool a = Motion.Ease(ref heat, hot ? 1 : 0, .3f, .02f), b = Motion.Ease(ref thumb, on ? 1 : 0, .3f, .02f); Invalidate(); return a || b; });
+        }
+        protected override void OnMouseEnter(EventArgs e) { hot = true; Run(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hot = down = false; Run(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics; var r = new RectangleF(0, 0, Width, Height);
-            g.Clear(Parent == null ? Theme.Card : Parent.BackColor);
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            Color fill = Kind == Kind.Primary ? Theme.Accent : on && Kind != Kind.Toggle && Kind != Kind.Preset ? Theme.Selected : Kind == Kind.Normal ? Theme.Raised : Color.Empty;
-            Color ink = !Enabled ? Theme.Mix(Theme.Card, Theme.Dim, .6) : Kind == Kind.Primary ? Theme.OnAccent : Theme.Ink;
-            if (Enabled && hot) fill = Kind == Kind.Primary ? Theme.Mix(Theme.Accent, Theme.Ink, .18) : on && fill != Color.Empty ? Theme.Mix(fill, Theme.Ink, .06) : Theme.Hover;
-            if (Enabled && down) fill = Theme.Mix(fill == Color.Empty ? Theme.Card : fill, Theme.Page, .25);
+            var g = e.Graphics; var r = new RectangleF(0, 0, Width, Height); Color back = Parent == null ? Theme.Card : Parent.BackColor;
+            g.Clear(back); g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             if (Kind == Kind.Preset) { PaintPreset(g, r); return; }
-            if (fill != Color.Empty) Ui.Fill(g, r, Ui.Rad, fill);
+            if (Kind == Kind.Seg) { PaintSeg(g, r, back); return; }
+            Color rest = Kind == Kind.Primary ? Theme.Accent : Kind == Kind.Normal ? Theme.Mix(back, Theme.Ink, .085) : on && Kind != Kind.Toggle ? Theme.Mix(back, Kind == Kind.Nav ? Theme.Accent : Theme.Ink, .12) : back;
+            Color fill = !Enabled ? Kind == Kind.Primary ? Theme.Mix(back, Theme.Accent, .4) : rest : Theme.Mix(rest, Kind == Kind.Primary ? Theme.Page : Theme.Ink, (Kind == Kind.Primary ? .14 : .07) * heat);
+            if (Enabled && down) fill = Theme.Mix(fill, Theme.Page, .22);
+            Color ink = !Enabled ? Theme.Mix(back, Theme.Dim, .6) : Kind == Kind.Primary ? Theme.OnAccent : on || Kind != Kind.Nav && Kind != Kind.Ghost ? Theme.Ink : Theme.Mix(Theme.Soft, Theme.Ink, heat);
+            if (fill != back) Ui.Fill(g, r, Ui.Rad, fill);
 
-            int pad = Ui.S(12), x = pad;
-            const TextFormatFlags mid = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-            var font = Ui.Font(9.5f, on && Kind != Kind.Toggle);
+            float pad = Ui.S(12), x = pad;
             if (Kind == Kind.Color)
             {
                 var sw = new RectangleF(x, (Height - Ui.S(20)) / 2f, Ui.S(20), Ui.S(20));
-                Ui.Fill(g, sw, Ui.Rad * .6f, Swatch); Ui.Stroke(g, sw, Ui.Rad * .6f, Theme.Axis, 1); x += Ui.S(32);
-                TextRenderer.DrawText(g, "#" + Look.Hex(Swatch), Ui.Font(9f), new Rectangle(0, 0, Width - pad, Height), Theme.Dim, mid | TextFormatFlags.Right);
+                Ui.Fill(g, sw, Math.Min(Ui.Rad, Ui.S(10)), Swatch); Ui.Stroke(g, sw, Math.Min(Ui.Rad, Ui.S(10)), Theme.Axis, 1); x += Ui.S(32);
+                Ink.Line(g, "#" + Look.Hex(Swatch), Ui.Font(9f), new RectangleF(0, 0, Width - pad, Height), Theme.Dim, 1);
             }
             if (Kind == Kind.Toggle)
             {
-                float w = Ui.S(34), h = Ui.S(18); var t = new RectangleF(Width - pad - w, (Height - h) / 2, w, h);
-                Ui.Fill(g, t, h / 2, on ? Theme.Accent : Theme.Axis);
-                float k = h - Ui.S(6); Ui.Fill(g, new RectangleF(on ? t.Right - k - Ui.S(3) : t.X + Ui.S(3), t.Y + Ui.S(3), k, k), k / 2, on ? Theme.OnAccent : Theme.Card);
+                float w = Ui.S(34), h = Ui.S(20), k = h - Ui.S(6); var t = new RectangleF(Width - pad - w, (Height - h) / 2, w, h);
+                Ui.Fill(g, t, h / 2, Theme.Mix(Theme.Axis, Theme.Accent, thumb)); Ui.Fill(g, new RectangleF(t.X + Ui.S(3) + (w - k - Ui.S(6)) * thumb, t.Y + Ui.S(3), k, k), k / 2, Theme.Mix(Theme.Soft, Theme.OnAccent, thumb));
             }
-            bool centre = !Leading && Kind != Kind.Toggle && Kind != Kind.Color;
-            int gw = Glyph == null ? 0 : Ui.S(Text == "" ? 16 : 24), tw = Text == "" ? 0 : TextRenderer.MeasureText(g, Text, font, Size, mid).Width;
-            if (centre) x = (Width - gw - tw) / 2;
-            if (Glyph != null) TextRenderer.DrawText(g, Glyph, Ui.Glyphs(10.5f), new Rectangle(x, Ui.S(1), Ui.S(16), Height), Kind == Kind.Primary || !Enabled ? ink : on ? Theme.Accent : Theme.Soft, mid | TextFormatFlags.HorizontalCenter);
-            if (tw > 0) TextRenderer.DrawText(g, Text, font, new Rectangle(x + gw, 0, Width - x - gw, Height), ink, mid);
-            Cue(g, r);
+            if (Kind == Kind.Nav && thumb > 0) { float bh = Height * .42f * thumb; Ui.Fill(g, new RectangleF(Ui.S(1), (Height - bh) / 2, Ui.S(3), bh), Ui.S(1.5f), Theme.Accent); }
+            bool text = !Bare && Text != "", centre = !Leading && Kind != Kind.Toggle && Kind != Kind.Color && Kind != Kind.Nav || !text;
+            float gw = Glyph == null || Drop ? 0 : text ? Ui.S(Kind == Kind.Nav ? 30 : 23) : Ui.S(16), tw = text ? Ink.Width(Text, Face) : 0; if (centre) x = (Width - gw - tw) / 2;
+            if (Glyph != null) Ink.Glyph(g, Glyph, Kind == Kind.Nav ? 11.5f : 10.5f, Drop ? Width - Ui.S(18) : x + Ui.S(8), Height / 2f, Kind == Kind.Primary || !Enabled ? ink : on ? Theme.Accent : ink);
+            if (text) Ink.Line(g, Text, Face, new RectangleF(x + gw, 0, Width - x - gw - (centre ? 0 : Ui.S(6)), Height), ink);
+            Cue(g, r, Ui.Rad);
         }
-        void Cue(Graphics g, RectangleF r) { if (Focused && ShowFocusCues) Ui.Stroke(g, r, Ui.Rad, Kind == Kind.Primary ? Theme.Ink : Theme.Accent, Ui.S(2)); }
+        void Cue(Graphics g, RectangleF r, float rad) { if (Focused && ShowFocusCues) Ui.Stroke(g, r, rad, Kind == Kind.Primary ? Theme.Ink : Theme.Accent, Ui.S(2)); }
 
-        /// <summary>Miniature of a theme: page, card, text lines, accent and win/loss dots.</summary>
+        /// <summary>One of several choices that share a track.</summary>
+        void PaintSeg(Graphics g, RectangleF r, Color back)
+        {
+            float far = Ui.S(30); Color track = Theme.Mix(back, Theme.Ink, .06);
+            Ui.Fill(g, new RectangleF(Place < 0 ? 0 : -far, 0, Width + (Place < 0 ? 0 : far) + (Place > 0 ? 0 : far), Height), Ui.Rad, track);
+            var t = new RectangleF(Ui.S(3), Ui.S(3), Width - Ui.S(6), Height - Ui.S(6)); float rad = Math.Max(0, Ui.Rad - Ui.S(2));
+            Color fill = Theme.Mix(track, Theme.Ink, .13 * thumb + .05 * heat * (1 - thumb)); if (fill != track) Ui.Fill(g, t, rad, fill);
+            Ink.Line(g, Text, Ui.Font(9.25f, on), r, on ? Theme.Ink : Theme.Mix(Theme.Dim, Theme.Ink, heat * .6), 0); Cue(g, t, rad);
+        }
+
+        /// <summary>Miniature of a theme: a banner with a portrait shape, a card with text, and its result colors.</summary>
         void PaintPreset(Graphics g, RectangleF r)
         {
-            var art = new RectangleF(0, 0, r.Width, r.Height - Ui.S(22)); var c = Preview;
-            Ui.Fill(g, art, Ui.Rad, c[0]);
+            var art = new RectangleF(0, 0, r.Width, r.Height - Ui.S(24)); var c = Preview; float rad = Ui.Rad;
+            Ui.Fill(g, art, rad, c[0]);
             float p = Ui.S(8), q = Ui.S(6); var card = new RectangleF(p, p, art.Width - 2 * p, art.Height - 2 * p);
-            Ui.Fill(g, card, Ui.Rad * .6f, c[1]);
-            Ui.Fill(g, new RectangleF(card.X + q, card.Y + q, card.Width * .5f, Ui.S(4)), 2, c[2]);
-            Ui.Fill(g, new RectangleF(card.X + q, card.Y + q + Ui.S(8), card.Width * .34f, Ui.S(3)), 2, c[3]);
-            for (int i = 0; i < 4; i++) Ui.Fill(g, new RectangleF(card.Right - Ui.S(7) - (4 - i) * Ui.S(9), card.Bottom - Ui.S(12), Ui.S(7), Ui.S(7)), Ui.S(4), c[new[] { 4, 5, 6, 7 }[i]]);
-            Ui.Stroke(g, art, Ui.Rad, on ? Theme.Accent : hot ? Theme.Axis : Theme.Line, Ui.S(on ? 2 : 1));
-            TextRenderer.DrawText(g, Text, Ui.Font(8.5f, on), new Rectangle(0, (int)art.Bottom, Width, Ui.S(22)), on ? Theme.Ink : Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            Cue(g, art);
+            Ui.Fill(g, card, rad * .6f, c[1]);
+            Ui.Fill(g, new RectangleF(card.X + q, card.Y + q, card.Width * .46f, Ui.S(5)), Ui.S(2.5f), c[2]);
+            Ui.Fill(g, new RectangleF(card.X + q, card.Y + q + Ui.S(9), card.Width * .3f, Ui.S(3)), Ui.S(1.5f), c[3]);
+            Ui.Fill(g, new RectangleF(card.X + q, card.Bottom - Ui.S(12), card.Width * .3f, Ui.S(7)), Ui.S(3.5f), c[4]);
+            for (int i = 0; i < 3; i++) { float bh = card.Height * new[] { .34f, .52f, .7f }[i]; Ui.Fill(g, new RectangleF(card.Right - Ui.S(7) - (3 - i) * Ui.S(9), card.Bottom - q - bh, Ui.S(6), bh), Ui.S(2), c[new[] { 7, 8, 6 }[i]]); }
+            Ui.Stroke(g, art, rad, on ? Theme.Accent : Theme.Mix(Theme.Line, Theme.Soft, heat * .6), Ui.S(on ? 2 : 1));
+            Ink.Line(g, Text, Ui.Font(9, on), new RectangleF(0, art.Bottom + Ui.S(3), Width, Ui.S(20)), on ? Theme.Ink : Theme.Dim, 0); Cue(g, art, rad);
         }
     }
 
@@ -257,42 +296,29 @@ namespace DeadlockReport
         }
     }
 
-    class MenuColors : ProfessionalColorTable
-    {
-        public override Color ToolStripDropDownBackground { get { return Theme.Raised; } }
-        public override Color ImageMarginGradientBegin { get { return Theme.Raised; } }
-        public override Color ImageMarginGradientMiddle { get { return Theme.Raised; } }
-        public override Color ImageMarginGradientEnd { get { return Theme.Raised; } }
-        public override Color MenuBorder { get { return Theme.Axis; } }
-        public override Color MenuItemBorder { get { return Theme.Hover; } }
-        public override Color MenuItemSelected { get { return Theme.Hover; } }
-        public override Color SeparatorDark { get { return Theme.Axis; } }
-        public override Color SeparatorLight { get { return Theme.Axis; } }
-    }
-
     /// <summary>The panel on the right. Every control edits the current look, and the report redraws behind it.</summary>
     class CustomizePanel : Panel
     {
         readonly Func<Look> look; readonly Action changed, undo; readonly Action<bool> before; readonly Action<string> say;
-        readonly Panel body = new Panel { AutoScroll = true, Dock = DockStyle.Fill }; readonly Panel foot = new Panel { Dock = DockStyle.Bottom }; readonly Panel head = new Panel { Dock = DockStyle.Top };
-        readonly List<Action> sync = new List<Action>(); readonly List<Label> heads = new List<Label>();
-        readonly Picker picker = new Picker(); readonly TextBox hex = new TextBox { BorderStyle = BorderStyle.FixedSingle, MaxLength = 7 }; readonly Label warn = new Label();
-        readonly Btn[] colors = new Btn[Look.ColorKeys.Length]; int open = -1, colorsTop; readonly List<Control> below = new List<Control>(); readonly List<int> belowTop = new List<int>(); Btn undoBtn; bool syncing;
+        readonly ScrollPanel host = new ScrollPanel { Dock = DockStyle.Fill }; readonly Panel body; readonly Panel foot = new Panel { Dock = DockStyle.Bottom }; readonly Panel head = new Panel { Dock = DockStyle.Top };
+        readonly List<Action> sync = new List<Action>(); readonly List<Txt> heads = new List<Txt>();
+        readonly Picker picker = new Picker(); readonly Field hexBox = new Field(null, null); readonly TextBox hex; readonly Txt warn = new Txt("", 9) { TextAlign = ContentAlignment.MiddleLeft };
+        readonly Btn[] colors = new Btn[Look.ColorKeys.Length]; int open = -1, colorsTop, tall; readonly List<Control> below = new List<Control>(); readonly List<int> belowTop = new List<int>(); Btn undoBtn; bool syncing;
         public bool CanUndo { set { undoBtn.Enabled = value; } }
 
         /// <param name="before">Called ahead of each edit so it can be undone; the flag is true when repeated edits count as one.</param>
         public CustomizePanel(Func<Look> look, Action<bool> before, Action changed, Action undo, Action reset, Action<Look> replace, Action close, Action<string> say)
         {
-            this.look = look; this.before = before; this.changed = changed; this.undo = undo; this.say = say;
-            int w = Ui.S(312), m = Ui.S(16), y = 0;
-            Width = w + 2 * m + SystemInformation.VerticalScrollBarWidth;
-            head.Height = Ui.S(54); foot.Height = Ui.S(58);
-            var title = new Label { Text = "Customize", Bounds = new Rectangle(m, 0, w - Ui.S(40), Ui.S(54)), TextAlign = ContentAlignment.MiddleLeft, Tag = 13f }; head.Controls.Add(title); heads.Add(title);
-            var x = new Btn("", "", Kind.Ghost, close) { AccessibleName = "Close customize panel", Bounds = new Rectangle(m + w - Ui.S(30), Ui.S(10), Ui.S(34), Ui.S(34)) }; head.Controls.Add(x);
+            body = host.Body; hex = hexBox.Box; hex.MaxLength = 7; this.look = look; this.before = before; this.changed = changed; this.undo = undo; this.say = say;
+            int w = Ui.S(312), m = Ui.S(20), y = 0;
+            Width = w + 2 * m;
+            head.Height = Ui.S(58); foot.Height = Ui.S(62);
+            var title = new Txt("Customize", 14, true) { Bounds = new Rectangle(m, 0, w - Ui.S(40), Ui.S(56)), TextAlign = ContentAlignment.MiddleLeft }; head.Controls.Add(title); heads.Add(title);
+            var x = new Btn("", "", Kind.Ghost, close) { AccessibleName = "Close customize panel", Bounds = new Rectangle(m + w - Ui.S(30), Ui.S(11), Ui.S(34), Ui.S(34)) }; head.Controls.Add(x);
 
             // themes
             y = Head("Theme", y, m, w);
-            int cols = 3, gap = Ui.S(10), tw = (w - gap * (cols - 1)) / cols, th = Ui.S(76);
+            int cols = 3, gap = Ui.S(10), tw = (w - gap * (cols - 1)) / cols, th = Ui.S(84);
             for (int i = 0; i < Look.Presets.Length; i++)
             {
                 var p = Look.Presets[i];
@@ -306,36 +332,35 @@ namespace DeadlockReport
             for (int i = 0; i < colors.Length; i++)
             {
                 int n = i;
-                colors[i] = new Btn(Look.ColorNames[i], null, Kind.Color, () => Open(open == n ? -1 : n)) { Bounds = new Rectangle(m, y, w, Ui.S(34)) };
+                colors[i] = new Btn(Look.ColorNames[i], null, Kind.Color, () => Open(open == n ? -1 : n)) { Bounds = new Rectangle(m - Ui.S(11), y, w + Ui.S(22), Ui.S(34)) };
                 body.Controls.Add(colors[i]); y += Ui.S(36);
             }
-            picker.SetBounds(m, 0, w, Ui.S(150)); hex.AccessibleName = "Hex color code"; hex.Width = Ui.S(90); hex.Left = m; picker.Visible = hex.Visible = false;
-            body.Controls.Add(picker); body.Controls.Add(hex);
+            picker.SetBounds(m, 0, w, Ui.S(150)); hex.AccessibleName = "Hex color code"; hexBox.SetBounds(m, 0, Ui.S(110), Ui.S(32)); picker.Visible = hexBox.Visible = false;
+            body.Controls.Add(picker); body.Controls.Add(hexBox);
             picker.Started += () => before(false);
             picker.Picked += c => { look().C[open] = c; changed(); };
             hex.TextChanged += (o, e) => { Color c; if (!syncing && open >= 0 && Look.TryHex(hex.Text, out c) && hex.Text.Trim().TrimStart('#').Length == 6) { before(true); look().C[open] = c; changed(); } };
-            warn.SetBounds(m, y, w, Ui.S(34)); warn.TextAlign = ContentAlignment.MiddleLeft; body.Controls.Add(warn); y += Ui.S(38);
+            warn.SetBounds(m, y, w, Ui.S(34)); body.Controls.Add(warn); y += Ui.S(38);
             int mark = body.Controls.Count;
             sync.Add(() =>
             {
                 for (int i = 0; i < colors.Length; i++) { colors[i].Swatch = look().C[i]; colors[i].On = open == i; colors[i].Invalidate(); }
                 if (open >= 0) { picker.Value = look().C[open]; if (!hex.Focused) hex.Text = "#" + Look.Hex(look().C[open]); }
-                warn.Text = look().Problem() ?? "All colors are readable"; warn.ForeColor = look().Problem() == null ? Theme.Dim : Theme.Award;
+                warn.Text = look().Problem() ?? "All colors are readable"; warn.Tone = look().Problem() == null ? Theme.Dim : Theme.Award; warn.Invalidate();
             });
 
             // layout
             y = Head("Layout", y, m, w);
             y = Segment("Spacing", new[] { "Compact", "Cozy", "Roomy" }, l => l.Density, (l, v) => l.Density = v, y, m, w);
             y = Segment("Corners", new[] { "Square", "Soft", "Round" }, l => l.Corners, (l, v) => l.Corners = v, y, m, w);
-            y = Segment("Sidebar", new[] { "Left", "Right", "Hidden" }, l => l.SideHidden ? 2 : l.SideRight ? 1 : 0, (l, v) => { l.SideHidden = v == 2; if (v < 2) l.SideRight = v == 1; }, y, m, w);
+            y = Segment("Sidebar", new[] { "Left", "Right", "Slim" }, l => l.SideHidden ? 2 : l.SideRight ? 1 : 0, (l, v) => { l.SideHidden = v == 2; if (v < 2) l.SideRight = v == 1; }, y, m, w);
             y = Segment("Text size", new[] { "Small", "Medium", "Large" }, l => l.Size, (l, v) => l.Size = v, y, m, w);
             var fonts = Look.Fonts();
-            var lf = Small("Font", y, m); var fb = new Btn("", "", Kind.Normal, null) { Bounds = new Rectangle(m + Ui.S(82), y, w - Ui.S(82), Ui.S(32)), AccessibleName = "Font" };
+            var lf = Small("Font", y, m); var fb = new Btn("", "", Kind.Normal, null) { Leading = true, Drop = true, Bounds = new Rectangle(m + Ui.S(82), y, w - Ui.S(82), Ui.S(34)), AccessibleName = "Font" };
             fb.Click += (o, e) =>
             {
-                var menu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new MenuColors()), ShowImageMargin = false };
-                foreach (var f in fonts) { string n = f; menu.Items.Add(new ToolStripMenuItem(n, null, (a, b2) => Edit(l => l.Font = n)) { ForeColor = Theme.Ink, Font = Ui.Font(10, false, n) }); }
-                menu.Show(fb, 0, fb.Height);
+                var menu = new Popup(); foreach (var f in fonts) { string n = f; menu.Add(look().Font == n ? "\uE73E" : "", n, () => Edit(l => l.Font = n), null, true, Ui.Font(10, false, n)); }
+                menu.Open(fb, 0, fb.Height + Ui.S(4));
             };
             body.Controls.Add(fb); sync.Add(() => { fb.Text = look().Font; fb.Invalidate(); }); y += Ui.S(42);
             y = Switch("Tint header by result", l => l.Tint, (l, v) => l.Tint = v, y, m, w);
@@ -347,7 +372,7 @@ namespace DeadlockReport
             for (int i = 0; i < ups.Length; i++)
             {
                 int n = i; int bw = Ui.S(30);
-                var t = new Btn("", null, Kind.Toggle, () => Edit(l => Flip(l.Hidden, l.Order[n]))) { Bounds = new Rectangle(m, y, w - 2 * bw - Ui.S(4), Ui.S(34)) };
+                var t = new Btn("", null, Kind.Toggle, () => Edit(l => Flip(l.Hidden, l.Order[n]))) { Bounds = new Rectangle(m - Ui.S(11), y, w - 2 * bw + Ui.S(7), Ui.S(34)) };
                 ups[i] = new Btn("", "", Kind.Ghost, () => MoveRow(n, -1, ups, downs)) { Bounds = new Rectangle(m + w - 2 * bw, y, bw, Ui.S(34)), Enabled = i > 0 };
                 downs[i] = new Btn("", "", Kind.Ghost, () => MoveRow(n, 1, ups, downs)) { Bounds = new Rectangle(m + w - bw, y, bw, Ui.S(34)), Enabled = i < ups.Length - 1 };
                 body.Controls.Add(t); body.Controls.Add(ups[i]); body.Controls.Add(downs[i]);
@@ -362,11 +387,11 @@ namespace DeadlockReport
             for (int i = 0; i < Look.ColumnKeys.Length; i++)
             {
                 string k = Look.ColumnKeys[i];
-                var t = new Btn(Look.ColumnNames[i], null, Kind.Toggle, () => Edit(l => Flip(l.NoCols, k))) { Bounds = new Rectangle(m + i % 2 * (cw + Ui.S(8)), y + i / 2 * Ui.S(36), cw, Ui.S(34)) };
+                var t = new Btn(Look.ColumnNames[i], null, Kind.Toggle, () => Edit(l => Flip(l.NoCols, k))) { Bounds = new Rectangle(m - Ui.S(11) + i % 2 * (cw + Ui.S(19)), y + i / 2 * Ui.S(36), cw + Ui.S(11), Ui.S(34)) };
                 body.Controls.Add(t); sync.Add(() => t.On = !look().NoCols.Contains(k));
             }
             y += (Look.ColumnKeys.Length + 1) / 2 * Ui.S(36);
-            var note = new Label { Text = "Soul and last-hit columns only appear in Standard matches.", Bounds = new Rectangle(m, y, w, Ui.S(36)), Tag = 0f }; body.Controls.Add(note); heads.Add(note); y += Ui.S(42);
+            var note = new Txt("Soul and last-hit columns only appear in Standard matches.", 9, false, true) { Bounds = new Rectangle(m, y + Ui.S(6), w, Ui.S(36)) }; body.Controls.Add(note); heads.Add(note); y += Ui.S(42);
 
             // sharing
             y = Head("Share this look", y, m, w);
@@ -379,13 +404,13 @@ namespace DeadlockReport
                 Look l = null; try { l = Look.Decode(Clipboard.GetText()); } catch (ExternalException) { }
                 if (l == null) say("There is no theme code on the clipboard. Codes start with " + Look.Tag); else replace(l);
             }) { Bounds = new Rectangle(m, y, w, Ui.S(34)) }); y += Ui.S(40);
-            var end = new Label { Bounds = new Rectangle(m, y, 1, Ui.S(8)) }; body.Controls.Add(end);
+            tall = y + Ui.S(16); body.SetBounds(0, 0, Width - Ui.S(1), tall); host.Total = tall;
 
             for (int i = mark - 1; i < body.Controls.Count; i++) { below.Add(body.Controls[i]); belowTop.Add(body.Controls[i].Top); }
             int hw = (w - Ui.S(8)) / 2;
             undoBtn = new Btn("Undo", "", Kind.Normal, undo) { Bounds = new Rectangle(m, Ui.S(12), hw, Ui.S(34)), Enabled = false };
             foot.Controls.Add(undoBtn); foot.Controls.Add(new Btn("Reset all", "", Kind.Normal, reset) { Bounds = new Rectangle(m + hw + Ui.S(8), Ui.S(12), hw, Ui.S(34)) });
-            Controls.Add(body); Controls.Add(foot); Controls.Add(head);
+            Controls.Add(host); Controls.Add(foot); Controls.Add(head);
         }
 
         static void Flip(HashSet<string> s, string k) { if (!s.Remove(k)) s.Add(k); }
@@ -398,12 +423,12 @@ namespace DeadlockReport
         }
         int Head(string t, int y, int m, int w)
         {
-            var l = new Label { Text = t, Bounds = new Rectangle(m, y, w, Ui.S(36)), TextAlign = ContentAlignment.MiddleLeft, Tag = 10f };
-            body.Controls.Add(l); heads.Add(l); return y + Ui.S(38);
+            if (y > 0) y += Ui.S(14); var l = new Txt(t, 10.5f, true) { Bounds = new Rectangle(m, y, w, Ui.S(34)), TextAlign = ContentAlignment.MiddleLeft };
+            body.Controls.Add(l); heads.Add(l); return y + Ui.S(40);
         }
-        Label Small(string t, int y, int m)
+        Txt Small(string t, int y, int m)
         {
-            var l = new Label { Text = t, Bounds = new Rectangle(m, y, Ui.S(80), Ui.S(32)), TextAlign = ContentAlignment.MiddleLeft, Tag = 0f };
+            var l = new Txt(t, 9.75f) { Bounds = new Rectangle(m, y, Ui.S(80), Ui.S(34)), TextAlign = ContentAlignment.MiddleLeft };
             body.Controls.Add(l); heads.Add(l); return l;
         }
         int Segment(string t, string[] names, Func<Look, int> get, Action<Look, int> set, int y, int m, int w)
@@ -412,14 +437,14 @@ namespace DeadlockReport
             for (int i = 0; i < names.Length; i++)
             {
                 int n = i;
-                var b = new Btn(names[i], null, Kind.Normal, () => Edit(l => set(l, n))) { Bounds = new Rectangle(x + i * bw, y, bw - Ui.S(4), Ui.S(32)), AccessibleName = t + ": " + names[i] };
+                var b = new Btn(names[i], null, Kind.Seg, () => Edit(l => set(l, n))) { Place = i == 0 ? -1 : i == names.Length - 1 ? 1 : 0, Bounds = new Rectangle(x + i * bw, y, bw, Ui.S(34)), AccessibleName = t + ": " + names[i] };
                 body.Controls.Add(b); sync.Add(() => b.On = get(look()) == n);
             }
-            return y + Ui.S(40);
+            return y + Ui.S(42);
         }
         int Switch(string t, Func<Look, bool> get, Action<Look, bool> set, int y, int m, int w)
         {
-            var b = new Btn(t, null, Kind.Toggle, () => Edit(l => set(l, !get(l)))) { Bounds = new Rectangle(m, y, w, Ui.S(34)) };
+            var b = new Btn(t, null, Kind.Toggle, () => Edit(l => set(l, !get(l)))) { Bounds = new Rectangle(m - Ui.S(11), y, w + Ui.S(22), Ui.S(34)) };
             body.Controls.Add(b); sync.Add(() => b.On = get(look())); return y + Ui.S(36);
         }
 
@@ -428,23 +453,21 @@ namespace DeadlockReport
         {
             open = i;
             body.SuspendLayout();
-            int off = body.AutoScrollPosition.Y, extra = i < 0 ? 0 : Ui.S(150 + 8 + 34), row = Ui.S(36);
+            int off = 0, extra = i < 0 ? 0 : Ui.S(150 + 12 + 34), row = Ui.S(36);
             for (int k = 0; k < colors.Length; k++) colors[k].Top = off + colorsTop + k * row + (i >= 0 && k > i ? extra : 0);
             for (int k = 0; k < below.Count; k++) below[k].Top = off + belowTop[k] + extra;
-            picker.Visible = hex.Visible = i >= 0;
-            if (i >= 0) { picker.Top = off + colorsTop + (i + 1) * row + Ui.S(2); hex.Top = picker.Bottom + Ui.S(2); }
-            body.ResumeLayout(); Sync();
+            picker.Visible = hexBox.Visible = i >= 0;
+            if (i >= 0) { picker.Top = off + colorsTop + (i + 1) * row + Ui.S(2); hexBox.Top = picker.Bottom + Ui.S(4); }
+            body.Height = tall + extra; host.Total = tall + extra; body.ResumeLayout(); Sync();
         }
         /// <summary>Brings every control in line with the current look and theme.</summary>
         public void Sync()
         {
             syncing = true;
             BackColor = Theme.Line; Padding = new Padding(1, 0, 0, 0);   // hairline on the left edge
-            head.BackColor = body.BackColor = foot.BackColor = Theme.Card;
-            foreach (var l in heads) { float f = (float)l.Tag; l.Font = f == 0 ? Ui.Font(9) : Ui.Font(f, true); l.ForeColor = f == 0 ? Theme.Dim : Theme.Ink; }
-            warn.Font = Ui.Font(9); hex.Font = Ui.Font(9.5f); hex.BackColor = Theme.Raised; hex.ForeColor = Theme.Ink;
+            head.BackColor = body.BackColor = foot.BackColor = host.BackColor = Theme.Side; hexBox.Skin(Theme.Side);
             foreach (var a in sync) a();
-            Ui.Scrollbars(body); Invalidate(true); syncing = false;
+            Invalidate(true); syncing = false;
         }
     }
 }

@@ -16,13 +16,14 @@ namespace DeadlockReport
         public static readonly string[] SectionNames = { "Your team", "Enemy team", "Player summary", "Tips", "Chart", "Item build", "Build verdict" };
         public static readonly string[] ColumnKeys = { "impact", "kda", "kp", "souls", "spm", "lh", "damage", "objective", "allyheal", "selfheal", "taken" };
         public static readonly string[] ColumnNames = { "Impact", "K / D / A", "Kill part.", "Souls", "Souls / min", "Last hits", "Damage", "Objective", "Ally heal", "Self heal", "Taken" };
-        static readonly string[] fontChoices = { "Bahnschrift", "Segoe UI", "Trebuchet MS", "Verdana", "Georgia", "Cascadia Mono", "Consolas" };
+        static readonly string[] fontChoices = { Faces.Own, "Segoe UI", "Bahnschrift", "Trebuchet MS", "Verdana", "Georgia", "Cascadia Mono", "Consolas" };
 
         public struct Preset { public string Name; public Color[] C; }
         static Preset P(string n, params int[] c) { return new Preset { Name = n, C = c.Select(v => Color.FromArgb(255, Color.FromArgb(v))).ToArray() }; }
         public static readonly Preset[] Presets =
         {
             //                 background panels    text      secondary accent    compare   win       loss      tips
+            P("Noir",          0x0C0D10, 0x16181D, 0xF2EFE8, 0x9A9DA6, 0xEFE8D8, 0x82ADEB, 0x5FD08F, 0xF4736E, 0xEFC05C),
             P("Carbon",        0x0A0B0E, 0x14161B, 0xEDEFF3, 0x9097A6, 0x4CC2FF, 0xFF9F5A, 0x3FD486, 0xFF5F6B, 0xF6C453),
             P("Midnight",      0x0E1117, 0x171B24, 0xE8ECF4, 0x939DB0, 0x5B9DFF, 0xFF9A57, 0x3FCB7F, 0xFF6B70, 0xF5C04E),
             P("Sepia",         0x14110D, 0x1F1A14, 0xF2E8D5, 0xA89A82, 0xE0A83E, 0x5CC8B5, 0x7CC36A, 0xE9725A, 0xFFDC8A),
@@ -47,12 +48,12 @@ namespace DeadlockReport
 
         public bool Shows(string section) { return !Hidden.Contains(section); }
         public static string NameOf(string section) { return SectionNames[Array.IndexOf(SectionKeys, section)]; }
-        /// <summary>Bahnschrift comes with Windows 10 and 11; older or trimmed-down systems fall back to Segoe UI.</summary>
-        public static readonly string DefaultFont = FontFamily.Families.Any(f => f.Name == "Bahnschrift") ? "Bahnschrift" : "Segoe UI";
+        /// <summary>The font that comes with the app.</summary>
+        public static readonly string DefaultFont = Faces.Own;
         public static List<string> Fonts()
         {
             var have = new HashSet<string>(FontFamily.Families.Select(f => f.Name));
-            return fontChoices.Where(have.Contains).ToList();
+            return fontChoices.Where(f => f == Faces.Own || have.Contains(f)).ToList();
         }
 
         public string Encode()
@@ -60,7 +61,7 @@ namespace DeadlockReport
             return Tag + ";" + string.Join(";", ColorKeys.Select((k, i) => k + "=" + Hex(C[i])).ToArray())
                 + ";density=" + Density + ";corners=" + Corners + ";font=" + Font + ";text=" + Size + ";side=" + (SideRight ? "right" : "left") + ";sidebar=" + (SideHidden ? 0 : 1)
                 + ";bars=" + (Bars ? 1 : 0) + ";tint=" + (Tint ? 1 : 0)
-                + ";order=" + string.Join(",", Order.ToArray()) + ";hide=" + string.Join(",", Hidden.ToArray()) + ";nocols=" + string.Join(",", NoCols.ToArray());
+                + ";v=2;order=" + string.Join(",", Order.ToArray()) + ";hide=" + string.Join(",", Hidden.ToArray()) + ";nocols=" + string.Join(",", NoCols.ToArray());
         }
 
         /// <summary>Reads a theme code. Unknown or damaged parts keep their defaults; returns null if it is not a theme code at all.</summary>
@@ -87,6 +88,14 @@ namespace DeadlockReport
                 else if (k == "nocols") l.NoCols = new HashSet<string>(v.Split(',').Where(ColumnKeys.Contains));
             }
             return l;
+        }
+
+        /// <summary>The look every version up to 1.4 started with. Saved untouched, it means the user never chose one, so they get the new default.</summary>
+        public static bool OldDefault(string code)
+        {
+            var l = Decode(code); if (l == null || code.Contains(";v=2")) return false;
+            var old = new Look { C = (Color[])Presets.First(p => p.Name == "Carbon").C.Clone(), Font = "Bahnschrift" };
+            return l.C.SequenceEqual(old.C) && (l.Font == "Bahnschrift" || l.Font == "Segoe UI" && !code.Contains(";text="));
         }
 
         public static string Hex(Color c) { return (c.ToArgb() & 0xFFFFFF).ToString("X6"); }
@@ -125,7 +134,9 @@ namespace DeadlockReport
     static class Theme
     {
         public static Look Look;
-        public static Color Page, Card, Ink, Dim, Accent, Compare, Win, Loss, Award, Raised, Hover, Line, Axis, Soft, Selected, OnAccent, Edge;
+        public static Color Page, Card, Ink, Dim, Accent, Compare, Win, Loss, Award, Raised, Hover, Line, Axis, Soft, Selected, OnAccent, Edge, Side, Sheen;
+        /// <summary>Weapon, vitality and spirit in the game's own colors, moved toward the text color until they stand out on a card.</summary>
+        public static Color[] Slots;
         public static float Radius, Row, Gap;
         public static bool Dark;
 
@@ -140,11 +151,12 @@ namespace DeadlockReport
             Page = l.C[0]; Card = l.C[1]; Ink = l.C[2]; Dim = l.C[3]; Accent = l.C[4]; Compare = l.C[5]; Win = l.C[6]; Loss = l.C[7]; Award = l.C[8];
             // secondary text is mostly small, so it's nudged toward the main text colour until it's comfortable to read
             for (int i = 1; i <= 10 && Look.Contrast(Dim, Card) < 8.5; i++) Dim = Mix(l.C[3], Ink, i * .05);
-            Raised = Mix(Card, Ink, .07); Hover = Mix(Card, Ink, .14); Line = Mix(Card, Ink, .09); Axis = Mix(Card, Ink, .25); Soft = Mix(Dim, Ink, .65);
-            Selected = Mix(Card, Accent, .16); Edge = Mix(Card, Ink, Dark0(l) ? .07 : .12);
+            Raised = Mix(Card, Ink, .075); Hover = Mix(Card, Ink, .13); Line = Mix(Card, Ink, .075); Axis = Mix(Card, Ink, .22); Soft = Mix(Dim, Ink, .65);
+            Selected = Mix(Card, Accent, .13); Edge = Mix(Card, Ink, Dark0(l) ? .055 : .1); Side = Mix(Page, Card, .6); Sheen = Mix(Card, Dark0(l) ? Ink : Color.White, Dark0(l) ? .035 : .5);
+            Slots = new[] { 0xE8944A, 0x7DB84C, 0xB48AF0 }.Select(v => { Color c = Color.FromArgb(255, Color.FromArgb(v)), q = c; for (int i = 1; i < 10 && Look.Contrast(q, Card) < 3; i++) q = Mix(c, Ink, i * .08); return q; }).ToArray();
             OnAccent = On(Accent);
             Dark = Look.Contrast(Page, Color.White) > Look.Contrast(Page, Color.Black);
-            Radius = new[] { 0f, 10f, 18f }[l.Corners]; Row = new[] { 32f, 38f, 46f }[l.Density]; Gap = new[] { 10f, 14f, 20f }[l.Density];
+            Radius = new[] { 0f, 14f, 24f }[l.Corners]; Row = new[] { 34f, 42f, 50f }[l.Density]; Gap = new[] { 10f, 16f, 22f }[l.Density];
         }
         static bool Dark0(Look l) { return Look.Contrast(l.C[0], Color.White) > Look.Contrast(l.C[0], Color.Black); }
         /// <summary>Extra size for text: the smallest grows the most and big numbers stay as they are, so layouts keep their shape.</summary>

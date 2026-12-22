@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 namespace DeadlockReport
 {
@@ -40,6 +42,7 @@ namespace DeadlockReport
     {
         static readonly Dictionary<int, string> heroes = new Dictionary<int, string>(), items = new Dictionary<int, string>();
         static readonly Dictionary<int, string> slots = new Dictionary<int, string>();
+        static readonly Dictionary<int, Color> hues = new Dictionary<int, Color>();
         static readonly HashSet<int> antiHeal = new HashSet<int>();
         static readonly Dictionary<string, Image> cache = new Dictionary<string, Image>();
         static readonly ZipArchive zip;
@@ -57,7 +60,7 @@ namespace DeadlockReport
                     var c = l.Split('\t');
                     if (c.Length < 3) continue;
                     int id = unchecked((int)uint.Parse(c[1]));
-                    if (c[0] == "h") heroes[id] = c[2];
+                    if (c[0] == "h") { heroes[id] = c[2]; Color q; if (c.Length > 3 && Look.TryHex(c[3], out q)) hues[id] = q; }
                     else
                     {
                         items[id] = c[2]; slots[id] = c.Length > 3 ? c[3] : ""; if (c.Length > 4 && c[4] == "antiheal") antiHeal.Add(id);
@@ -88,6 +91,7 @@ namespace DeadlockReport
         /// <summary>Shop data for an item, or null for ability upgrades and unknown ids.</summary>
         public static ItemInfo Info(int id) { ItemInfo x; return info.TryGetValue(id, out x) ? x : null; }
         public static ItemInfo ByClass(string cls) { ItemInfo x; return cls != null && byClass.TryGetValue(cls, out x) ? x : null; }
+        public static IEnumerable<int> HeroIds { get { return heroes.Keys; } }
         public static string Hero(int id) { string n; return heroes.TryGetValue(id, out n) ? n : "Hero " + id; }
         public static bool IsItem(int id) { return items.ContainsKey(id); }
         public static string Item(int id) { string n; return items.TryGetValue(id, out n) ? n : "Item"; }
@@ -95,6 +99,31 @@ namespace DeadlockReport
         public static bool IsAntiHeal(int id) { return antiHeal.Contains(id); }
         public static Image HeroIcon(int id) { return Icon("h/" + (uint)id + ".png"); }
         public static Image ItemIcon(int id) { return Icon("i/" + (uint)id + ".png"); }
+        /// <summary>The hero's own color, or grey for heroes without one.</summary>
+        public static Color Hue(int id) { Color c; return hues.TryGetValue(id, out c) ? c : Color.FromArgb(120, 124, 134); }
+        /// <summary>
+        /// A half-length portrait on a clear background, or null. mood: 'c' calm, 'w' gloating, 'l' beaten.
+        /// Stored as a color JPEG and a transparency JPEG; the sides are faded because the art is cut off there.
+        /// </summary>
+        public static Image Portrait(int id, char mood)
+        {
+            string key = "p/" + (uint)id + mood; Image had; if (cache.TryGetValue(key, out had)) return had;
+            Bitmap b = null; var pic = Icon(key + ".jpg") as Bitmap; var mask = Icon(key + "a.jpg") as Bitmap;
+            if (pic != null && mask != null && pic.Size == mask.Size)
+            {
+                int w = pic.Width, h = pic.Height, n = w * h * 4; var c = new byte[n]; var a = new byte[n]; var all = new Rectangle(0, 0, w, h);
+                var d = pic.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb); Marshal.Copy(d.Scan0, c, 0, n); pic.UnlockBits(d);
+                d = mask.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb); Marshal.Copy(d.Scan0, a, 0, n); mask.UnlockBits(d);
+                for (int i = 0; i < n; i += 4)
+                {
+                    int x = i / 4 % w; float side = Math.Min(1, Math.Min(x, w - 1 - x) / (w * .16f)); side = side * side * (3 - 2 * side);
+                    int t = Math.Max(0, (a[i] - 36) * 255 / 219); float keep = a[i] == 0 ? 0 : side * Math.Min(1, t / (float)a[i]); t = (int)(t * side);          // the art has a faint glow around it
+                    for (int k = 0; k < 3; k++) c[i + k] = (byte)Math.Min(t, c[i + k] * keep); c[i + 3] = (byte)t;
+                }
+                b = new Bitmap(w, h, PixelFormat.Format32bppPArgb); d = b.LockBits(all, ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb); Marshal.Copy(c, 0, d.Scan0, n); b.UnlockBits(d);
+            }
+            cache[key] = b; return b;
+        }
         static Image Icon(string name)
         {
             Image i;

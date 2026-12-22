@@ -1,4 +1,4 @@
-# Rebuilds assets\pack.zip (hero and item names and icons) and assets\app.ico.
+# Rebuilds assets\pack.zip (hero and item names, icons and hero portraits) and assets\app.ico.
 # Run this after a Deadlock patch adds heroes or items, then run build.ps1.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -7,7 +7,7 @@ Add-Type -AssemblyName System.Drawing, System.IO.Compression, System.IO.Compress
 [Net.ServicePointManager]::DefaultConnectionLimit = 8
 $assets = Join-Path (Split-Path $PSScriptRoot) 'assets'
 $work = Join-Path ([IO.Path]::GetTempPath()) ("dmr-" + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Force "$work\h", "$work\i", $assets | Out-Null
+New-Item -ItemType Directory -Force "$work\h", "$work\i", "$work\p", $assets | Out-Null
 $http = New-Object Net.Http.HttpClient
 $api = 'https://api.deadlock-api.com/v1/assets'
 
@@ -17,11 +17,40 @@ $json = New-Object Web.Script.Serialization.JavaScriptSerializer
 $json.MaxJsonLength = [int]::MaxValue
 function Get-Json($url) { , $json.DeserializeObject([Text.Encoding]::UTF8.GetString($http.GetByteArrayAsync($url).Result)) }
 
+# A portrait is stored as two small JPEGs, color on black and transparency, at a fifth of the size of a PNG
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+using System; using System.Drawing; using System.Drawing.Imaging; using System.Linq; using System.Runtime.InteropServices;
+public static class Portrait {
+    public static void Save(Image src, string path) {
+        int w = src.Width, h = src.Height, n = w * h * 4; var px = new byte[n]; var a = new byte[n];
+        using (var b = new Bitmap(w, h, PixelFormat.Format32bppPArgb)) {
+            using (var g = Graphics.FromImage(b)) g.DrawImage(src, 0, 0, w, h);
+            var d = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb); Marshal.Copy(d.Scan0, px, 0, n); b.UnlockBits(d);
+        }
+        for (int i = 0; i < n; i += 4) { a[i] = a[i + 1] = a[i + 2] = px[i + 3]; a[i + 3] = px[i + 3] = 255; }
+        Write(px, w, h, path + ".jpg", 84); Write(a, w, h, path + "a.jpg", 80);
+    }
+    static void Write(byte[] px, int w, int h, string file, long q) {
+        using (var b = new Bitmap(w, h, PixelFormat.Format32bppRgb)) {
+            var d = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb); Marshal.Copy(px, 0, d.Scan0, px.Length); b.UnlockBits(d);
+            var p = new EncoderParameters(1); p.Param[0] = new EncoderParameter(Encoder.Quality, q); b.Save(file, ImageCodecInfo.GetImageEncoders().First(c => c.MimeType == "image/jpeg"), p);
+        }
+    }
+}
+"@
+
 $names = New-Object Collections.Generic.List[string]
 $jobs = New-Object Collections.Generic.List[object]
 foreach ($h in (Get-Json "$api/heroes")) {
-    $names.Add("h`t$($h['id'])`t$($h['name'])")
+    $hue = if ($h['colors'] -and $h['colors']['style_hex']) { ([string]$h['colors']['style_hex']).TrimStart('#') } else { '' }
+    $names.Add("h`t$($h['id'])`t$($h['name'])`t$hue")
     if ($h['player_selectable'] -and $h['images']['icon_image_small']) { $jobs.Add(@{ url = $h['images']['icon_image_small']; out = "$work\h\$($h['id']).png"; size = 128 }) }
+    # portraits for the banners: c calm, w gloating (a win), l beaten (a loss)
+    if ($h['player_selectable']) {
+        foreach ($k in @(@('c', 'icon_hero_card'), @('w', 'hero_card_gloat'), @('l', 'hero_card_critical'))) {
+            if ($h['images'][$k[1]]) { $jobs.Add(@{ url = $h['images'][$k[1]]; out = "$work\p\$($h['id'])$($k[0])"; size = 0 }) }
+        }
+    }
 }
 foreach ($i in (Get-Json "$api/items")) {
     if ($i['type'] -ne 'upgrade') { continue }
@@ -68,6 +97,7 @@ foreach ($j in $jobs) { $j.task = $http.GetByteArrayAsync($j.url) }
 foreach ($j in $jobs) {
     try {
         $src = [Drawing.Image]::FromStream((New-Object IO.MemoryStream(, $j.task.Result)))
+        if (-not $j.size) { [Portrait]::Save($src, $j.out); $src.Dispose(); continue }
         $dst = New-Object Drawing.Bitmap $j.size, $j.size
         $g = [Drawing.Graphics]::FromImage($dst)
         $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
@@ -84,18 +114,20 @@ foreach ($f in Get-ChildItem $work -Recurse -File) {
 $z.Dispose()
 Remove-Item -Recurse -Force $work
 
-# app icon: three bars on a dark tile
+# app icon: a crescent moon over three rising bars on a dark tile
 $pngs = foreach ($s in 256, 48, 32, 16) {
     $b = New-Object Drawing.Bitmap $s, $s
     $g = [Drawing.Graphics]::FromImage($b); $g.SmoothingMode = 'AntiAlias'
     $u = $s / 16.0
     $path = New-Object Drawing.Drawing2D.GraphicsPath; $d = 5 * $u; $e = $s - $d - 0.5
     $path.AddArc(0, 0, $d, $d, 180, 90); $path.AddArc($e, 0, $d, $d, 270, 90); $path.AddArc($e, $e, $d, $d, 0, 90); $path.AddArc(0, $e, $d, $d, 90, 90); $path.CloseFigure()
-    $g.FillPath((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(25, 25, 25))), $path)
-    $blue = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(51, 140, 237)); $orange = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(231, 102, 36))
-    $g.FillRectangle($blue, [single](3 * $u), [single](8 * $u), [single](2.6 * $u), [single](5 * $u))
-    $g.FillRectangle($blue, [single](6.7 * $u), [single](5.5 * $u), [single](2.6 * $u), [single](7.5 * $u))
-    $g.FillRectangle($orange, [single](10.4 * $u), [single](3 * $u), [single](2.6 * $u), [single](10 * $u))
+    $g.FillPath((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(18, 19, 23))), $path)
+    $ivory = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(240, 234, 220)); $green = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(95, 208, 143))
+    $c1 = New-Object Drawing.Drawing2D.GraphicsPath; $c1.AddEllipse([single](2.6 * $u), [single](2.3 * $u), [single](5.8 * $u), [single](5.8 * $u))
+    $c2 = New-Object Drawing.Drawing2D.GraphicsPath; $c2.AddEllipse([single](4.6 * $u), [single](1.5 * $u), [single](5.2 * $u), [single](5.2 * $u))
+    # painted, not clipped, so the edges stay smooth
+    $g.FillPath($ivory, $c1); $g.FillPath((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(18, 19, 23))), $c2)
+    $k = 0; foreach ($top in 11.2, 9.4, 4.6) { $x = 3 + 3.7 * $k; $br = if ($k -eq 2) { $green } else { $ivory }; $g.FillRectangle($br, [single]($x * $u), [single]($top * $u), [single](2.6 * $u), [single]((13.4 - $top) * $u)); $k++ }
     $g.Dispose(); $m = New-Object IO.MemoryStream; $b.Save($m, [Drawing.Imaging.ImageFormat]::Png)
     @{ size = $s; data = $m.ToArray() }
 }

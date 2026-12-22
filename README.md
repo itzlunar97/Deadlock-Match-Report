@@ -2,7 +2,7 @@
 
 A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, what went well, what to work on, and a profile page across all your matches. Reports copy or post straight to Discord.
 
-**[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 3 MB `.exe`, nothing to install.
+**[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 6 MB `.exe`, nothing to install.
 
 ![A match report: grade, key stats against the lobby, top tips and both teams](docs/images/match-overview.png)
 
@@ -35,15 +35,15 @@ The app is a single portable exe: keep it anywhere you like. It updates itself (
 
 ## Your overview
 
-The home page sums up every match you have saved. Filter it by mode at the top.
+The sidebar holds every page and every match, grouped by day. **Overview** sums up all the matches you have saved, and the switches under the banner filter it by mode and time.
 
-![Overview: record, playstyle, win/loss history, activity calendar and results by hero](docs/images/home.png)
+![Overview: sidebar with pages and matches, record, last session, focus, playstyle and win/loss chart](docs/images/home.png)
 
 - **Record, win rate, average grade and KDA ratio** at a glance.
 - **Playstyle:** six roles, each your average against the rest of the lobby. The dashed ring is the lobby average; your strongest role is highlighted.
-- **Win / loss history:** a running net-wins line with your best win streak and worst loss streak marked. Click any point to open that match.
-- **Activity calendar:** one square per day. The dot grows with the games you played and shows whether the day went mostly wins, mostly losses or even.
-- **Results by hero:** sort by net wins, win rate, grade or games played. Click a hero for the full breakdown.
+- **Wins and losses:** a running net-wins line with your best win streak and worst loss streak marked. Click any point to open that match.
+- **Activity:** one square per day with the number of games. The color says whether the day went mostly wins, mostly losses or even, and gets stronger the more you played.
+- **Heroes:** sort by net wins, win rate, grade or games played. Click a hero for the full breakdown.
 
 <details>
 <summary>Further down the page: stat tables, impact per match and repeated habits</summary>
@@ -86,7 +86,7 @@ A match that sets a new personal best says so on its overview, in the shared ima
 
 ![Last session and focus cards on the home page](docs/images/focus.png)
 
-A report full of tips is hard to act on, so pick one. The home page suggests the mistakes that come up most in your last 20 matches; choose **Focus on this** there, on a hero's page or in "Keeps coming up".
+A report full of tips is hard to act on, so pick one. The home page suggests the mistakes that come up most in your last 20 matches; choose **Focus on this** there, on a hero's page or in "What keeps going wrong".
 
 From then on, every match says whether you avoided it, and the focus card keeps score: a tick or a cross for each match, and how often it happened before you chose it. After five matches it tells you whether it's working.
 
@@ -102,7 +102,7 @@ Right-click a match to open it, copy its ID, or **remove it from the list** and 
 
 ## Match reports
 
-Every match has five tabs. `Ctrl+Tab` switches between them, and hovering over any stat, heading or chart point explains it.
+The banner shows your hero gloating after a win and beaten after a loss. Every match has five tabs. `Ctrl+Tab` switches between them, **Alt+Left** goes back to the page you came from, and hovering over any stat, heading or chart point explains it.
 
 | Overview | Scoreboard |
 | --- | --- |
@@ -157,8 +157,10 @@ The shared image is one page with the scoreboard, tips, chart, build and build v
 
 ![Customize panel with the Neon theme](docs/images/customize.png)
 
-- Eleven themes, including two light ones and a color-blind-friendly one, or set any of the nine colors yourself with a picker or hex code. The panel warns you when a color gets hard to read.
-- Text size, font, spacing, corner style, and where the match list sits (left, right or hidden).
+![The overview in four themes: Blackout, Forest, Rose and Daylight](docs/images/themes.png)
+
+- Twelve themes, including two light ones and a color-blind-friendly one, or set any of the nine colors yourself with a picker or hex code. The panel warns you when a color gets hard to read.
+- Text size, font, spacing, corner style, and where the sidebar sits (left, right, or slim with icons only). In a narrow window it goes slim on its own.
 - Which scoreboard columns to show, and which sections go into the shared image.
 - **Undo** (`Ctrl+Z`) steps back through changes; **Reset all** can itself be undone.
 - **Copy theme code** gives a line of text a friend can paste into their own Customize panel.
@@ -212,10 +214,10 @@ A screenshot (the app's **Copy image** works) and the hero you played help a lot
 
 `build.ps1` compiles the app with the C# compiler that ships with Windows; there is nothing to install. `build.ps1 -Test` also builds and runs the tests.
 
-The first build downloads hero and item names and icons from deadlock-api.com into `assets\pack.zip`. After a patch adds heroes or items, run `tools\update-assets.ps1` and build again.
+The first build downloads hero and item names, icons and portraits from deadlock-api.com into `assets\pack.zip`. After a patch adds heroes or items, run `tools\update-assets.ps1` and build again.
 
 **Publishing a release:** set the version in `src/AssemblyInfo.cs`, add a `## 1.2.0 (date)` section to `CHANGELOG.md`, commit, then push a tag such as `v1.2.0`. GitHub Actions checks that the tag, the version and the changelog agree, builds and tests the app, and publishes the release with the exe, its checksum and notes taken from the changelog. Every copy of the app with automatic updates turned on then offers it.
 
 ---
 
-Not affiliated with or endorsed by Valve. Deadlock and its hero and item artwork belong to Valve. Released under the [MIT License](LICENSE).
+Not affiliated with or endorsed by Valve. Deadlock and its hero and item artwork belong to Valve. Released under the [MIT License](LICENSE). The app uses the [Figtree](https://github.com/erikdkennedy/figtree) typeface under the [SIL Open Font License](assets/fonts/OFL.txt).

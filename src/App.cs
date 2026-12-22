@@ -85,7 +85,7 @@ namespace DeadlockReport
     {
         public string Webhook = ""; public bool OnlineOk; public Look Look = new Look();
         public int Updates;                                     // 0 not asked yet, 1 check automatically, 2 don't
-        public string SkipTag = "", Goal = ""; public DateTime Checked;
+        public string SkipTag = "", Goal = "", Window = ""; public DateTime Checked;
         readonly string file;
         public Action Failed;                                   // told when a save didn't work
         public Settings(string dir)
@@ -99,11 +99,12 @@ namespace DeadlockReport
                 if (i < 0) continue;
                 string k = l.Substring(0, i), v = l.Substring(i + 1);
                 if (k == "tips") noTips = v == "0";               // written by version 1
-                else if (k == "look") { var q = Look.Decode(v); if (q != null) { Look = q; themed = true; sized = v.Contains(";text="); } }
+                else if (k == "look") { var q = Look.OldDefault(v) ? new Look() : Look.Decode(v); if (q != null) { Look = q; themed = true; sized = v.Contains(";text=") || Look.Font != "Segoe UI"; } }
                 else if (k == "online") OnlineOk = v == "1";
                 else if (k == "updates") int.TryParse(v, out Updates);
                 else if (k == "skip") SkipTag = v;
                 else if (k == "focus") Goal = v;
+                else if (k == "window") Window = v;
                 else if (k == "checked") { long t; if (long.TryParse(v, out t) && t > 0 && t < DateTime.MaxValue.Ticks) Checked = new DateTime(t, DateTimeKind.Utc); }
                 else if (k == "webhook" && v != "")
                     try { Webhook = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(v), null, DataProtectionScope.CurrentUser)); }
@@ -125,7 +126,7 @@ namespace DeadlockReport
             if (Program.Demo) return;
             string w = Webhook == "" ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(Webhook), null, DataProtectionScope.CurrentUser));
             var lines = new[] { "look=" + Look.Encode(), "online=" + (OnlineOk ? 1 : 0), "webhook=" + w,
-                "updates=" + Updates, "skip=" + SkipTag, "checked=" + Checked.Ticks, "focus=" + Goal };
+                "updates=" + Updates, "skip=" + SkipTag, "checked=" + Checked.Ticks, "focus=" + Goal, "window=" + Window };
             try { SteamData.WriteSafely(file, Encoding.UTF8.GetBytes(string.Join("\r\n", lines) + "\r\n")); return; }
             catch (IOException e) { ErrorLog.Add(e); }
             catch (UnauthorizedAccessException e) { ErrorLog.Add(e); }
@@ -133,24 +134,50 @@ namespace DeadlockReport
         }
     }
 
-    class View : Panel
+    /// <summary>Part of the window's top edge: empty space drags the window. Buttons on it work as usual.</summary>
+    class Strip : Panel
     {
-        public View() { DoubleBuffered = true; ResizeRedraw = true; AutoScroll = true; SetStyle(ControlStyles.Selectable, true); }
-        protected override Point ScrollToControl(Control c) { return AutoScrollPosition; }
+        public Strip() { DoubleBuffered = true; ResizeRedraw = true; }
+        protected override void WndProc(ref Message m)
+        {
+            var f = FindForm() as MainForm;
+            if (m.Msg == 0x84 && f != null && f.OnCaption(m.LParam)) { m.Result = (IntPtr)(-1); return; }      // WM_NCHITTEST: let the window itself answer
+            base.WndProc(ref m);
+        }
+    }
+
+    /// <summary>Minimize, maximize and close.</summary>
+    class WinBtn : Control
+    {
+        readonly int kind; bool hot; public WinBtn(int kind, Action click)
+        {
+            this.kind = kind; SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); SetStyle(ControlStyles.Selectable, false); TabStop = false;
+            AccessibleRole = AccessibleRole.PushButton; AccessibleName = new[] { "Minimize", "Maximize", "Close" }[kind]; if (click != null) Click += (o, e) => click();
+        }
+        public bool Hot { get { return hot; } set { if (hot != value) { hot = value; Invalidate(); } } }
+        protected override void OnMouseEnter(EventArgs e) { Hot = true; base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { Hot = false; base.OnMouseLeave(e); }
+        // the window handles the maximize button itself, which is what makes Windows 11 offer its snap layouts
+        protected override void WndProc(ref Message m) { if (m.Msg == 0x84 && kind == 1) { m.Result = (IntPtr)(-1); return; } base.WndProc(ref m); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Color back = Parent.BackColor, fill = !hot ? back : kind == 2 ? Color.FromArgb(200, 48, 48) : Theme.Mix(back, Theme.Ink, .1); e.Graphics.Clear(fill); var f = FindForm();
+            Ink.Glyph(e.Graphics, kind == 0 ? "\uE921" : kind == 2 ? "\uE8BB" : f != null && f.WindowState == FormWindowState.Maximized ? "\uE923" : "\uE922", 7.5f, Width / 2f, Height / 2f, hot && kind == 2 ? Color.White : Theme.Soft);
+        }
     }
 
     class MainForm : Form
     {
         readonly SteamData steam; readonly Settings set;
-        readonly Panel side = new Panel(), bar = new Panel(), sideTop = new Panel(), sideFoot = new Panel(); readonly Label caption = new Label(), toast = new Label();
-        readonly ListBox list = new ListBox(); readonly View view = new View(); readonly CustomizePanel custom;
-        readonly Btn trends, copy, post, dots, gear, more, add, burger;
-        readonly ToolTip tip = new ToolTip { InitialDelay = 150, ReshowDelay = 50, AutoPopDelay = 15000 }, btnTip = new ToolTip();
-        readonly System.Windows.Forms.Timer toastTimer = new System.Windows.Forms.Timer { Interval = 5000 }, drawTimer = new System.Windows.Forms.Timer { Interval = 25 }, saveTimer = new System.Windows.Forms.Timer { Interval = 600 };
-        string iconFile; readonly TextBox find = new TextBox(); List<Match> rows = new List<Match>(); bool ready, filling;    // rows: the matches in order that fit the search
-        readonly Stack<string> undo = new Stack<string>(); DateTime lastEdit;
-        readonly List<Hit> hits = new List<Hit>();
-        List<Match> order = new List<Match>(); Match cur; Player sel; bool showTrends, loading, busy; Bitmap pic; float picScale; Hit over; int hotRow = -1, grown, tab; bool started, queuedOpen; List<long> queued; readonly OverviewState ov = new OverviewState(); int seenPage, seenHero;
+        readonly Strip side = new Strip(), bar = new Strip(), sideTop = new Strip(); readonly Panel sideFoot = new Panel();
+        readonly MatchList list; readonly PageView view = new PageView(); readonly CustomizePanel custom; readonly Btn[] nav; readonly WinBtn[] win;
+        readonly Btn copy, post, dots, gear, more, add, burger, back; readonly Field search = new Field("\uE721", "Search matches"); readonly TextBox find;
+        readonly ToolTip btnTip = new ToolTip { InitialDelay = 350, ReshowDelay = 80, AutoPopDelay = 15000 };
+        readonly System.Windows.Forms.Timer drawTimer = new System.Windows.Forms.Timer { Interval = 25 }, saveTimer = new System.Windows.Forms.Timer { Interval = 600 };
+        string iconFile; List<Match> rows = new List<Match>(); bool ready, filling;    // rows: the matches in order that fit the search
+        readonly Stack<string> undo = new Stack<string>(); DateTime lastEdit; string count = "";
+        List<Match> order = new List<Match>(); Match cur; Player sel; bool showTrends, loading, busy; int grown, tab; bool started, queuedOpen; List<long> queued; readonly OverviewState ov = new OverviewState(); int seenPage, seenHero;
+        const int Cap = 54;                                     // height of the top edge
 
         public MainForm()
         {
@@ -162,78 +189,60 @@ namespace DeadlockReport
             steam = new SteamData(SteamData.FindRoot(), Path.Combine(dir, "matches"));
             using (var g = CreateGraphics()) Ui.Dpi = g.DpiX / 96f;
 
-            Text = "Deadlock Match Report"; AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true;
-            var wa = Screen.PrimaryScreen.WorkingArea;
-            ClientSize = new Size(Math.Min(S(1340), wa.Width - 40), Math.Min(S(920), wa.Height - 60)); MinimumSize = new Size(S(860), S(520));
-            StartPosition = FormStartPosition.CenterScreen; KeyPreview = true;
+            Text = "Deadlock Match Report"; AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; KeyPreview = true;
+            MinimumSize = new Size(S(860), S(560)); PlaceWindow();
             try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
             iconFile = Path.Combine(dir, "icon.ico"); if (!Program.Demo) UseAvatar(); else iconFile = null;
 
-            foreach (var t in new[] { tip, btnTip })
-            {
-                t.OwnerDraw = true;
-                t.Popup += (o, e) => { var z = TextRenderer.MeasureText(o == tip && over != null ? over.Tip ?? "" : ((ToolTip)o).GetToolTip(e.AssociatedControl), Ui.Font(9), new Size(S(380), 0), TipFlags); e.ToolTipSize = new Size(z.Width + S(22), z.Height + S(14)); };
-                t.Draw += (o, e) =>
-                {
-                    e.Graphics.Clear(Theme.Raised); Ui.Stroke(e.Graphics, e.Bounds, 0, Theme.Axis, 1);
-                    TextRenderer.DrawText(e.Graphics, e.ToolTipText, Ui.Font(9), Rectangle.Inflate(e.Bounds, -S(11), -S(7)), Theme.Ink, TipFlags);
-                };
-            }
+            btnTip.OwnerDraw = true;
+            btnTip.Popup += (o, e) => { string t = btnTip.GetToolTip(e.AssociatedControl); var f = Ui.Font(9.25f); float tw = Math.Min(S(320), Ink.Width(t, f) + 2); e.ToolTipSize = new Size((int)tw + S(24), (int)Ink.Tall(t, f, tw) + S(16)); };
+            btnTip.Draw += (o, e) => { e.Graphics.Clear(Theme.Raised); Ui.Stroke(e.Graphics, e.Bounds, 0, Theme.Axis, 1); var f = Ui.Font(9.25f); Ink.Block(e.Graphics, e.ToolTipText, f, new RectangleF(S(12), S(8), e.Bounds.Width - S(22), e.Bounds.Height), Theme.Ink); };
 
-            // sidebar
-            side.Width = S(316); sideTop.Dock = DockStyle.Top; sideTop.Height = S(132); sideFoot.Dock = DockStyle.Bottom; sideFoot.Height = S(52);
-            trends = new Btn("Overview", "", Kind.Ghost, () => { showTrends = true; list.ClearSelected(); Redraw(true); }) { Leading = true, Bounds = new Rectangle(S(8), S(10), S(300), S(40)) };
-            btnTip.SetToolTip(trends, "Your record, grades, heroes and habits across all matches");
-            caption.Text = "Match history"; caption.Bounds = new Rectangle(S(20), S(58), S(256), S(24)); caption.TextAlign = ContentAlignment.MiddleLeft;
-            find.BorderStyle = BorderStyle.FixedSingle; find.Bounds = new Rectangle(S(16), S(88), S(284), S(28)); find.AccessibleName = "Search matches";
-            find.HandleCreated += (o, e) => Ui.Cue(find, "Search hero, mode, won, friend…");
-            find.TextChanged += (o, e) => { if (!filling) FillList(cur); };
+            // sidebar: the name, the pages, then your matches
+            find = search.Box; list = new MatchList(steam.Me, btnTip) { Dock = DockStyle.Fill };
+            burger = new Btn("Slim sidebar", "\uE700", Kind.Ghost, () =>
+            {
+                if (Cramped) { roomy = !roomy; ApplyLook(); }       // only for now: the saved choice is for normal window sizes
+                else { Remember(false); set.Look.SideHidden = !set.Look.SideHidden; LookChanged(); }
+            }) { Bare = true };
+            var icons = new[] { "\uE80F", "\uE77B", "\uE716", "\uE734", "\uE736" }; nav = Canvas.HomeNames.Select((t, i) => new Btn(t, icons[i], Kind.Nav, () => Go(i))).ToArray();
+            sideTop.Dock = DockStyle.Top; sideFoot.Dock = DockStyle.Bottom; sideTop.Controls.Add(burger); sideTop.Controls.AddRange(nav); sideTop.Controls.Add(search);
+            sideTop.Paint += (o, e) =>
+            {
+                if (SlimNow) return; var g = e.Graphics; Brand(g, S(18), S(15), S(24)); Ink.Line(g, "Match Report", Ui.Font(11.5f, true), new RectangleF(S(52), 0, S(180), S(Cap)), Theme.Ink);
+                var r = new RectangleF(S(20), search.Top - S(34), side.Width - S(42), S(26)); Ink.Line(g, "Matches", Ui.Font(10.5f, true), r, Theme.Ink); Ink.Line(g, count, Ui.Font(9.5f), r, Theme.Dim, 1);
+            };
+            find.AccessibleName = "Search matches"; find.TextChanged += (o, e) => { if (!filling) FillList(cur); };
             find.KeyDown += (o, e) =>
             {
                 if (e.KeyCode == Keys.Escape) { find.Text = ""; view.Focus(); }
-                else if ((e.KeyCode == Keys.Down || e.KeyCode == Keys.Enter) && rows.Count > 0) { list.Focus(); if (list.SelectedIndex < 0) list.SelectedIndex = 0; }
+                else if ((e.KeyCode == Keys.Down || e.KeyCode == Keys.Enter) && rows.Count > 0) { list.Focus(); if (list.On == null || !rows.Contains(list.On)) { list.On = rows[0]; Show(rows[0]); } }
                 else return;
                 e.Handled = e.SuppressKeyPress = true;
             };
             btnTip.SetToolTip(find, "Every word has to match. Try \"graves won\", \"standard lost\", \"december\" or a friend's name. (Ctrl+F)");
-            sideTop.Controls.Add(trends); sideTop.Controls.Add(caption); sideTop.Controls.Add(find);
-            add = new Btn("Add match by ID", "", Kind.Ghost, AddById) { Leading = true, Bounds = new Rectangle(S(8), S(8), S(300), S(36)) }; sideFoot.Controls.Add(add);
-            more = new Btn("", "", Kind.Normal, FetchMissing) { Leading = true, Bounds = new Rectangle(S(8), S(8), S(300), S(38)), Visible = false }; sideFoot.Controls.Add(more);
-            list.Dock = DockStyle.Fill; list.BorderStyle = BorderStyle.None; list.DrawMode = DrawMode.OwnerDrawFixed; list.IntegralHeight = false; list.DrawItem += DrawRow; list.AccessibleName = "Matches";
-            list.SelectedIndexChanged += (o, e) => { if (!filling && list.SelectedIndex >= 0) Show(rows[list.SelectedIndex]); };
-            list.MouseUp += (o, e) => { int i = list.IndexFromPoint(e.Location); if (e.Button == MouseButtons.Right && i >= 0 && i < rows.Count) RowMenu(rows[i], e.Location); };
-            list.MouseMove += (o, e) => HotRow(list.IndexFromPoint(e.Location)); list.MouseLeave += (o, e) => HotRow(-1);
-            side.Controls.Add(list); side.Controls.Add(sideFoot); side.Controls.Add(sideTop);
+            add = new Btn("Add match by ID", "\uE710", Kind.Ghost, AddById) { Leading = true }; more = new Btn("", "\uE896", Kind.Normal, FetchMissing) { Leading = true, Visible = false }; sideFoot.Controls.Add(add); sideFoot.Controls.Add(more);
+            list.Picked = Show; list.Menu = RowMenu; side.Controls.Add(list); side.Controls.Add(sideFoot); side.Controls.Add(sideTop);
 
-            // toolbar
-            bar.Dock = DockStyle.Top; bar.Height = S(54);
-            burger = new Btn("", "", Kind.Ghost, () => { Remember(false); set.Look.SideHidden = !set.Look.SideHidden; LookChanged(); }) { AccessibleName = "Show or hide the match list" };
-            copy = new Btn("Copy image", "", Kind.Primary, CopyImage); post = new Btn("Post to Discord", "", Kind.Normal, PostDiscord);
-            dots = new Btn("More", "", Kind.Normal, null); dots.Click += (o, e) => MoreMenu();
-            gear = new Btn("Customize", "", Kind.Normal, () => ShowCustom(!custom.Visible));
-            bar.Controls.AddRange(new Control[] { burger, copy, post, dots, gear }); bar.Resize += (o, e) => LayoutBar();
-            btnTip.SetToolTip(burger, "Show or hide the match list"); btnTip.SetToolTip(copy, "Copy the report as an image (Ctrl+C)");
+            // the top edge: a way back on the left, actions and window buttons on the right
+            bar.Dock = DockStyle.Top; bar.Height = S(Cap);
+            back = new Btn("Overview", "\uE76B", Kind.Ghost, () => Go(ov.Page)) { Visible = false };
+            copy = new Btn("Copy image", "\uE8C8", Kind.Primary, CopyImage); post = new Btn("Post to Discord", "\uE724", Kind.Normal, PostDiscord);
+            dots = new Btn("More", "\uE712", Kind.Ghost, null) { Bare = true }; dots.Click += (o, e) => MoreMenu();
+            gear = new Btn("Customize", "\uE790", Kind.Ghost, () => ShowCustom(!custom.Visible)) { Bare = true };
+            win = new[] { new WinBtn(0, () => WindowState = FormWindowState.Minimized), new WinBtn(1, null), new WinBtn(2, Close) };
+            bar.Controls.AddRange(new Control[] { back, copy, post, gear, dots }); bar.Controls.AddRange(win); bar.Resize += (o, e) => LayoutBar();
+            btnTip.SetToolTip(copy, "Copy the report as an image (Ctrl+C)"); btnTip.SetToolTip(post, "Post the report to your Discord channel"); btnTip.SetToolTip(gear, "Customize colors, text and layout"); btnTip.SetToolTip(dots, "More"); btnTip.SetToolTip(back, "Back (Alt+Left)");
 
             custom = new CustomizePanel(() => set.Look, Remember, LookChanged, Undo, () => Replace(new Look()), Replace, () => ShowCustom(false), Say) { Dock = DockStyle.Right, Visible = false };
 
-            view.Dock = DockStyle.Fill;
-            view.Paint += (o, e) =>
-            {
-                if (pic != null) e.Graphics.DrawImageUnscaled(pic, Left0() + view.AutoScrollPosition.X, view.AutoScrollPosition.Y);
-                else TextRenderer.DrawText(e.Graphics, EmptyText(), Ui.Font(10.5f), Rectangle.Inflate(view.ClientRectangle, -S(60), -S(60)), Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
-            };
-            view.Resize += (o, e) => { drawTimer.Start(); if (toast.Visible) PlaceToast(); };
-            view.MouseMove += Hover; view.MouseLeave += (o, e) => { over = null; tip.Hide(view); };
-            view.MouseClick += (o, e) => { view.Focus(); var h = At(e.Location); if (h != null && h.Click != null) h.Click(); };
-
-            toast.Visible = false; toast.TextAlign = ContentAlignment.MiddleCenter; toast.UseMnemonic = false; toast.Cursor = Cursors.Hand; toast.Click += (o, e) => Say("");
-            btnTip.SetToolTip(toast, "Click to dismiss");
-            toastTimer.Tick += (o, e) => { toastTimer.Stop(); toast.Visible = false; };
+            view.Dock = DockStyle.Fill; view.Empty = "Reading Steam files…"; view.Resize += (o, e) => drawTimer.Start();
+            view.MouseUp += (o, e) => { if (e.Button == MouseButtons.XButton1 && !showTrends && cur != null) Go(ov.Page); };
             drawTimer.Tick += (o, e) => { drawTimer.Stop(); Redraw(false); };
             saveTimer.Tick += (o, e) => { saveTimer.Stop(); set.Save(); };
-            FormClosing += (o, e) => { if (saveTimer.Enabled) set.Save(); };
+            FormClosing += (o, e) => { if (Remembered() || saveTimer.Enabled) set.Save(); };
 
-            Controls.Add(toast); Controls.Add(view); Controls.Add(bar); Controls.Add(side); Controls.Add(custom);
+            Controls.Add(view); Controls.Add(custom); Controls.Add(bar); Controls.Add(side);
             ApplyLook();
             KeyDown += (o, e) =>
             {
@@ -241,7 +250,9 @@ namespace DeadlockReport
                 if (e.KeyCode == Keys.F5) Rescan();
                 else if (e.Control && e.KeyCode == Keys.C && !typing && !Typing()) { if (e.Shift) CopyPage(); else CopyImage(); }
                 else if (e.Control && e.KeyCode == Keys.S) SavePng();
-                else if (e.Control && e.KeyCode == Keys.F) { if (set.Look.SideHidden) { set.Look.SideHidden = false; LookChanged(); } find.Focus(); find.SelectAll(); }
+                else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D5 && Ready) Go(e.KeyCode - Keys.D1);
+                else if (e.Alt && e.KeyCode == Keys.Left && !showTrends && cur != null) { Go(ov.Page); e.Handled = true; }
+                else if (e.Control && e.KeyCode == Keys.F) { if (SlimNow) { if (Cramped) { roomy = true; ApplyLook(); } else { set.Look.SideHidden = false; LookChanged(); } } find.Focus(); find.SelectAll(); }
                 else if (e.KeyCode == Keys.F1) ShowKeys();
                 else if (e.Control && e.KeyCode == Keys.Z && custom.Visible && !Typing()) Undo();
                 else if (e.KeyCode == Keys.Escape && custom.Visible) ShowCustom(false);
@@ -252,11 +263,75 @@ namespace DeadlockReport
 
         static int S(float v) { return Ui.S(v); }
         bool Typing() { Control c = ActiveControl; while (c is ContainerControl) c = ((ContainerControl)c).ActiveControl; return c is TextBox; }
-        void HotRow(int i)
+        /// <summary>Opens one of the home pages.</summary>
+        void Go(int page) { if (order.Count == 0 || !order.Any(m => steam.Me(m) != null)) return; ov.Page = seenPage = page; showTrends = true; list.On = null; Redraw(true); }
+        /// <summary>The app's mark: a crescent over three bars.</summary>
+        static void Brand(Graphics g, float x, float y, float s)
         {
-            if (i == hotRow) return;
-            int was = hotRow; hotRow = i;
-            foreach (int k in new[] { was, i }) if (k >= 0 && k < list.Items.Count) list.Invalidate(list.GetItemRectangle(k));
+            float u = s / 11; Color back = Theme.Side; Ui.Fill(g, new RectangleF(x, y, 5.8f * u, 5.8f * u), 2.9f * u, Theme.Ink); Ui.Fill(g, new RectangleF(x + 2 * u, y - .8f * u, 5.2f * u, 5.2f * u), 2.6f * u, back);
+            float[] top = { 8.6f, 6.9f, 2.4f }; for (int i = 0; i < 3; i++) Ui.Fill(g, new RectangleF(x + 3.9f * i * u, y + top[i] * u, 2.7f * u, (11 - top[i]) * u), .5f * u, i == 2 ? Theme.Win : Theme.Ink);
+        }
+
+        // ---- the window itself ----
+        [StructLayout(LayoutKind.Sequential)] struct Edge { public int L, T, R, B; }
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, int flags);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Edge r);
+        [DllImport("user32.dll")] static extern bool TrackMouseEvent(ref Track t);
+        [StructLayout(LayoutKind.Sequential)] struct Track { public int Size, Flags; public IntPtr H; public int Time; }
+        static Point At(IntPtr lp) { int v = unchecked((int)lp.ToInt64()); return new Point((short)(v & 0xFFFF), (short)(v >> 16)); }
+        /// <summary>True for a screen point in the strip along the top that moves the window.</summary>
+        public bool OnCaption(IntPtr lp) { return PointToClient(At(lp)).Y < S(Cap); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x27); }     // makes Windows ask for the frame again, now without a title bar
+
+        /// <summary>
+        /// The app draws its own title bar. Windows still owns the frame, so resizing, snapping, shadows and the
+        /// taskbar keep working; only the space of the old title bar is handed to the page.
+        /// </summary>
+        bool FrameMessage(ref Message m)
+        {
+            if (m.Msg == 0x83 && m.WParam != IntPtr.Zero)           // WM_NCCALCSIZE
+            {
+                int top = Marshal.ReadInt32(m.LParam, 4); base.WndProc(ref m);
+                Marshal.WriteInt32(m.LParam, 4, top + (IsZoomed(Handle) ? GetSystemMetrics(33) + GetSystemMetrics(92) : 0)); m.Result = IntPtr.Zero; return true;
+            }
+            if (m.Msg == 0x84)                                      // WM_NCHITTEST
+            {
+                Edge r; GetWindowRect(Handle, out r); var p = At(m.LParam); bool max = IsZoomed(Handle); int b = S(6), side0 = GetSystemMetrics(32) + GetSystemMetrics(92);
+                if (!max && p.Y < r.T + b) { m.Result = (IntPtr)(p.X < r.L + side0 + b ? 13 : p.X >= r.R - side0 - b ? 14 : 12); return true; }
+                var q = PointToClient(p); if (q.X >= 0 && q.X < ClientSize.Width && q.Y >= 0 && q.Y < S(Cap)) { m.Result = (IntPtr)(win != null && win[1].RectangleToScreen(win[1].ClientRectangle).Contains(p) ? 9 : 2); return true; }
+            }
+            if (win == null) return false;
+            if (m.Msg == 0xA0) { win[1].Hot = (int)m.WParam == 9; if (win[1].Hot) { var t = new Track { Size = Marshal.SizeOf(typeof(Track)), Flags = 0x12, H = Handle }; TrackMouseEvent(ref t); } }
+            else if (m.Msg == 0x2A2) win[1].Hot = false;            // the mouse left the frame
+            else if ((m.Msg == 0xA1 || m.Msg == 0xA3) && (int)m.WParam == 9) return true;
+            else if (m.Msg == 0xA2 && (int)m.WParam == 9) { WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; return true; }
+            return false;
+        }
+        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); if (win == null || WindowState == FormWindowState.Minimized) return; win[1].Invalidate();
+            if (list != null && custom != null && Cramped != wasCramped) { wasCramped = Cramped; roomy = false; ApplyLook(); }
+        }
+        /// <summary>After a maximized or minimized window is restored, .NET sets its size again and adds the title bar this window doesn't have. Windows' own size is the right one.</summary>
+        protected override void SetBoundsCore(int x, int y, int w, int h, BoundsSpecified what)
+        {
+            Edge r; if (settling && GetWindowRect(Handle, out r)) { x = r.L; y = r.T; w = r.R - r.L; h = r.B - r.T; }
+            base.SetBoundsCore(x, y, w, h, what);
+        }
+        bool settling, wasOff;
+
+        /// <summary>Where the window was last time, as long as that is still on a screen.</summary>
+        void PlaceWindow()
+        {
+            var v = (Program.Demo ? "" : set.Window).Split(','); var n = new int[5]; var wa = Screen.PrimaryScreen.WorkingArea;
+            if (v.Length == 5 && Enumerable.Range(0, 5).All(i => int.TryParse(v[i], out n[i])) && n[2] >= S(400) && n[3] >= S(300) && Screen.AllScreens.Any(q => { var r = Rectangle.Intersect(q.WorkingArea, new Rectangle(n[0], n[1], n[2], S(Cap))); return r.Width > S(200) && r.Height > S(30); }))
+            { StartPosition = FormStartPosition.Manual; Bounds = new Rectangle(n[0], n[1], n[2], n[3]); if (n[4] == 1) WindowState = FormWindowState.Maximized; return; }
+            Size = new Size(Math.Min(S(1380), wa.Width - 30), Math.Min(S(940), wa.Height - 40)); StartPosition = FormStartPosition.CenterScreen;
+        }
+        bool Remembered()
+        {
+            var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; string w = b.X + "," + b.Y + "," + (b.Width - (custom.Visible && WindowState == FormWindowState.Normal ? grown : 0)) + "," + b.Height + "," + (WindowState == FormWindowState.Maximized ? 1 : 0);
+            if (w == set.Window) return false; set.Window = w; return true;
         }
 
         // ---- look ----
@@ -286,58 +361,52 @@ namespace DeadlockReport
         {
             var l = set.Look; Theme.Apply(l);
             SuspendLayout();
-            side.Dock = l.SideRight ? DockStyle.Right : DockStyle.Left; side.Visible = !l.SideHidden;
-            BackColor = bar.BackColor = view.BackColor = Theme.Page; ForeColor = Theme.Ink;
-            side.BackColor = sideTop.BackColor = sideFoot.BackColor = list.BackColor = Theme.Card; list.ForeColor = Theme.Ink;
-            caption.Font = Ui.Font(9, true); caption.ForeColor = Theme.Dim; tip.BackColor = btnTip.BackColor = Theme.Raised; tip.ForeColor = btnTip.ForeColor = Theme.Ink;
-            find.BackColor = Theme.Raised; find.ForeColor = Theme.Ink; find.Font = Ui.Font(10);
-            int rh = S(new[] { 58, 66, 74 }[l.Density]); if (list.ItemHeight != rh) list.ItemHeight = rh;
+            side.Dock = l.SideRight ? DockStyle.Right : DockStyle.Left;
+            BackColor = bar.BackColor = view.BackColor = Theme.Page; ForeColor = Theme.Ink; side.BackColor = sideTop.BackColor = sideFoot.BackColor = list.BackColor = Theme.Side;
+            // a sidebar on the left runs the full height; on the right it starts under the window buttons
+            Controls.SetChildIndex(l.SideRight ? (Control)bar : side, Controls.Count - 1); search.Skin(Theme.Side); LayoutSide(); list.Slim = SlimNow; list.Arrange();
             LayoutBar(); ResumeLayout();
-            Ui.TitleBar(this); Ui.Scrollbars(list); Ui.Scrollbars(view);
-            if (custom.Visible) custom.Sync();
+            Ui.TitleBar(this); if (custom.Visible) custom.Sync();
             foreach (Control c in new Control[] { side, bar }) c.Invalidate(true);
-            drawTimer.Start();                                  // coalesces redraws while a colour is being dragged
+            drawTimer.Start();                                  // coalesces redraws while a color is being dragged
+        }
+        bool roomy, wasCramped;
+        /// <summary>Too narrow for a full sidebar beside a readable page.</summary>
+        bool Cramped { get { return ClientSize.Width - (custom != null && custom.Visible ? custom.Width : 0) < S(1040); } }
+        bool SlimNow { get { return Cramped ? !roomy : set.Look.SideHidden; } }
+        void LayoutSide()
+        {
+            bool slim = SlimNow; int w = S(slim ? 68 : 292), y = S(Cap + 4); side.Width = w; burger.SetBounds(slim ? (w - S(36)) / 2 : w - S(48), S(9), S(36), S(36)); burger.Text = slim ? "Full sidebar" : "Slim sidebar"; btnTip.SetToolTip(burger, burger.Text);
+            foreach (var b in nav) { b.Bare = slim; b.SetBounds(slim ? (w - S(44)) / 2 : S(10), y, slim ? S(44) : w - S(20), S(38)); btnTip.SetToolTip(b, slim ? b.Text : ""); y += S(40); }
+            search.Visible = !slim; search.SetBounds(S(12), y + S(44), w - S(24), S(36)); sideTop.Height = slim ? y + S(10) : search.Bottom + S(10);
+            int fx = slim ? (w - S(44)) / 2 : S(10), fw = slim ? S(44) : w - S(20); more.Bare = add.Bare = slim; btnTip.SetToolTip(add, slim ? add.Text : "Fetch a match by its number"); btnTip.SetToolTip(more, slim ? more.Text : "Matches in your history whose stats aren't on this PC yet");
+            bool miss = steam.Missing().Count > 0; more.SetBounds(fx, S(10), fw, S(38)); add.SetBounds(fx, S(miss ? 52 : 8), fw, S(38)); sideFoot.Height = S(miss ? 98 : 54); sideTop.Invalidate();
         }
         void LayoutBar()
         {
-            int x = S(14), y = S(10);
-            foreach (var b in new[] { burger, copy, post, dots }) { b.Fit(); b.Location = new Point(x, y); x += b.Width + S(8); }
-            gear.Fit(); gear.Location = new Point(Math.Max(x, bar.Width - gear.Width - S(16)), y);
+            int x = bar.Width; for (int i = 2; i >= 0; i--) { x -= S(46); win[i].SetBounds(x, 0, S(46), S(34)); }
+            back.Text = Canvas.HomeNames[ov.Page]; back.Visible = !showTrends && cur != null && order.Any(m => steam.Me(m) != null); back.Fit(); back.Location = new Point(S(16), S(9));
+            // names give way to icons when the window is narrow
+            int left = back.Visible ? back.Right + S(12) : S(16), room = x - S(10) - left; copy.Bare = post.Bare = false; copy.Fit(); post.Fit(); int rest = 2 * S(36) + 3 * S(6);
+            if (copy.Width + post.Width + rest > room) { post.Bare = true; post.Fit(); } if (copy.Width + post.Width + rest > room) { copy.Bare = true; copy.Fit(); }
+            x -= S(10); foreach (var b in new[] { dots, gear, post, copy }) { b.Fit(); x -= b.Width; b.Location = new Point(x, S(9)); x -= S(6); }
         }
         void MoreMenu()
         {
-            var menu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new MenuColors()), ShowImageMargin = false, Font = Ui.Font(10) };
-            Action<string, bool, Action> item = (t, on, a) => menu.Items.Add(new ToolStripMenuItem(t, null, (o, e) => a()) { ForeColor = Theme.Ink, Enabled = on });
-            item("Copy this page as an image", Ready && !showTrends, CopyPage);
-            item("Copy as text", Ready, CopyText);
-            item("Save as PNG…", Ready, SavePng);
-            menu.Items.Add(new ToolStripSeparator());
-            item("Discord webhook…", true, () => EditWebhook());
-            item("Check for new matches", true, Rescan);
-            if (steam.Removed.Count > 0) item("Bring back removed matches (" + steam.Removed.Count + ")", !loading && !busy, () => Restore(null));
-            item("Create desktop shortcut", true, MakeShortcut);
-            item("Open data folder", true, () => OpenUrl(ErrorLog.Dir));
-            item("Keyboard shortcuts", true, ShowKeys);
-            menu.Items.Add(new ToolStripSeparator());
-            item("Check for updates", !Program.Demo && !updating, () => CheckUpdates(true));
-            item("Automatic updates: " + (set.Updates == 1 ? "On" : "Off"), !Program.Demo, () =>
+            var menu = new Popup();
+            menu.Add("\uE8C8", "Copy this page as an image", CopyPage, "Ctrl+Shift+C", Ready && !showTrends); menu.Add("\uE8D2", "Copy as text", CopyText, null, Ready); menu.Add("\uE74E", "Save as PNG…", SavePng, "Ctrl+S", Ready); menu.Rule();
+            menu.Add("\uE72C", "Check for new matches", Rescan, "F5"); if (steam.Removed.Count > 0) menu.Add("\uE777", "Bring back removed matches (" + steam.Removed.Count + ")", () => Restore(null), null, !loading && !busy);
+            menu.Add("\uE71B", "Discord webhook…", () => EditWebhook()); menu.Add("\uE8A7", "Create desktop shortcut", MakeShortcut); menu.Add("\uE8B7", "Open data folder", () => OpenUrl(ErrorLog.Dir)); menu.Add("\uE765", "Keyboard shortcuts", ShowKeys, "F1"); menu.Rule();
+            menu.Add("\uE896", "Check for updates", () => CheckUpdates(true), null, !Program.Demo && !updating);
+            menu.Add(set.Updates == 1 ? "\uE73E" : "", "Update automatically", () =>
             {
                 set.Updates = set.Updates == 1 ? 2 : 1; set.Save();
                 Say(set.Updates == 1 ? "The app will check GitHub for updates when it starts." : "Automatic updates are off. More > Check for updates still works.");
                 if (set.Updates == 1) CheckUpdates(false);
-            });
-            item("What's new", true, () => OpenUrl(Updater.ReleasesPage));
-            item("Send feedback…", true, () => OpenUrl(Updater.IssuesPage));
-            item("Version " + Updater.Show(Updater.Current), false, () => { });
-            menu.Show(dots, 0, dots.Height + S(4));
+            }, null, !Program.Demo);
+            menu.Add("\uE789", "What's new", () => OpenUrl(Updater.ReleasesPage), Updater.Show(Updater.Current)); menu.Add("\uE939", "Send feedback…", () => OpenUrl(Updater.IssuesPage));
+            menu.Open(dots, dots.Width - S(260), dots.Height + S(6));
         }
-        string EmptyText()
-        {
-            if (loading) return "Reading Steam files…";
-            return (steam.Root == null ? "Steam was not found on this PC." : "No Deadlock match files yet.")
-                + "\n\nIn Deadlock, open your profile and click a match in your match history. Steam saves its stats, and the report shows up here when you switch back.";
-        }
-
         // ---- icon ----
         /// <summary>
         /// Window and taskbar icon from the Steam profile picture of whoever runs the app, so a shared copy shows
@@ -389,29 +458,15 @@ namespace DeadlockReport
                     if (err != null) Say("Could not read Steam files: " + err);
                     else if (n > 0 || order.Count == 0) { Fill(null); if (steam.Unreadable > 0) Say(steam.Unreadable + (steam.Unreadable == 1 ? " match file" : " match files") + " could not be read"); }
                     else if (names) Fill(null);              // another account signed in, or a friend changed their name
-                    UpdateMissing(); if (pic == null) view.Invalidate();
+                    UpdateMissing(); if (view.Pic == null) Redraw(true);
                     if (queued != null) { var q = queued; queued = null; Fetch(q, queuedOpen); }
                 });
             });
         }
         void OnUi(Action a) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(a); } catch (InvalidOperationException) { } }
-        void Say(string s) { Say(s, false); }
+        void Say(string s) { view.Say(s, false); }
         /// <summary>Shows a message at the bottom; a sticky one stays until the next message.</summary>
-        void Say(string s, bool sticky)
-        {
-            toast.Text = s; toastTimer.Stop();
-            if (s == "") { toast.Visible = false; return; }
-            PlaceToast(); toast.Visible = true; toast.BringToFront(); if (!sticky) { toastTimer.Interval = Math.Max(5000, Math.Min(20000, s.Length * 90)); toastTimer.Start(); }   // long messages stay longer
-        }
-        void PlaceToast()
-        {
-            toast.Font = Ui.Font(9.5f); toast.BackColor = Theme.Ink; toast.ForeColor = Theme.Page;
-            int max = Math.Max(S(200), Math.Min(view.Width - S(40), S(640)));
-            var z = TextRenderer.MeasureText(toast.Text, toast.Font, new Size(max - S(36), 0), TextFormatFlags.WordBreak);
-            toast.Size = new Size(Math.Min(max, z.Width + S(36)), Math.Max(S(40), z.Height + S(22)));
-            toast.Location = new Point(view.Left + (view.Width - toast.Width) / 2, view.Bottom - toast.Height - S(24));
-            using (var p = Ui.Round(new RectangleF(0, 0, toast.Width, toast.Height), Ui.Rad)) { var old = toast.Region; toast.Region = new Region(p); if (old != null) old.Dispose(); }
-        }
+        void Say(string s, bool sticky) { view.Say(s, sticky); }
 
         /// <summary>Refills the list. Opens the given match, or the newest if nothing is open yet.</summary>
         void Fill(Match open)
@@ -429,12 +484,10 @@ namespace DeadlockReport
         /// <summary>Shows the matches that fit the search and marks the open one, without touching the report.</summary>
         void FillList(Match mark)
         {
-            filling = true; hotRow = -1;
+            filling = true;
             rows = order.Where(m => steam.Fits(m, find.Text)).ToList();
-            caption.Text = "Match history" + (order.Count == 0 ? "" : "  ·  " + (rows.Count == order.Count ? order.Count.ToString() : rows.Count + " of " + order.Count));
-            list.BeginUpdate(); list.Items.Clear(); foreach (var m in rows) list.Items.Add(m.Id);
-            if (mark != null && !showTrends) list.SelectedIndex = rows.IndexOf(mark);
-            list.EndUpdate(); filling = false;
+            count = order.Count == 0 ? "" : rows.Count == order.Count ? order.Count.ToString() : rows.Count + " of " + order.Count; sideTop.Invalidate();
+            list.Text = order.Count == 0 ? "Your matches appear here." : "Nothing fits that search."; list.Rows = rows; list.On = showTrends ? null : mark; filling = false;
         }
         void Show(Match m)
         {
@@ -446,20 +499,19 @@ namespace DeadlockReport
         void UpdateMissing()
         {
             int n = steam.Missing().Count;
-            more.Visible = n > 0; more.Text = "Get " + n + " missing match" + (n == 1 ? "" : "es"); more.Invalidate();
-            add.Top = S(n > 0 ? 50 : 8); sideFoot.Height = S(n > 0 ? 94 : 52);
+            more.Visible = n > 0; more.Text = "Get " + n + " missing match" + (n == 1 ? "" : "es"); more.Invalidate(); LayoutSide();
         }
         bool OnlineAllowed()
         {
             if (set.OnlineOk) return true;
-            var r = MessageBox.Show(this, "Steam only saves a match's stats after you open it in Deadlock's match history.\n\nThis can instead fetch them from deadlock-api.com, a community site not run by Valve. It sends the match number and nothing about you, though like any website it sees your IP address.\n\nAllow this?", "Get matches online", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (r == DialogResult.Yes) { set.OnlineOk = true; set.Save(); }
+            bool r = Sheet.Confirm(this, "Get matches online?", "Steam only saves a match's stats after you open it in Deadlock's match history.\n\nThis can instead fetch them from deadlock-api.com, a community site not run by Valve. It sends the match number and nothing about you, though like any website it sees your IP address.", "Allow", "Not now");
+            if (r) { set.OnlineOk = true; set.Save(); }
             return set.OnlineOk;
         }
         void FetchMissing() { var m = steam.Missing(); if (m.Count > 0 && OnlineAllowed()) Fetch(m, false); }
         void AddById()
         {
-            string s = Ask("Add a match", "Match ID (shown in Deadlock's match history):", "", false); long id;
+            string s = Sheet.Ask(this, "Add a match", "Type the match ID shown in Deadlock's match history.", "", false, "Add match"); long id;
             if (s == null) return;
             if (!long.TryParse(s.Trim(), out id) || id <= 0) { Say("That is not a match ID"); return; }
             if (steam.Removed.Contains(id)) { Restore(id); return; }
@@ -513,106 +565,39 @@ namespace DeadlockReport
         }
 
         // ---- drawing ----
-        int Left0() { return pic == null ? 0 : Math.Max(0, (view.ClientSize.Width - pic.Width) / 2); }
         void Redraw(bool top)
         {
-            if (WindowState == FormWindowState.Minimized || (cur == null && !showTrends)) return;
-            if (top) view.AutoScrollPosition = Point.Empty;
-            int width = Math.Max(400, view.Width - SystemInformation.VerticalScrollBarWidth);
-            picScale = Math.Min(width / (float)Canvas.W, 1.35f * Ui.Dpi);
-            var old = pic;
-            pic = Canvas.ToBitmap(picScale, c => Draw(c, true), hits);
-            if (old != null) old.Dispose();
-            view.AutoScrollMinSize = new Size(0, pic.Height);
-            post.Enabled = !busy; trends.On = showTrends;
-            view.Invalidate();
+            if (WindowState == FormWindowState.Minimized) return;
+            foreach (var b in nav) b.On = showTrends && b == nav[ov.Page]; post.Enabled = !busy && Ready; copy.Enabled = Ready; LayoutBar();
+            int width = Math.Max(400, view.ClientSize.Width - S(14)); view.Scale1 = Math.Min(width / (float)Canvas.W, 1.35f * Ui.Dpi);
+            if (cur == null && !showTrends && (loading || order.Count > 0)) return;
+            view.Show(Canvas.ToBitmap(view.Scale1, c => cur == null && !showTrends ? c.Welcome(steam.Root != null, Rescan, AddById) : Draw(c, true), view.Hits), top); view.Invalidate();
         }
         float Draw(Canvas c, bool live)
         {
-            if (live) c.OpenHero = h => { ov.Hero = seenHero = h; ov.Page = seenPage = Canvas.HeroPageIndex; ov.Mode = ov.Period = "all"; showTrends = true; list.ClearSelected(); Redraw(true); };
+            if (live) c.OpenHero = h => { ov.Hero = seenHero = h; ov.Page = seenPage = Canvas.HeroPageIndex; ov.Mode = ov.Period = "all"; showTrends = true; list.On = null; Redraw(true); };
             if (showTrends) return c.Overview(steam, ov, live ? (Action)(() => { bool turned = ov.Page != seenPage || ov.Hero != seenHero; seenPage = ov.Page; seenHero = ov.Hero; Redraw(turned); }) : null, live ? (Action<Match>)Open : null);
             if (!live) return c.Report(steam, cur, sel, null);
-            return c.Report(steam, cur, sel, p => { sel = p; Redraw(false); }, tab, t => { tab = t; Redraw(false); });
+            return c.Report(steam, cur, sel, p => { sel = p; Redraw(false); }, tab, t => { tab = t; Redraw(true); });
         }
-        void Open(Match m)
-        {
-            int i = rows.IndexOf(m); if (i < 0) { list.ClearSelected(); Show(m); return; }      // hidden by the search
-            if (list.SelectedIndex == i) Show(m); else list.SelectedIndex = i;
-        }
-        const TextFormatFlags TipFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.Left;
-        void DrawRow(object o, DrawItemEventArgs e)
-        {
-            var g = e.Graphics; var r = e.Bounds;
-            using (var b = new SolidBrush(Theme.Card)) g.FillRectangle(b, r);
-            if (e.Index < 0 || e.Index >= rows.Count) return;
-            var m = rows[e.Index]; var p = steam.Me(m);
-            bool on = (e.State & DrawItemState.Selected) != 0;
-            var box = new RectangleF(r.X + S(8), r.Y + S(3), r.Width - S(16), r.Height - S(6));
-            Color back = on ? Theme.Selected : e.Index == hotRow ? Theme.Raised : Theme.Card;
-            if (back != Theme.Card) Ui.Fill(g, box, Ui.Rad, back);
-            bool? w = p == null ? null : m.Won(p.Team);
-            Color c = w == null ? Theme.Axis : w.Value ? Theme.Win : Theme.Loss;
-            Ui.Fill(g, new RectangleF(box.X + S(1), box.Y + S(9), S(3), box.Height - S(18)), S(1.5f), c);
-            var shown = p ?? m.Players.OrderByDescending(x => x.Score).First();
-            var img = Assets.HeroIcon(shown.Hero); int ic = S(40), iy = r.Y + (r.Height - ic) / 2;
-            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-            using (var clip = Ui.Round(new RectangleF(box.X + S(12), iy, ic, ic), Math.Min(Ui.Rad, S(8))))
-            {
-                g.SetClip(clip); Ui.Fill(g, new RectangleF(box.X + S(12), iy, ic, ic), 0, Theme.Raised);
-                if (img != null) g.DrawImage(img, box.X + S(12), iy, ic, ic);
-                g.ResetClip();
-            }
-            int x0 = (int)box.X + S(62), right = (int)box.Right - S(10), mid = r.Y + r.Height / 2; const TextFormatFlags tf = TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-            string grade = p == null ? "" : Analysis.Grade(p.Score) + " " + p.Score.ToString("0");
-            int gw = 0;
-            if (p != null)
-            {
-                gw = TextRenderer.MeasureText(grade, Ui.Font(8, true)).Width + S(6);
-                var gr = new Rectangle(right - gw, mid - S(21), gw, S(19)); Color gc = Analysis.Grade(p.Score) == "S" || Analysis.Grade(p.Score) == "A" ? Theme.Win : Analysis.Grade(p.Score) == "B" ? Theme.Accent : Analysis.Grade(p.Score) == "C" ? Theme.Award : Theme.Loss;
-                Ui.Fill(g, gr, S(9), Theme.Mix(back, gc, .2));
-                TextRenderer.DrawText(g, grade, Ui.Font(8, true), gr, gc, tf | TextFormatFlags.HorizontalCenter);
-            }
-            TextRenderer.DrawText(g, p == null ? "Match without you" : Assets.Hero(p.Hero), Ui.Font(10, true), new Rectangle(x0, mid - S(21), right - gw - x0 - S(6), S(20)), Theme.Ink, tf);
-            string res = w == null ? "" : w.Value ? "Won" : "Lost";
-            int rw = res == "" ? 0 : TextRenderer.MeasureText(g, res, Ui.Font(8.5f, true), Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
-            if (rw > 0) TextRenderer.DrawText(g, res, Ui.Font(8.5f, true), new Rectangle(x0, mid + S(1), rw + S(2), S(19)), c, tf);
-            string ago = Analysis.Ago(m.Start); int aw = TextRenderer.MeasureText(g, ago, Ui.Font(8.5f), Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
-            TextRenderer.DrawText(g, ago, Ui.Font(8.5f), new Rectangle(right - aw, mid + S(1), aw + S(2), S(19)), Theme.Dim, tf);
-            string kda = (rw > 0 ? " · " : "") + (p == null ? "" : p.K + "/" + p.D + "/" + p.A + " · ") + (m.Brawl ? "Brawl" : m.Mode == 1 ? "Standard" : "Other");
-            TextRenderer.DrawText(g, kda, Ui.Font(8.5f), new Rectangle(x0 + rw, mid + S(1), right - aw - S(8) - x0 - rw, S(19)), Theme.Soft, tf);
-            if (on && list.Focused && ShowFocusCues) Ui.Stroke(g, box, Ui.Rad, Theme.Accent, S(2));
-        }
+        void Open(Match m) { list.On = rows.Contains(m) ? m : null; Show(m); }
         protected override bool ProcessCmdKey(ref Message msg, Keys k)
         {
             if ((k & Keys.KeyCode) == Keys.Tab && (k & Keys.Control) != 0 && Ready)
             {
                 int n = showTrends ? Canvas.HomeNames.Length : Canvas.TabNames.Length, by = (k & Keys.Shift) != 0 ? n - 1 : 1;
                 if (showTrends) ov.Page = seenPage = (ov.Page + by) % n; else tab = (tab + by) % n;
-                Redraw(showTrends); return true;
+                Redraw(true); return true;
             }
             // the page has no focusable parts of its own, so the keyboard scrolls it whenever the list and text boxes aren't using these keys
-            if (pic != null && !Typing() && !(ActiveControl == list || list.Focused) && !custom.ContainsFocus)
+            if (view.Pic != null && !Typing() && !list.Focused && !custom.ContainsFocus)
             {
-                int at = -view.AutoScrollPosition.Y, page = Math.Max(S(60), view.ClientSize.Height - S(60)), to = k == Keys.PageDown || k == Keys.Space && view.Focused ? at + page : k == Keys.PageUp ? at - page : k == Keys.Home ? 0 : k == Keys.End ? int.MaxValue / 2 : k == Keys.Down ? at + S(60) : k == Keys.Up ? at - S(60) : -1;
+                int at = view.Goal, page = Math.Max(S(60), view.ClientSize.Height - S(60)), to = k == Keys.PageDown || k == Keys.Space && view.Focused ? at + page : k == Keys.PageUp ? at - page : k == Keys.Home ? 0 : k == Keys.End ? int.MaxValue / 2 : k == Keys.Down ? at + S(60) : k == Keys.Up ? at - S(60) : -1;
                 if (k == Keys.PageUp || k == Keys.Up) to = Math.Max(0, to);
-                if (to >= 0) { view.AutoScrollPosition = new Point(0, to); view.Invalidate(); return true; }
+                if (to >= 0) { view.To(to, true); return true; }
             }
             return base.ProcessCmdKey(ref msg, k);
         }
-        Hit At(Point p)
-        {
-            float x = (p.X - Left0() - view.AutoScrollPosition.X) / picScale, y = (p.Y - view.AutoScrollPosition.Y) / picScale;
-            return pic == null ? null : hits.LastOrDefault(h => h.R.Contains(x, y));
-        }
-        void Hover(object o, MouseEventArgs e)
-        {
-            var h = At(e.Location);
-            view.Cursor = h != null && h.Click != null ? Cursors.Hand : Cursors.Default;
-            if (h == over) return;
-            over = h;
-            if (h != null && h.Tip != null) tip.Show(h.Tip, view, e.X + S(14), e.Y + S(18)); else tip.Hide(view);
-        }
-
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == Program.ShowMe && !Program.Demo)
@@ -620,26 +605,35 @@ namespace DeadlockReport
                 if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9);        // SW_RESTORE keeps a maximized window maximized
                 Activate();
             }
-            base.WndProc(ref m);
+            if (m.Msg == 0x47)                                      // WM_WINDOWPOSCHANGED
+            {
+                bool off = IsZoomed(Handle) || IsIconic(Handle); settling = wasOff && !off; wasOff = off;
+                try { base.WndProc(ref m); } finally { settling = false; }
+                return;
+            }
+            if (!FrameMessage(ref m)) base.WndProc(ref m);
         }
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
 
         /// <summary>After an unexpected error the app keeps running; this says where the details went.</summary>
         public void Problem() { if (IsHandleCreated && !IsDisposed) Say("Something went wrong. The details are in errors.txt (More > Open data folder). Please attach it with More > Send feedback so it can be fixed."); }
         void ShowKeys()
         {
-            MessageBox.Show(this, "Ctrl+C\tCopy the report as an image\nCtrl+Shift+C\tCopy the page you're looking at\nCtrl+S\tSave as PNG\nCtrl+F\tSearch your matches\nCtrl+Tab\tNext tab (add Shift for the previous one)\nPgUp, PgDn\tScroll the page (also Home, End and the arrow keys)\nF5\tCheck for new matches\nCtrl+Z\tUndo a change while Customize is open\nEsc\tClear the search or close Customize\nF1\tThis list", "Keyboard shortcuts", MessageBoxButtons.OK, MessageBoxIcon.None);
+            Sheet.Keys1(this, new[]
+            {
+                new[] { "Ctrl+C", "Copy the report as an image" }, new[] { "Ctrl+Shift+C", "Copy the page you're looking at" }, new[] { "Ctrl+S", "Save as PNG" }, new[] { "Ctrl+F", "Search your matches" },
+                new[] { "Ctrl+1 – 5", "Open a page from the sidebar" }, new[] { "Ctrl+Tab", "Next tab or page (add Shift for the previous one)" }, new[] { "Alt+Left", "Back from a match" }, new[] { "PgUp / PgDn", "Scroll the page (also Home, End and the arrow keys)" },
+                new[] { "F5", "Check for new matches" }, new[] { "Ctrl+Z", "Undo a change while Customize is open" }, new[] { "Esc", "Clear the search or close Customize" }
+            });
         }
 
         // ---- match list ----
         void RowMenu(Match m, Point at)
         {
-            var menu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new MenuColors()), ShowImageMargin = false, Font = Ui.Font(10) };
-            Action<string, bool, Action> item = (t, on, a) => menu.Items.Add(new ToolStripMenuItem(t, null, (o, e) => a()) { ForeColor = Theme.Ink, Enabled = on });
-            item("Open", true, () => Open(m));
-            item("Copy match ID", !Program.Demo, () => { try { Clipboard.SetText(m.Id.ToString()); Say("Match ID copied"); } catch (ExternalException) { Say("The clipboard is busy, try again"); } });
-            item("Remove from list", !Program.Demo && !loading && !busy, () => RemoveMatch(m));
-            menu.Show(list, at);
+            var menu = new Popup(); menu.Add("\uE8A7", "Open", () => Open(m));
+            menu.Add("\uE8C8", "Copy match ID", () => { try { Clipboard.SetText(m.Id.ToString()); Say("Match ID copied"); } catch (ExternalException) { Say("The clipboard is busy, try again"); } }, null, !Program.Demo);
+            menu.Rule(); menu.Add("\uE74D", "Remove from list", () => RemoveMatch(m), null, !Program.Demo && !loading && !busy); menu.Open(list, at.X, at.Y);
         }
         void RemoveMatch(Match m)
         {
@@ -686,10 +680,10 @@ namespace DeadlockReport
         }
         bool EditWebhook()
         {
-            string s = Ask("Discord webhook", "In Discord: channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL. Paste it here (leave empty to remove it):", set.Webhook, true);
+            string s = Sheet.Ask(this, "Discord webhook", "In Discord, open your channel's settings > Integrations > Webhooks > New Webhook > Copy Webhook URL, then paste it here. Leave it empty to remove it. It's stored encrypted on this PC.", set.Webhook, true, "Save");
             if (s == null) return false;
             s = s.Trim();
-            if (s != "" && !Discord.IsWebhook(s)) { MessageBox.Show(this, "That is not a Discord webhook URL. It should start with https://discord.com/api/webhooks/", Text); return false; }
+            if (s != "" && !Discord.IsWebhook(s)) { Sheet.Tell(this, "That isn't a Discord webhook", "It should start with https://discord.com/api/webhooks/"); return false; }
             set.Webhook = s; set.Save(); Say(s == "" ? "Webhook removed" : "Webhook saved");
             return s != "";
         }
@@ -735,9 +729,8 @@ namespace DeadlockReport
 
         void AskUpdates()
         {
-            var r = MessageBox.Show(this, "Check for updates automatically?\n\nWhen it starts, the app can look at this project's GitHub page for a newer version and offer to install it. It sends nothing about you, though like any website GitHub sees your IP address.\n\nEvery update is checked against the checksum GitHub publishes before it's used. You can change this any time under More.",
-                "Updates", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            set.Updates = r == DialogResult.Yes ? 1 : 2; set.Save();
+            bool r = Sheet.Confirm(this, "Check for updates automatically?", "When it starts, the app can look at this project's GitHub page for a newer version and offer to install it. It sends nothing about you, though like any website GitHub sees your IP address.\n\nEvery update is checked against the checksum GitHub publishes before it's used. You can change this any time under More.", "Check automatically", "No thanks");
+            set.Updates = r ? 1 : 2; set.Save();
             if (set.Updates == 1) CheckUpdates(false);
         }
 
@@ -768,22 +761,7 @@ namespace DeadlockReport
 
         void OfferUpdate(Release r)
         {
-            DialogResult res;
-            using (var f = new Form { Text = "Update available", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(S(560), S(470)), BackColor = Theme.Card, ForeColor = Theme.Ink, Font = Ui.Font(9.5f) })
-            {
-                var head = new Label { Text = "Version " + Updater.Show(r.Ver) + " is available", Font = Ui.Font(13, true), Bounds = new Rectangle(S(20), S(16), S(520), S(30)), UseMnemonic = false };
-                var sub = new Label { Text = "You have " + Updater.Show(Updater.Current) + ". Updating downloads the new version from GitHub, checks it, and restarts the app. Your matches and settings stay as they are.", ForeColor = Theme.Dim, Bounds = new Rectangle(S(20), S(50), S(520), S(40)), UseMnemonic = false };
-                var notes = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Text = Updater.Plain(r.Notes, 6000), Bounds = new Rectangle(S(20), S(96), S(520), S(296)), BackColor = Theme.Raised, ForeColor = Theme.Ink, BorderStyle = BorderStyle.FixedSingle, AccessibleName = "What's new" };
-                var page = new LinkLabel { Text = "Open on GitHub", Bounds = new Rectangle(S(20), S(420), S(140), S(24)), LinkColor = Theme.Accent, ActiveLinkColor = Theme.Accent };
-                page.LinkClicked += (o, e) => OpenUrl(r.Page != "" ? r.Page : Updater.ReleasesPage);
-                var now = new Btn("Update now", null, Kind.Primary, null) { Bounds = new Rectangle(S(170), S(412), S(130), S(38)), DialogResult = DialogResult.Yes };
-                var skip = new Btn("Skip this version", null, Kind.Normal, null) { Bounds = new Rectangle(S(306), S(412), S(150), S(38)), DialogResult = DialogResult.No };
-                var later = new Btn("Later", null, Kind.Normal, null) { Bounds = new Rectangle(S(462), S(412), S(78), S(38)), DialogResult = DialogResult.Cancel };
-                f.Controls.AddRange(new Control[] { head, sub, notes, page, now, skip, later }); f.AcceptButton = now; f.CancelButton = later;
-                f.HandleCreated += (o, e) => Ui.TitleBar(f);
-                f.Shown += (o, e) => now.Focus();
-                res = f.ShowDialog(this);
-            }
+            var res = Sheet.Offer(this, "Version " + Updater.Show(r.Ver) + " is available", "You have " + Updater.Show(Updater.Current) + ". Updating downloads the new version from GitHub, checks it, and restarts the app. Your matches and settings stay as they are.", Updater.Plain(r.Notes, 6000), () => OpenUrl(r.Page != "" ? r.Page : Updater.ReleasesPage));
             if (res == DialogResult.Yes) InstallUpdate(r);
             else if (res == DialogResult.No) { set.SkipTag = r.Tag; set.Save(); Say("Skipped version " + Updater.Show(r.Ver) + ". More > Check for updates still offers it."); }
         }
@@ -821,20 +799,6 @@ namespace DeadlockReport
                     Say("Update failed: " + err + ". Nothing was changed.");
                 });
             });
-        }
-
-        string Ask(string title, string label, string value, bool secret)
-        {
-            using (var f = new Form { Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(S(460), S(166)), BackColor = Theme.Card, ForeColor = Theme.Ink, Font = Ui.Font(9.5f) })
-            {
-                var l = new Label { Text = label, Bounds = new Rectangle(S(18), S(16), S(424), S(54)), UseMnemonic = false };
-                var t = new TextBox { Text = value, Bounds = new Rectangle(S(18), S(76), S(424), S(26)), BackColor = Theme.Raised, ForeColor = Theme.Ink, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = secret, AccessibleName = label };
-                var ok = new Btn("OK", null, Kind.Primary, null) { Bounds = new Rectangle(S(256), S(116), S(90), S(34)), DialogResult = DialogResult.OK };
-                var no = new Btn("Cancel", null, Kind.Normal, null) { Bounds = new Rectangle(S(352), S(116), S(90), S(34)), DialogResult = DialogResult.Cancel };
-                f.Controls.AddRange(new Control[] { t, l, ok, no }); f.AcceptButton = ok; f.CancelButton = no;
-                f.HandleCreated += (o, e) => Ui.TitleBar(f);
-                return f.ShowDialog(this) == DialogResult.OK ? t.Text : null;
-            }
         }
     }
 }

@@ -2,11 +2,23 @@
 
 ## 1.5.0 (2026-12-21)
 
-**Feedback wanted.** The Heroes page judges how you play a hero. If it calls something a strength or a weakness and you disagree, or an explanation doesn't make sense, tell us with **More > Send feedback** and say which hero.
+**Feedback wanted.** The whole app looks and moves differently now, and the new Heroes page judges how you play a hero. If something is harder to find or read than before, or it calls something a weakness and you disagree, tell us with **More > Send feedback**.
+
+A new look:
+
+- **Redesigned from top to bottom.** Hero portraits lead every page, and in a match your hero gloats after a win and looks beaten after a loss. Color is kept for heroes, results and awards, so the numbers stand out.
+- **One sidebar for everything:** the pages at the top, your matches below, grouped by day with that day's record. Make it slim to leave only icons; in a narrow window it does that by itself. This replaces the hidden match list.
+- **Its own title bar, menus and dialogs** in your theme, smooth scrolling, and highlights on everything you can click.
+- **New default theme, Noir, and typeface, Figtree,** which comes with the app. If you chose your own colors or font, they stay. The old default is still there as **Carbon**.
+- Tooltips start with a heading, and the ones on charts are easier to read.
+- The activity calendar shows the number of games on each day, and the grade sits on a dial with the lobby average marked.
+- With no matches yet, the app shows three steps to get your first one.
+- `Ctrl+1` to `Ctrl+5` open the pages, `Alt+Left` or the mouse's back button leaves a match, and the window opens where you left it.
+- The download is larger, about 6 MB, because of the portraits.
 
 New:
 
-- **Heroes page** on the home page: one hero in depth, written to be understood without knowing the stats. Click a hero in Results by hero, or pick one at the top of the page.
+- **Heroes page** on the home page: one hero in depth, written to be understood without knowing the stats. Click a hero on the Overview, or pick one at the top of the page.
   - **In short:** what you're best and weakest at, what to fix first, what differs between your wins and losses, and whether you're improving.
   - **Your numbers, and what they mean:** every stat explained in a sentence and compared with the lobby and with other people who played the same hero. If a number is low for everyone on that hero, the page says so instead of blaming you.
   - **What keeps going wrong, and what to try:** repeated mistakes with an explanation, one thing to try, your record with and without them, and a link to the latest match. Lane and farm mistakes are counted against Standard games only.
@@ -22,7 +34,7 @@ New:
 Better:
 
 - **Faster with many matches.** With 600 saved, the home page draws about three times as fast, and match files are read on several processor cores at startup.
-- "Keeps coming up" no longer lists filler tips from good matches, counts lane and farm mistakes against Standard games only, and explains each mistake when you point at it.
+- "What keeps going wrong" (before: "Keeps coming up") no longer lists filler tips from good matches, counts lane and farm mistakes against Standard games only, and explains each mistake when you point at it.
 - Healing is no longer marked good or bad on the match overview, because it mostly follows from your items.
 - Page Up, Page Down, Home, End and the arrow keys scroll the page.
 - Damaged match files are always skipped cleanly, tested with tens of thousands of corrupted ones.

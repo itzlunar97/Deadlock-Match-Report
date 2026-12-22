@@ -34,7 +34,7 @@ namespace DeadlockReport
 
         float HeroPicker(List<KeyValuePair<int, int>> played, int hero, float y, OverviewState st, Action changed)
         {
-            const float H = 44, gap = 8; const int cols = 5, max = 10; float w = (W - 2 * Pad - (cols - 1) * gap) / cols;
+            const float H = 48, gap = 10; const int cols = 5, max = 10; float w = (W - 2 * Pad - (cols - 1) * gap) / cols;
             var l = played; bool more = played.Count > max;
             if (more && !st.AllHeroes) { l = played.Take(max - 1).ToList(); if (!l.Any(q => q.Key == hero)) l[l.Count - 1] = played.First(q => q.Key == hero); }
             int cells = l.Count + (more ? 1 : 0);
@@ -46,33 +46,30 @@ namespace DeadlockReport
                     Panel(x, cy, w, H); Text(st.AllHeroes ? "Show fewer" : "+" + (played.Count - l.Count) + " more heroes", x + w / 2, cy + H / 2, 12.5f, true, Theme.Accent, 0);
                     Hot(x, cy, w, H, null, () => { st.AllHeroes = !st.AllHeroes; changed(); }); continue;
                 }
-                var q = l[i]; bool on = q.Key == hero; Panel(x, cy, w, H); if (on) { Box(x, cy, w, H, R, Theme.Selected); Box(x + 12, cy + H - 4, w - 24, 3, 1.5f, Theme.Accent); }
-                Icon(Assets.HeroIcon(q.Key), x + 8, cy + 7, 30, Assets.Hero(q.Key), false);
+                var q = l[i]; bool on = q.Key == hero; Panel(x, cy, w, H); if (on) { Box(x, cy, w, H, R, Theme.Mix(Theme.Card, Assets.Hue(q.Key), .3)); using (var ring = Ui.Round(new RectangleF(x + 1, cy + 1, w - 2, H - 2), R)) using (var pen = new Pen(Theme.Mix(Theme.Card, Assets.Hue(q.Key), .9), 1.5f)) g.DrawPath(pen, ring); }
+                Face(q.Key, x + 8, cy + 8, 32);
                 string c = q.Value.ToString(); Text(c, x + w - 12, cy + H / 2, 12.5f, true, on ? Theme.Ink : Theme.Dim, 1);
                 Text(Assets.Hero(q.Key), x + 46, cy + H / 2, 13, true, on ? Theme.Ink : Theme.Soft, -1, w - 66 - Width(c, 12.5f, true));
-                Hot(x, cy, w, H, Assets.Hero(q.Key) + ": " + q.Value + (q.Value == 1 ? " game" : " games"), () => { st.Hero = q.Key; changed(); });
+                Hot(x, cy, w, H, Assets.Hero(q.Key) + ": " + q.Value + (q.Value == 1 ? " game" : " games"), () => { st.Hero = q.Key; changed(); }, -1);
             }
             return y + (cells + cols - 1) / cols * (H + gap) - gap;
         }
 
         float HeroBanner(SteamData s, HeroReport r, float y)
         {
-            const float H = 116; Card(y, H);
-            Icon(Assets.HeroIcon(r.Hero), Pad + 18, y + 14, 88, r.Name);
-            string who = s.NameOf(r.Ps[0]);
-            Text(who == null ? r.Name : who + " on " + r.Name, Pad + 124, y + 44, 26, true, Theme.Ink, -1, 330);
-            Text(r.Games + (r.Games == 1 ? " game" : " games") + "  ·  last played " + Analysis.Ago(r.Ms[0].Start), Pad + 124, y + 78, 13, false, Theme.Dim, -1, 330);
+            const float H = 190; Color hue = Assets.Hue(r.Hero); var card = new RectangleF(Pad, y, W - 2 * Pad, H); float right = W - Pad - 34;
+            Card(y, H); Wash(card, hue, Theme.Dark ? 46 : 44); Rays(card, right - 84, y + H * .55f, 350, hue, Theme.Dark ? 66 : 62); Bust(r.Hero, 'c', right, y + H, H + 14);
+            string who = s.NameOf(r.Ps[0]); float tx = Pad + 28;
+            Text((who == null ? "" : who + "  ·  ") + r.Games + (r.Games == 1 ? " game" : " games") + "  ·  last played " + Analysis.Ago(r.Ms[0].Start), tx, y + 34, 13.5f, false, Theme.Soft, -1, 620); Text(r.Name, tx - 2, y + 76, Fit(r.Name, 46, true, 600), true, Theme.Ink);
             var big = new[]
             {
-                new[] { r.W + "–" + r.L, "Record" }, new[] { r.W + r.L == 0 ? "–" : Analysis.Pct(r.W / (double)(r.W + r.L)), "Win rate" },
-                new[] { Analysis.Grade(r.Score) + " " + r.Score.ToString("0"), "Avg grade" },
+                new[] { r.W + "–" + r.L, "Record" }, new[] { r.W + r.L == 0 ? "–" : Analysis.Pct(r.W / (double)(r.W + r.L)), "Win rate" }, new[] { Analysis.Grade(r.Score) + " " + r.Score.ToString("0"), "Average grade" },
                 new[] { r.Ps.Average(p => p.K).ToString("0.0") + " / " + r.Ps.Average(p => p.D).ToString("0.0") + " / " + r.Ps.Average(p => p.A).ToString("0.0"), "Average K / D / A" }
             };
-            float[] right = { W - Pad - 392, W - Pad - 292, W - Pad - 192, W - Pad - 20 };
             for (int i = 0; i < 4; i++)
             {
-                Color c = i == 1 && r.W + r.L > 0 ? (r.W >= r.L ? Theme.Win : Theme.Loss) : i == 2 ? GradeColor(r.Score) : Theme.Ink;
-                Text(big[i][0], right[i], y + 46, Fit(big[i][0], 23, true, i == 3 ? 156 : 84), true, c, 1); Text(big[i][1], right[i], y + 76, Fit(big[i][1], 12, false, i == 3 ? 156 : 84), false, Theme.Dim, 1);
+                Color c = i == 1 && r.W + r.L > 0 ? (r.W >= r.L ? Theme.Win : Theme.Loss) : i == 2 ? GradeColor(r.Score) : Theme.Ink; float x = tx + i * 136, w = i == 3 ? 210 : 128;
+                Text(big[i][0], x, y + 131, Fit(big[i][0], 28, true, w), true, c); Text(big[i][1], x, y + 158, 13, false, Theme.Soft);
             }
             return y + H;
         }
@@ -82,13 +79,13 @@ namespace DeadlockReport
             const float lx = Pad + 40, tx = Pad + 190, px = 13.5f; float tw = W - Pad - 20 - tx;
             var hs = r.Lines.Select(l => Math.Max(20, Tall(l.Text, tw, px)) + 12).ToList(); float h = 46 + 12 + hs.Sum() + 4;
             Card(y, h); Header(Pad, y, W - 2 * Pad, "In short");
-            float pw = Pill(r.Trust, W - Pad - 16, y + 23, r.Games < 8 ? Theme.Award : Theme.Accent, 11.5f, 1); Hot(W - Pad - 16 - pw, y + 10, pw, 26, r.TrustHelp, null);
+            float pw = Pill(r.Trust, W - Pad - 16, y + 26, r.Games < 8 ? Theme.Award : Theme.Accent, 11.5f, 1); Hot(W - Pad - 16 - pw, y + 10, pw, 26, r.TrustHelp, null);
             float ry = y + 58;
             for (int i = 0; i < r.Lines.Count; i++)
             {
                 var l = r.Lines[i]; float mid = ry + 7;
                 if (l.Tone == 0) Box(Pad + 19, mid - 4, 8, 8, 4, Theme.Accent); else Tri(Pad + 17, mid, 12, l.Tone > 0, l.Tone > 0 ? Theme.Win : Theme.Award);
-                Text(l.Label, lx, mid, Fit(l.Label, 13.5f, true, 140), true, Theme.Ink); Wrapped(l.Text, tx, ry, tw, px, Theme.Soft); ry += hs[i];
+                Text(l.Label, lx, mid + 1.5f, Fit(l.Label, 13.5f, true, 140), true, Theme.Ink); Wrapped(l.Text, tx, ry, tw, px, Theme.Soft); ry += hs[i];
             }
             return y + h;
         }
@@ -188,7 +185,7 @@ namespace DeadlockReport
                     foreach (var q in r.Killers)
                     {
                         string t = q.Value + "×"; float w = 26 + 6 + Width(t, 12.5f, true) + 14; if (kx + w > x + half - 10) break;
-                        Icon(Assets.HeroIcon(q.Key), kx, ky - 13, 26, Assets.Hero(q.Key)); Text(t, kx + 32, ky, 12.5f, true, Theme.Ink); Hot(kx, ky - 14, w, 28, Assets.Hero(q.Key) + " killed you " + q.Value + "×", null); kx += w;
+                        Face(q.Key, kx, ky - 13, 26); Text(t, kx + 32, ky, 12.5f, true, Theme.Ink); Hot(kx, ky - 14, w, 28, Assets.Hero(q.Key) + " killed you " + q.Value + "×", null); kx += w;
                     }
                 }
             }
