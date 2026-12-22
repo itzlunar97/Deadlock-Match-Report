@@ -32,7 +32,7 @@ The app keeps its own copy of every match, so they stay after Steam clears its c
 
 **More > Create desktop shortcut** adds a desktop shortcut that uses your Steam profile picture as its icon. Right-click it and choose **Pin to taskbar** to keep it there.
 
-The app is a single portable exe: keep it anywhere you like. It updates itself (see [Updates](#updates)).
+The app is a single portable exe. Keep it in a folder of its own rather than in Downloads: Windows lets some files change how the program next to them starts, and Downloads is where stray files end up. It updates itself (see [Updates](#updates)).
 
 ## Your overview
 
@@ -229,7 +229,7 @@ From version 1.2.0 the app keeps itself up to date:
 - The first time it starts, it asks whether to **check for updates automatically**. If you say yes, it looks at this project's latest release on GitHub when it starts (at most every six hours).
 - When there's a newer version it shows what's new, with **Update now**, **Skip this version** and **Later**.
 - **Update now** downloads the new exe, checks it against the SHA-256 checksum GitHub publishes for the file, puts it in place of the old one and restarts. A download that doesn't match is deleted and nothing changes. Your matches and settings aren't touched.
-- **More > Check for updates** checks right away, and **More > Automatic updates** turns the automatic check on or off.
+- **More > Check for updates** checks right away, and **More > Update automatically** turns the automatic check on or off.
 - If the app is in a folder it can't write to (such as Program Files), it opens the download page instead.
 
 Version 1.1.0 and older don't have the updater, so download 1.2.0 once by hand.
@@ -254,8 +254,10 @@ A screenshot (the app's **Copy image** works), the hero you played and the time 
 - The app reads Deadlock match files from Steam's cache, your Steam friends' names from Steam's own files and the minimap from the Deadlock folder, all on your PC. It never writes to the Steam or Deadlock folder.
 - **Get missing matches** and **Add match by ID** ask first, then send only the match number to deadlock-api.com, a community site not run by Valve.
 - **Update checks** (only if you allow them, or when you choose **Check for updates**) ask GitHub for the latest release and send nothing about you. Like any website, deadlock-api.com and GitHub see your IP address.
-- Settings, your focus, saved matches and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Delete that folder to reset the app (**More > Open data folder**).
-- If something goes wrong, the details are written to `errors.txt` in that folder. The app never sends it anywhere.
+- **Post to Discord** sends the image and a short text to the webhook you set, and nowhere else. Both can show your Steam name and those of friends who were in the match.
+- Those three are the only connections the app makes. There is no sign-up, no advertising and no tracking, and it never asks for a password.
+- Settings, your focus, saved matches and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Close the app and delete that folder to start over (**More > Open data folder**). Saved matches are the game's own files and hold the account number of everyone who played, so think twice before you pass one on.
+- If something goes wrong, the details are written to `errors.txt` in that folder. The app never sends it anywhere. It leaves out your Windows user name, Steam account numbers, match numbers and the webhook, so it can go with a report. Have a look at it first if your folders carry names you would rather not share.
 
 ## Building from source
 

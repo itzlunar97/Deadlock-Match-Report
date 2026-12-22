@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.6.2 (2026-12-22)
+
+**Feedback wanted.** This version is about safety. We tested every part of the app again, tried to break it, and closed the gaps we found. We don't know of anyone who ran into them. If a match no longer opens, a message looks odd, or the app does something you didn't ask for, tell us with **More > Send feedback**.
+
+Safer:
+
+- **A damaged or made-up match file can't use up your PC's memory any more.** A small file could claim to hold millions of entries, and the app believed it. Now it refuses such files at once.
+- **The app takes Windows' own files only from the Windows folder.** Before, a file with the right name lying next to the exe, for example in Downloads, could be loaded instead.
+- **Stricter connections.** They always use TLS 1.2, are never passed on to an unencrypted address, and stop when an answer is larger than it should be. A downloaded match is only accepted if it's the one you asked for.
+- **Updates only come from this project's own pages,** and the update window can't lead anywhere else.
+- **Steam names can't do tricks.** A name can't put a link, a mention or formatting into the Discord text, and very long names or ones with invisible characters are tidied up.
+
+More private:
+
+- **`errors.txt` leaves out more:** Steam account numbers, match numbers and webhook addresses, besides your Windows user name. That makes it safer to attach to a report.
+- The [README](https://github.com/itzlunar97/Deadlock-Match-Report#privacy) now says exactly what Post to Discord sends and what saved match files contain.
+- With `--demo`, the name suggested for a saved picture no longer has the match number in it.
+
+Fixed:
+
+- Settings and matches are safely on the disk before an older file is replaced, so a power cut can't leave you with neither.
+- If the app's folder was deleted while the app was open, every later check for new matches failed. Now the app makes a new folder.
+- Switching back to the app reads the game's log only when it has changed.
+
 ## 1.6.1 (2026-12-22)
 
 **Feedback wanted.** The map on the Macro tab didn't match the game, and now it does. If something on it still isn't where you know it, or a replay looks odd, tell us with **More > Send feedback** and give the time in the match.
