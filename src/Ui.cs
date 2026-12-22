@@ -17,6 +17,7 @@ namespace DeadlockReport
         static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
         public static Font Font(float size, bool bold = false, string family = null)
         {
+            if (family == null) size = Theme.Grow(size, 8, 14);      // points; icon glyphs keep their size
             string k = (family ?? Theme.Look.Font) + size + bold; Font f;
             if (!fonts.TryGetValue(k, out f)) fonts[k] = f = new Font(family ?? Theme.Look.Font, size, bold ? FontStyle.Bold : FontStyle.Regular);
             return f;
@@ -327,6 +328,7 @@ namespace DeadlockReport
             y = Segment("Spacing", new[] { "Compact", "Cozy", "Roomy" }, l => l.Density, (l, v) => l.Density = v, y, m, w);
             y = Segment("Corners", new[] { "Square", "Soft", "Round" }, l => l.Corners, (l, v) => l.Corners = v, y, m, w);
             y = Segment("Sidebar", new[] { "Left", "Right", "Hidden" }, l => l.SideHidden ? 2 : l.SideRight ? 1 : 0, (l, v) => { l.SideHidden = v == 2; if (v < 2) l.SideRight = v == 1; }, y, m, w);
+            y = Segment("Text size", new[] { "Small", "Medium", "Large" }, l => l.Size, (l, v) => l.Size = v, y, m, w);
             var fonts = Look.Fonts();
             var lf = Small("Font", y, m); var fb = new Btn("", "", Kind.Normal, null) { Bounds = new Rectangle(m + Ui.S(82), y, w - Ui.S(82), Ui.S(32)), AccessibleName = "Font" };
             fb.Click += (o, e) =>

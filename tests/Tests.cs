@@ -166,6 +166,34 @@ namespace DeadlockReport
                     using (var b = Canvas.ToBitmap(1, c => { c.Still = true; return c.Report(s, m, who, null, tab, x => { }); }, hits))
                     { Ok(b.Height > 150 && hits.All(h => h.Click == null), "copied page has nothing to click"); if (a.Length > 1) b.Save(Path.Combine(a[1], "page" + t + ".png")); }
                 }
+                // no text runs into other text or off the page, in any font and size
+                foreach (string font in Look.Fonts()) for (int z = 0; z < 3; z++)
+                {
+                    Theme.Apply(new Look { Font = font, Size = z }); int bad = 0; string first = "";
+                    Action<Func<Canvas, float>> look = draw =>
+                    {
+                        using (var b = new System.Drawing.Bitmap(1, 1)) using (var g = System.Drawing.Graphics.FromImage(b))
+                        {
+                            var c = new Canvas(g) { Texts = new List<KeyValuePair<string, System.Drawing.RectangleF>>() }; draw(c);
+                            var t = c.Texts.Where(q => q.Key.Trim() != "").OrderBy(q => q.Value.Y).ToList();
+                            for (int i = 0; i < t.Count; i++)
+                            {
+                                if (t[i].Value.X < 22 || t[i].Value.Right > 980) { bad++; first = t[i].Key; }
+                                for (int j = i + 1; j < t.Count && t[j].Value.Y < t[i].Value.Bottom; j++)
+                                { var o = System.Drawing.RectangleF.Intersect(t[i].Value, t[j].Value); if (o.Width > 1 && o.Height > 1.5f) { bad++; first = t[i].Key + " / " + t[j].Key; } }
+                            }
+                        }
+                    };
+                    foreach (var m in s.Matches.Values.OrderByDescending(q => q.Dur).Take(8))
+                    {
+                        var who = s.Me(m) ?? m.Players[0]; look(c => c.Report(s, m, who, null));
+                        for (int t = 0; t < Canvas.TabNames.Length; t++) { int tab = t; look(c => c.Report(s, m, who, q => { }, tab, q => { })); }
+                    }
+                    look(c => c.Overview(s, new OverviewState(), () => { }, q => { }));
+                    Ok(bad == 0, font + " size " + z + ": " + bad + " text overlaps, such as " + first);
+                }
+                foreach (var p in Look.Presets) { Theme.Apply(new Look { C = p.C }); Ok(Look.Contrast(Theme.Dim, Theme.Card) >= 7, p.Name + " small text contrast " + Look.Contrast(Theme.Dim, Theme.Card).ToString("0.0")); }
+                Theme.Apply(new Look());
                 // every section and column can be switched off without breaking the drawing
                 foreach (var m in s.Matches.Values)
                 {
@@ -189,6 +217,10 @@ namespace DeadlockReport
                 set.Save(); set.OnlineOk = true; set.Save(); var back = new Settings(dir);
                 Ok(!failed && back.SkipTag == "v9.9.9" && back.Updates == 2 && back.OnlineOk && back.Webhook == set.Webhook, "settings round trip");
                 Ok(!File.ReadAllText(Path.Combine(dir, "settings.txt")).Contains("webhooks/1/abc") && !File.Exists(Path.Combine(dir, "settings.txt.tmp")), "webhook is encrypted and no temporary file is left");
+                string sf = Path.Combine(dir, "settings.txt"), kept = File.ReadAllText(sf);
+                File.WriteAllText(sf, "look=DMR1;bg=000000;font=Segoe UI;side=left"); var up = new Settings(dir); Ok(up.Look.Font == Look.DefaultFont && up.Look.C[0].R == 0, "an old look gets the new font and keeps its colors");
+                File.WriteAllText(sf, "look=DMR1;font=Segoe UI;text=1"); Ok(new Settings(dir).Look.Font == "Segoe UI", "choosing Segoe UI is remembered");
+                File.WriteAllText(sf, "look=DMR1;font=Georgia"); Ok(new Settings(dir).Look.Font == "Georgia" || !Look.Fonts().Contains("Georgia"), "another chosen font is kept"); File.WriteAllText(sf, kept);
                 using (File.Open(Path.Combine(dir, "settings.txt"), FileMode.Open, FileAccess.Read, FileShare.None)) set.Save();
                 Ok(failed && new Settings(dir).SkipTag == "v9.9.9", "a failed save is reported and keeps the old settings"); Ok(File.Exists(Path.Combine(dir, "errors.txt")), "a failed save is logged");
                 string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

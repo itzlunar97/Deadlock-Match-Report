@@ -22,6 +22,8 @@ namespace DeadlockReport
         public readonly List<Hit> Hits = new List<Hit>();
         /// <summary>Set when drawing a picture to share: leaves out tabs and hover hints, which mean nothing there.</summary>
         public bool Still;
+        /// <summary>For tests: when set, collects where each text was drawn, to catch text running into other text.</summary>
+        public List<KeyValuePair<string, RectangleF>> Texts = null;
         static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
         static float R { get { return Theme.Radius; } }
 
@@ -31,7 +33,7 @@ namespace DeadlockReport
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;       // grid fitting pushes letters to whole pixels, which spaces small text unevenly
         }
 
         /// <summary>Renders to a bitmap of exactly the needed height.</summary>
@@ -54,12 +56,13 @@ namespace DeadlockReport
         // ---- primitives ----
         static Font F(float px, bool bold)
         {
+            px = Theme.Grow(px, 11, 22);
             string k = Theme.Look.Font + px + (bold ? "b" : ""); Font f;
             if (!fonts.TryGetValue(k, out f)) fonts[k] = f = new Font(Theme.Look.Font, px, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
             return f;
         }
         /// <summary>Distance from the top of a line to the middle of its letters, so every font sits on the same centre.</summary>
-        static float Middle(float px, bool bold) { var f = F(px, bold); return px * ((float)f.FontFamily.GetCellAscent(f.Style) / f.FontFamily.GetEmHeight(f.Style) - .39f); }
+        static float Middle(float px, bool bold) { var f = F(px, bold); return f.Size * ((float)f.FontFamily.GetCellAscent(f.Style) / f.FontFamily.GetEmHeight(f.Style) - .39f); }
         float Width(string s, float px, bool bold) { return g.MeasureString(s, F(px, bold), 5000, StringFormat.GenericTypographic).Width; }
         /// <summary>align: -1 left, 0 centre, 1 right of x. y is the vertical middle of the line.</summary>
         void Text(string s, float x, float y, float px, bool bold, Color c, int align = -1, float max = 0)
@@ -70,12 +73,14 @@ namespace DeadlockReport
                 s = s.TrimEnd() + "…";
             }
             float w = align < 0 ? 0 : Width(s, px, bold);
+            if (Texts != null) { float tw = Width(s, px, bold), th = F(px, bold).Size * .7f; Texts.Add(new KeyValuePair<string, RectangleF>(s, new RectangleF(align < 0 ? x : align == 0 ? x - w / 2 : x - w, y - th / 2, tw, th))); }
             using (var b = new SolidBrush(c)) g.DrawString(s, F(px, bold), b, align < 0 ? x : align == 0 ? x - w / 2 : x - w, y - Middle(px, bold), StringFormat.GenericTypographic);
         }
         float Wrapped(string s, float x, float y, float w, float px, Color c)
         {
             var f = F(px, false);
             float h = g.MeasureString(s, f, new SizeF(w, 1000), StringFormat.GenericTypographic).Height;
+            if (Texts != null) Texts.Add(new KeyValuePair<string, RectangleF>(s, new RectangleF(x, y + 2, Math.Min(w, g.MeasureString(s, f, new SizeF(w, 1000), StringFormat.GenericTypographic).Width), h - 4)));
             using (var b = new SolidBrush(c)) g.DrawString(s, f, b, new RectangleF(x, y, w, h + 4), StringFormat.GenericTypographic);
             return h;
         }
@@ -242,7 +247,7 @@ namespace DeadlockReport
             double avg = vals.Average(), v0 = st.V(p);
             if (avg <= 0) { Text(v0 <= 0 ? "Same as lobby" : "Lobby avg is 0", x, y, 12, false, Theme.Dim); return; }
             double d = v0 / avg - 1;
-            if (Math.Abs(d) < .05) { Text("About average", x, y, 12, false, Theme.Dim); return; }
+            if (Math.Abs(d) < .05) { Text(brief ? "avg" : "About average", x, y, 12, false, Theme.Dim); return; }
             string t = d >= 1 ? (v0 / avg).ToString("0.0") + "× avg" : Analysis.Pct(Math.Abs(d)) + (brief ? "" : d > 0 ? " above avg" : " below avg");
             Color c = st.Better == 0 ? Theme.Dim : (d > 0) == (st.Better > 0) ? Theme.Win : Theme.Loss;
             Tri(x, y, 8, d > 0, c); Text(t, x + 13, y, 12, true, c);
@@ -278,7 +283,7 @@ namespace DeadlockReport
                 var t = st[i]; float x = sx + i % cols * cw, ty = y + i / cols * rh;
                 if (i % cols > 0) VLine(x, ty + 18, ty + rh - 18, Theme.Line);
                 float lx = x + 20, c = ty + rh / 2;
-                Text(t.Label, lx, c - 27, 12.5f, false, Theme.Dim, -1, cw - 28);
+                Text(t.Label, lx, c - 27, Fit(t.Label, 12.5f, false, cw - 28), false, Theme.Dim, -1, cw - 28);
                 Text(t.Key == "kda" ? p.K + " / " + p.D + " / " + p.A : t.Fmt(t.V(p)), lx, c - 2, 23, true, Theme.Ink, -1, cw - 28);
                 if (t.Key == "kda") { Text(Analysis.Ratio(p) + " ratio", lx, c + 25, 12, false, Theme.Dim); Delta(t, m, p, lx + Width(Analysis.Ratio(p) + " ratio", 12, false) + 8, c + 25, true); }
                 else Delta(t, m, p, lx, c + 25);
@@ -369,10 +374,9 @@ namespace DeadlockReport
             float hp = 11.5f, vp = 13.5f;
             foreach (var c in cols)
             {
-                hp = Math.Min(hp, 11.5f * (c.Slot - 8) / Math.Max(1, Width(c.Head, 11.5f, false)));
-                foreach (var q in m.Players) vp = Math.Min(vp, 13.5f * (c.Slot - 6) / Math.Max(1, Width(c.Val(q), 13.5f, true)));
+                while (hp > 7 && Width(c.Head, hp, false) > c.Slot - 8) hp -= .25f;
+                foreach (var q in m.Players) while (vp > 8 && Width(c.Val(q), vp, true) > c.Slot - 6) vp -= .25f;
             }
-            hp = (float)Math.Round(hp, 1); vp = (float)Math.Round(vp, 1);
             foreach (var c in cols)
             {
                 Text(c.Head, c.Right, y + 21, hp, false, Theme.Dim, 1);
@@ -436,7 +440,7 @@ namespace DeadlockReport
             foreach (var v in t)
             {
                 if (v != t[0]) Box(x + 16, y + 24, 1, H - 48, 0, Theme.Line);
-                Text(v[0], x + 104, y + 33, 22, true, v == t[0] ? GradeColor(p.Score) : Theme.Ink, 1); Text(v[1], x + 104, y + 57, 12, false, Theme.Dim, 1); x += 104;
+                Text(v[0], x + 104, y + 33, 22, true, v == t[0] ? GradeColor(p.Score) : Theme.Ink, 1); Text(v[1], x + 104, y + 57, Fit(v[1], 12, false, 78), false, Theme.Dim, 1); x += 104;
             }
             return y + H;
         }
@@ -478,7 +482,7 @@ namespace DeadlockReport
                             : new[] { new PointF(x + 20, y + 12), new PointF(x + 24, y + 8), new PointF(x + 28, y + 12) });
                     Text(i.Title, tx, y + 9, 15, true, Theme.Ink, -1, tw);
                 }
-                y += 21;
+                y += 23;
                 y += draw ? Wrapped(i.Detail, tx, y, tw, 13, Theme.Dim) : g.MeasureString(i.Detail, F(13, false), new SizeF(tw, 1000), StringFormat.GenericTypographic).Height;
                 y += 13;
             }
@@ -588,8 +592,9 @@ namespace DeadlockReport
             Color c = good ? Theme.Win : Theme.Loss;
             foreach (var s in l)
             {
-                Box(x, y + 4, 12, 12, 6, Theme.Mix(Theme.Card, c, .22));
-                Text(good ? "+" : "–", x + 6, y + 9.5f, 11, true, c, 0);
+                float mid = y + 1 + Middle(12.5f, false);
+                Box(x, mid - 6, 12, 12, 6, Theme.Mix(Theme.Card, c, .22));
+                Text(good ? "+" : "–", x + 6, mid - .5f, 11, true, c, 0);
                 y += Wrapped(s, x + 20, y + 1, w - 20, 12.5f, Theme.Ink) + 8;
             }
             return y;
@@ -828,8 +833,9 @@ namespace DeadlockReport
                 Box(bx, cy + 4, Math.Max(4, (float)(bw * l.PerMin / top)), 8, 4, tc);
                 float ux = bx + (float)(bw * l.Usual / top);
                 Box(ux - 1, cy - 1, 2, 18, 1, Theme.Ink);
-                Text(Analysis.N(l.PerMin) + " / min", bx + bw + 12, cy + 8, 12.5f, true, Theme.Ink);
-                Text("usual " + Analysis.N(l.Usual), x + w - 16, cy + 8, 12, false, Theme.Dim, 1);
+                string rate = Analysis.N(l.PerMin) + " / min", norm = "usual " + Analysis.N(l.Usual); float free = w - 16 - (bx + bw + 12 - x) - 8, nw = Width(norm, Fit(norm, 12, false, free * .46f), false);
+                Text(rate, bx + bw + 12, cy + 8, Fit(rate, 12.5f, true, free - nw), true, Theme.Ink);
+                Text(norm, x + w - 16, cy + 8, Fit(norm, 12, false, free * .46f), false, Theme.Dim, 1);
                 Hot(bx, cy - 4, w - 32, 24, "Output while held: " + Analysis.N(l.PerMin) + " a minute.\nThe tick is the average for " + it.Name + " in " + l.UsualN + " other builds in your saved matches of this mode.", null);
                 cy += 30;
             }
@@ -1047,6 +1053,9 @@ namespace DeadlockReport
             return y + h + Pad;
         }
 
+        /// <summary>The largest size up to px at which the text fits the width.</summary>
+        float Fit(string s, float px, bool bold, float w) { while (px > 7 && Width(s, px, bold) > w) px -= .25f; return px; }
+        float CapsW(string t, float px) { return t.ToUpperInvariant().Sum(ch => (ch == ' ' ? px * .45f : Width(ch.ToString(), px, true)) + 1.1f); }
         /// <summary>Spaced capitals for card titles. Returns the width drawn.</summary>
         float Caps(string t, float x, float y, float px, Color c, int align = -1)
         {
@@ -1060,8 +1069,8 @@ namespace DeadlockReport
         /// <summary>Card title with a hairline under it; content starts 46 below y.</summary>
         void Header(float x, float y, float w, string t, string note = null)
         {
-            Caps(t, x + 16, y + 23, 11.5f, Theme.Soft);
-            if (note != null) Text(note, x + w - 16, y + 23, 11, false, Theme.Dim, 1);
+            float tw = Caps(t, x + 16, y + 23, 11.5f, Theme.Soft);
+            if (note != null) Text(note, x + w - 16, y + 23, Fit(note, 11, false, w - tw - 44), false, Theme.Dim, 1);
             HLine(x + 1, x + w - 1, y + 44, Theme.Line);
         }
         /// <summary>A row of rounded choices; the chosen one is filled with the accent.</summary>
@@ -1124,11 +1133,13 @@ namespace DeadlockReport
             using (var b = new SolidBrush(Color.FromArgb(80, Theme.Accent))) g.FillPolygon(b, shape);
             using (var pen = new Pen(Theme.Accent, 2) { LineJoin = LineJoin.Round }) g.DrawPolygon(pen, shape);
             foreach (var pt in shape) { Box(pt.X - 4, pt.Y - 4, 8, 8, 4, Theme.Card); Box(pt.X - 2.5f, pt.Y - 2.5f, 5, 5, 2.5f, Theme.Accent); }
+            float cp = 10.5f;                                   // one size for all six labels, small enough for the longest
+            foreach (int i in new[] { 1, 2, 4, 5 }) { float room = w / 2 - 8 - Math.Abs(P(i, 1.2f).X - cx); while (cp > 7 && CapsW(names[i], cp) > room) cp -= .25f; }
             for (int i = 0; i < 6; i++)
             {
                 var at = P(i, 1.2f); int al = Math.Abs(at.X - cx) < 4 ? 0 : at.X < cx ? 1 : -1;
                 float ly = at.Y + (i == 0 ? -8 : i == 3 ? 8 : 0);
-                Caps(names[i], at.X, ly - 6, 10.5f, i == best ? Theme.Accent : Theme.Soft, al);
+                Caps(names[i], at.X, ly - 6, cp, i == best ? Theme.Accent : Theme.Soft, al);
                 string val = ratio[i].ToString("0.0") + "×";
                 Text(val, at.X, ly + 9, 11, false, Theme.Dim, al);
                 float lw = Width(names[i].ToUpperInvariant(), 10.5f, true) + 12;
@@ -1318,8 +1329,8 @@ namespace DeadlockReport
                 new { T = "Misc", Rows = new[]
                 {
                     new[] { "Accuracy", acc.Count == 0 ? "–" : Analysis.Pct(acc.Average()), Analysis.Help("accuracy") },
-                    new[] { "Objective dmg / match", Analysis.N(avg((m, p) => p.Cur(St.Boss))), Analysis.Help("objective") },
-                    new[] { "Objective dmg / min", Analysis.N(avg((m, p) => p.Cur(St.Boss) * 60.0 / m.Dur)), Analysis.Help("objective") },
+                    new[] { "Obj. damage / match", Analysis.N(avg((m, p) => p.Cur(St.Boss))), Analysis.Help("objective") },
+                    new[] { "Obj. damage / min", Analysis.N(avg((m, p) => p.Cur(St.Boss) * 60.0 / m.Dur)), Analysis.Help("objective") },
                     new[] { "Healing / match", Analysis.N(avg((m, p) => p.Cur(St.Healing))), Analysis.Help("healing") },
                     new[] { "Time dead / match", Analysis.Clock((int)avg((m, p) => Analysis.DeadTime(m, p))), Analysis.Help("dead") }
                 } }

@@ -106,7 +106,7 @@ The shared image is one page with the scoreboard, tips, chart, build and build v
 ![Customize panel with the Neon theme](docs/images/customize.png)
 
 - Eleven themes, including two light ones and a color-blind-friendly one, or set any of the nine colors yourself with a picker or hex code. The panel warns you when a color gets hard to read.
-- Spacing, corner style, font, and where the match list sits (left, right or hidden).
+- Text size, font, spacing, corner style, and where the match list sits (left, right or hidden).
 - Which scoreboard columns to show, and which sections go into the shared image.
 - **Undo** (`Ctrl+Z`) steps back through changes; **Reset all** can itself be undone.
 - **Copy theme code** gives a line of text a friend can paste into their own Customize panel.

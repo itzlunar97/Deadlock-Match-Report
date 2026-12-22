@@ -3,3 +3,6 @@
 *.pdb
 # hero and item art from deadlock-api.com; the first build downloads it
 assets/pack.zip
+
+*.exe.old
+*.exe.new

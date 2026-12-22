@@ -92,14 +92,14 @@ namespace DeadlockReport
         {
             file = Path.Combine(dir, "settings.txt");
             if (!File.Exists(file)) return;
-            bool noTips = false, themed = false;
+            bool noTips = false, themed = false, sized = false;
             foreach (var l in Read(file))
             {
                 int i = l.IndexOf('=');
                 if (i < 0) continue;
                 string k = l.Substring(0, i), v = l.Substring(i + 1);
                 if (k == "tips") noTips = v == "0";               // written by version 1
-                else if (k == "look") { var q = Look.Decode(v); if (q != null) { Look = q; themed = true; } }
+                else if (k == "look") { var q = Look.Decode(v); if (q != null) { Look = q; themed = true; sized = v.Contains(";text="); } }
                 else if (k == "online") OnlineOk = v == "1";
                 else if (k == "updates") int.TryParse(v, out Updates);
                 else if (k == "skip") SkipTag = v;
@@ -109,6 +109,7 @@ namespace DeadlockReport
                     catch (CryptographicException) { }
                     catch (FormatException) { }
             }
+            if (themed && !sized && Look.Font == "Segoe UI") Look.Font = Look.DefaultFont;     // saved before 1.3, when this was simply the default
             if (noTips && !themed) Look.Hidden.Add("tips");
         }
         /// <summary>A virus scanner or backup can hold the file for a moment. Starting on defaults would then overwrite the real settings.</summary>
@@ -161,7 +162,7 @@ namespace DeadlockReport
 
             Text = "Deadlock Match Report"; AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true;
             var wa = Screen.PrimaryScreen.WorkingArea;
-            ClientSize = new Size(Math.Min(S(1320), wa.Width - 40), Math.Min(S(920), wa.Height - 60)); MinimumSize = new Size(S(860), S(520));
+            ClientSize = new Size(Math.Min(S(1340), wa.Width - 40), Math.Min(S(920), wa.Height - 60)); MinimumSize = new Size(S(860), S(520));
             StartPosition = FormStartPosition.CenterScreen; KeyPreview = true;
             try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
             iconFile = Path.Combine(dir, "icon.ico"); if (!Program.Demo) UseAvatar(); else iconFile = null;
@@ -178,11 +179,11 @@ namespace DeadlockReport
             }
 
             // sidebar
-            side.Width = S(296); sideTop.Dock = DockStyle.Top; sideTop.Height = S(132); sideFoot.Dock = DockStyle.Bottom; sideFoot.Height = S(52);
-            trends = new Btn("Overview", "", Kind.Ghost, () => { showTrends = true; list.ClearSelected(); Redraw(true); }) { Leading = true, Bounds = new Rectangle(S(8), S(10), S(280), S(40)) };
+            side.Width = S(316); sideTop.Dock = DockStyle.Top; sideTop.Height = S(132); sideFoot.Dock = DockStyle.Bottom; sideFoot.Height = S(52);
+            trends = new Btn("Overview", "", Kind.Ghost, () => { showTrends = true; list.ClearSelected(); Redraw(true); }) { Leading = true, Bounds = new Rectangle(S(8), S(10), S(300), S(40)) };
             btnTip.SetToolTip(trends, "Your record, grades, heroes and habits across all matches");
             caption.Text = "Match history"; caption.Bounds = new Rectangle(S(20), S(58), S(256), S(24)); caption.TextAlign = ContentAlignment.MiddleLeft;
-            find.BorderStyle = BorderStyle.FixedSingle; find.Bounds = new Rectangle(S(16), S(88), S(264), S(28)); find.AccessibleName = "Search matches";
+            find.BorderStyle = BorderStyle.FixedSingle; find.Bounds = new Rectangle(S(16), S(88), S(284), S(28)); find.AccessibleName = "Search matches";
             find.HandleCreated += (o, e) => Ui.Cue(find, "Search hero, mode, won, friend…");
             find.TextChanged += (o, e) => { if (!filling) FillList(cur); };
             find.KeyDown += (o, e) =>
@@ -194,8 +195,8 @@ namespace DeadlockReport
             };
             btnTip.SetToolTip(find, "Every word has to match. Try \"graves won\", \"standard lost\", \"december\" or a friend's name. (Ctrl+F)");
             sideTop.Controls.Add(trends); sideTop.Controls.Add(caption); sideTop.Controls.Add(find);
-            add = new Btn("Add match by ID", "", Kind.Ghost, AddById) { Leading = true, Bounds = new Rectangle(S(8), S(8), S(280), S(36)) }; sideFoot.Controls.Add(add);
-            more = new Btn("", "", Kind.Normal, FetchMissing) { Leading = true, Bounds = new Rectangle(S(8), S(8), S(280), S(38)), Visible = false }; sideFoot.Controls.Add(more);
+            add = new Btn("Add match by ID", "", Kind.Ghost, AddById) { Leading = true, Bounds = new Rectangle(S(8), S(8), S(300), S(36)) }; sideFoot.Controls.Add(add);
+            more = new Btn("", "", Kind.Normal, FetchMissing) { Leading = true, Bounds = new Rectangle(S(8), S(8), S(300), S(38)), Visible = false }; sideFoot.Controls.Add(more);
             list.Dock = DockStyle.Fill; list.BorderStyle = BorderStyle.None; list.DrawMode = DrawMode.OwnerDrawFixed; list.IntegralHeight = false; list.DrawItem += DrawRow; list.AccessibleName = "Matches";
             list.SelectedIndexChanged += (o, e) => { if (!filling && list.SelectedIndex >= 0) Show(rows[list.SelectedIndex]); };
             list.MouseUp += (o, e) => { int i = list.IndexFromPoint(e.Location); if (e.Button == MouseButtons.Right && i >= 0 && i < rows.Count) RowMenu(rows[i], e.Location); };

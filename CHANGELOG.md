@@ -14,6 +14,8 @@ New:
 
 Better:
 
+- **Easier to read.** Small text is larger, secondary text is brighter in every theme, and letters are evenly spaced. The app now uses the Bahnschrift font that comes with Windows; your colors and layout stay as they were.
+- **Text size** (Small, Medium, Large) is a new choice under Customize, next to Font. Pick Segoe UI and Small to get the old look back.
 - **Shared images are about a third of the height**, so they can be read in Discord. They keep the build verdict and leave the item cards to Copy this page. Hints about hovering and clicking are gone from them.
 - **Fairer item ratings.** Items whose effect isn't recorded, such as Escalating Exposure and Counterspell, are no longer called Low output. "Usual" is now the middle result instead of the average, so one huge game doesn't skew it.
 - Tiny amounts of stopped healing no longer count as something your build did well.
