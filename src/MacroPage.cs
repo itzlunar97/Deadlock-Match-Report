@@ -191,7 +191,7 @@ namespace DeadlockReport
                 var at = Apart(shown.Select(i => lens.At(all[i].X, all[i].Y)).ToList(), area, 23);
                 for (int k = 0; k < shown.Count; k++)
                 {
-                    int i = shown[k]; var q = all[i]; var from = lens.At(q.X, q.Y); if (q.X == 0 && q.Y == 0) continue; if (Math.Abs(from.X - at[k].X) + Math.Abs(from.Y - at[k].Y) > 14) using (var pen = new Pen(Theme.Soft, 1)) g.DrawLine(pen, from, at[k]);
+                    int i = shown[k]; var q = all[i]; var from = Within(lens.At(q.X, q.Y), area, 4); if (q.X == 0 && q.Y == 0) continue; if (Math.Abs(from.X - at[k].X) + Math.Abs(from.Y - at[k].Y) > 14) using (var pen = new Pen(Theme.Soft, 1)) g.DrawLine(pen, from, at[k]);
                     Badge(k + 1, at[k].X, at[k].Y, MomentColor(q)); if (redraw != null) Hot(at[k].X - 12, at[k].Y - 12, 24, 24, q.Title + ", " + Analysis.Clock(q.T) + "\n" + q.Sub, Chosen(v, all, i, redraw), 12); else if (!Still) Hot(at[k].X - 12, at[k].Y - 12, 24, 24, q.Title + "\n" + q.Sub, null);
                 }
                 Key(x, my + MS + 24, m);
@@ -232,10 +232,12 @@ namespace DeadlockReport
             var l = new[] { new { T = "Bad position or timing", C = Theme.Loss }, new { T = "Fair fight", C = Theme.Dim }, new { T = "Chance missed", C = Theme.Award }, new { T = "Chance used", C = Theme.Win } }; float px = 11.5f; while (px > 8 && l.Sum(q => Width(q.T, px, false) + 14) + 3 * 14 > 440) px -= .25f;
             foreach (var q in l) { Box(x, y - 4.5f, 9, 9, 4.5f, q.C); Text(q.T, x + 14, y, px, false, Theme.Dim); x += 14 + Width(q.T, px, false) + 14; }
         }
+        /// <summary>The point itself, or the nearest one on the map for something that lies outside it.</summary>
+        static PointF Within(PointF q, RectangleF r, float edge) { return new PointF(Math.Max(r.X + edge, Math.Min(r.Right - edge, q.X)), Math.Max(r.Y + edge, Math.Min(r.Bottom - edge, q.Y))); }
         /// <summary>Pushes marks that would cover each other apart, a little at a time.</summary>
         static List<PointF> Apart(List<PointF> l, RectangleF r, float gap)
         {
-            var p = l.Select(q => new PointF(Math.Max(r.X + gap / 2 + 2, Math.Min(r.Right - gap / 2 - 2, q.X)), Math.Max(r.Y + gap / 2 + 2, Math.Min(r.Bottom - gap / 2 - 2, q.Y)))).ToArray();
+            var p = l.Select(q => Within(q, r, gap / 2 + 2)).ToArray();
             for (int k = 0; k < 120; k++)
             {
                 bool moved = false;
@@ -244,7 +246,7 @@ namespace DeadlockReport
                     float dx = p[j].X - p[i].X, dy = p[j].Y - p[i].Y, d = (float)Math.Sqrt(dx * dx + dy * dy); if (d >= gap) continue; if (d < .5f) { dx = 1 + i; dy = j; d = (float)Math.Sqrt(dx * dx + dy * dy); }
                     float by = (gap - Math.Min(d, gap)) / 2 + .3f; moved = true; p[i].X -= dx / d * by; p[i].Y -= dy / d * by; p[j].X += dx / d * by; p[j].Y += dy / d * by;
                 }
-                for (int i = 0; i < p.Length; i++) { p[i].X = Math.Max(r.X + gap / 2 + 2, Math.Min(r.Right - gap / 2 - 2, p[i].X)); p[i].Y = Math.Max(r.Y + gap / 2 + 2, Math.Min(r.Bottom - gap / 2 - 2, p[i].Y)); }
+                for (int i = 0; i < p.Length; i++) p[i] = Within(p[i], r, gap / 2 + 2);
                 if (!moved) break;
             }
             return p.ToList();
@@ -268,7 +270,7 @@ namespace DeadlockReport
             }
             g.Restore(st);
         }
-        /// <summary>In Street Brawl a round only uses one lane, so the map shows just that. All but a few in a thousand deaths are inside it.</summary>
+        /// <summary>In Street Brawl a round only uses one lane, so the map shows just that. All but a few in a thousand deaths are inside it, and 19 in 20 advantages; the others began while the player was near a base.</summary>
         static Lens LaneLens(RectangleF r, int team, Bout b) { return Lens.Of(r, team, (b.Lane - 1) * 5000, 0, 6000); }
 
         /// <summary>Objectives: bright ones stand, dark ones have fallen. at: the second shown, or -1 for the whole match.</summary>
@@ -303,7 +305,7 @@ namespace DeadlockReport
         {
             int s = Math.Max(0, Math.Min(m.Dur, (int)Math.Floor(t + 1e-6))); var mine = tracks[p.Slot]; var bout = m.Brawl ? m.Bouts.LastOrDefault(b => b.S.A <= q.T) : null; int face = Math.Max(0, Math.Min(m.Dur, q.Death ? q.T - 1 : q.From));
             double cx = q.X, cy = q.Y; if (q.Death && mine.Up(face)) { cx = mine.X[face]; cy = mine.Y[face]; }
-            var lens = q.Death ? Lens.Of(area, p.Team, cx, cy, 3300) : bout != null ? LaneLens(area, p.Team, bout) : Lens.Of(area, p.Team, 0, 0, Ground.Half);
+            Lens whole = Lens.Of(area, p.Team, 0, 0, Ground.Half), lens = q.Death ? Lens.Of(area, p.Team, cx, cy, 3300) : bout != null ? LaneLens(area, p.Team, bout) : whole; if (!q.Death && !area.Contains(lens.At(q.X, q.Y))) lens = whole;     // so that you are in the picture
             Box(area.X - 2, area.Y - 2, area.Width + 4, area.Height + 44, 0, Theme.Card); Floor(lens, land, 90); Posts(m, p.Team, lens, s, bout);
             var st = g.Save(); using (var clip = Ui.Round(area, Math.Min(12, R))) g.SetClip(clip, CombineMode.Intersect);
             // where people fell in the seconds before

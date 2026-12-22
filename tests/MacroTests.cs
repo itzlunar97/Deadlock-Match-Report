@@ -207,6 +207,20 @@ namespace DeadlockReport
                     var all = Coach.Moments(m, m.Players[0], s.Movement(m)); v.For(m, m.Players[0]); for (int i = 0; i < all.Count; i++) { v.Pick = i; using (Canvas.ToBitmap(1, c => c.Report(s, m, m.Players[0], q => { }, Canvas.MacroTab, q => { }), null)) { } } v.Id = 0;
                 }
 
+                // a chance that began while you were still at your base, outside the lane a round's map shows
+                foreach (bool home in new[] { false, true })
+                {
+                    var x = Script.Brawl(); x.Id = 7400; if (home) x.Stand(1, 55, 75, 1200, -9300); File.WriteAllBytes(Path.Combine(dir, "7400.meta"), x.File()); var fresh = new SteamData(null, dir) { MyAccounts = s.MyAccounts }; fresh.Scan(); var m = fresh.Matches[7400]; var me = m.Players[0]; string n = home ? "from the base: " : "from the lane: ";
+                    var all = Coach.Moments(m, me, fresh.Movement(m)); int k = all.FindIndex(q => !q.Death && q.T == 61); Ok(k >= 0 && (all[k].Y < -9000) == home, n + "a chance in the first round"); if (k < 0) continue; v.Id = 0; v.For(m, me); v.Part = 1; Film film = null; Func<Bitmap> page = () => Canvas.ToBitmap(1, c => { var h = c.Report(fresh, m, me, q => { }, Canvas.MacroTab, q => { }); film = c.Film; return h; }, null);
+                    using (var b = page()) { int row = (int)v.MapY + 50 + 440 + 6; Ok(Enumerable.Range(40, 440).All(q => b.GetPixel(q, row) == b.GetPixel(40, row)), n + "nothing sticks out under the map"); }
+                    v.Pick = k; v.At = all[k].From; using (var b = page())
+                    {
+                        var l = home ? Lens.Of(new RectangleF(40, v.MapY + 50, 440, 440), 0, 0, 0, Ground.Half) : Lens.Of(new RectangleF(40, v.MapY + 50, 440, 440), 0, -5000, 0, 6000); var at = l.At(all[k].X, all[k].Y); Func<float, float, int> ink = (dx, dy) => { var c = b.GetPixel((int)Math.Round(at.X + dx), (int)Math.Round(at.Y + dy)); return Math.Abs(c.R - Theme.Ink.R) + Math.Abs(c.G - Theme.Ink.G) + Math.Abs(c.B - Theme.Ink.B); };
+                        Ok(film != null && ink(-16.5f, 0) < 60 && ink(16, 0) < 60 && ink(0, -16.5f) < 60, n + "you are in its replay from the start: " + ink(-16.5f, 0) + ", " + ink(16, 0) + ", " + ink(0, -16.5f));
+                    }
+                    File.Delete(Path.Combine(dir, "7400.meta"));
+                }
+
                 foreach (double far in new[] { 1e30, -4e9, double.NaN, double.PositiveInfinity })
                 {
                     var x = Script.Standard().Where(1, far, far); x.Id = 7300; var m = Match.Load(x.File()); File.WriteAllBytes(Path.Combine(dir, "7300.meta"), x.File()); var fresh = new SteamData(null, dir) { MyAccounts = s.MyAccounts }; v.Id = 0; Ok(m.Players[0].Deaths.All(d => Math.Abs(d.X) < 32000), "a death off the map, at " + far);

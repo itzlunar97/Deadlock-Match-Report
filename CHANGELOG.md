@@ -15,6 +15,7 @@ Fixed:
 
 - **Objectives stand exactly where they do in the game.** Some marks were up to 20 metres off, and the two shrines in each base were swapped.
 - Time at objectives is measured from those places, so a macro grade can move by a point or two.
+- In the view of a single round, an advantage that began while you were at your base drew a stray line across the page, and its replay started without you in the picture.
 
 ## 1.6.0 (2026-12-22)
 
