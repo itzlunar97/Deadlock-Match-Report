@@ -58,6 +58,12 @@ namespace DeadlockReport
             }
             return r;
         }
+        public List<string> Strs(int n)
+        {
+            var r = new List<string>();
+            foreach (var x in f) if (x.Num == n && x.Wt == 2) r.Add(System.Text.Encoding.UTF8.GetString(b, x.Off, x.Len));
+            return r;
+        }
         public IEnumerable<KeyValuePair<int, long>> Ints() { foreach (var x in f) if (x.Wt == 0) yield return new KeyValuePair<int, long>(x.Num, (long)x.Val); }
     }
 
@@ -80,6 +86,22 @@ namespace DeadlockReport
         public List<Snap> Snaps = new List<Snap>();
         public float X0, Y0, X1, Y1; public List<int> Px, Py;
         public double Score;                                    // filled in by Analysis.ScoreAll
+        /// <summary>
+        /// End-of-match totals from the damage matrix, by stat type (see Src) and source name, such as
+        /// "upgrade_vampire" or the groups "Bullet" and "Ability". Damage counts hits on heroes only.
+        /// </summary>
+        public readonly Dictionary<string, long>[] Src = Enumerable.Range(0, 8).Select(i => new Dictionary<string, long>()).ToArray();
+        /// <summary>Damage taken from enemy heroes, by group: Bullet, Ability, Melee, Misc, UnknownAbility.</summary>
+        public readonly Dictionary<string, long> In = new Dictionary<string, long>();
+        public long Got(int type, string source) { long v; return Src[type].TryGetValue(source, out v) ? v : 0; }
+        /// <summary>The same totals as cumulative series at Match.Samples, for damage, healing, healing stopped, lethal damage and regen.</summary>
+        public readonly Dictionary<string, long[]>[] Ser = Enumerable.Range(0, 8).Select(i => new Dictionary<string, long[]>()).ToArray();
+        /// <summary>Hero damage to and from each enemy slot, split bullets, spirit, melee and other.</summary>
+        public readonly Dictionary<int, double[]> DmgTo = new Dictionary<int, double[]>(), DmgFrom = new Dictionary<int, double[]>();
+        /// <summary>Of this player's damage, how much each enemy slot mitigated, by mitigation source.</summary>
+        public readonly Dictionary<int, Dictionary<string, long>> BlockedBy = new Dictionary<int, Dictionary<string, long>>();
+        /// <summary>Of this player's healing, how much each enemy slot prevented, by item or ability.</summary>
+        public readonly Dictionary<int, Dictionary<string, long>> CutBy = new Dictionary<int, Dictionary<string, long>>();
         public long Cur(int field) { return Snaps.Count == 0 ? 0 : Snaps[Snaps.Count - 1].V[field]; }
         /// <summary>Cumulative stat at a moment, interpolated between snapshots.</summary>
         public double At(int field, double t)
@@ -92,6 +114,13 @@ namespace DeadlockReport
             }
             return pv;
         }
+    }
+
+    /// <summary>Stat types in the damage matrix.</summary>
+    static class Mx
+    {
+        public const int Damage = 0, Healing = 1, HealPrevented = 2, Mitigated = 3, Lethal = 4, Regen = 5, CrowdControl = 6, MitigatedBy = 7;
+        public static readonly string[] Groups = { "Bullet", "Ability", "Melee", "Misc", "UnknownAbility" };
     }
 
     class Objective { public int T, Team, Id; }
@@ -154,6 +183,7 @@ namespace DeadlockReport
             if (m.Dur <= 0 || m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
             foreach (var o in i.Subs(11)) m.Objectives.Add(new Objective { T = (int)o.U(2), Id = (int)o.U(9), Team = (int)o.U(10) });
             foreach (var r in i.Subs(33)) m.Rounds.Add(new Round { Dur = (int)r.U(1), Winner = (int)r.U(2) });
+            Matrix(m, i.Sub(13));
             var paths = i.Sub(12);
             if (paths != null && !m.Brawl)
             {
@@ -166,6 +196,78 @@ namespace DeadlockReport
                 }
             }
             return m;
+        }
+
+        public bool HasMatrix;
+        public List<int> Samples = new List<int>();
+
+        static int Group(string name) { return name == "Bullet" ? 0 : name == "Ability" || name == "UnknownAbility" ? 1 : name == "Melee" || name == "Misc" ? 2 : -1; }
+        static void AddTo<K>(Dictionary<K, Dictionary<string, long>> d, K k, string name, long v)
+        {
+            Dictionary<string, long> x; if (!d.TryGetValue(k, out x)) d[k] = x = new Dictionary<string, long>();
+            long was; x.TryGetValue(name, out was); x[name] = was + v;
+        }
+        static void AddTo(Dictionary<int, double[]> d, int k, int g, long v)
+        {
+            double[] x; if (!d.TryGetValue(k, out x)) d[k] = x = new double[3];
+            x[g] += v;
+        }
+
+        /// <summary>
+        /// Reads who did what with which source. Each series is cumulative, so its last value is the match total.
+        /// Damage, healing and the rest are kept by dealer; damage is also kept by target, to show what hit each player.
+        /// For mitigation the target is the attacker whose damage was reduced.
+        /// </summary>
+        static void Matrix(Match m, Msg dm)
+        {
+            if (dm == null) return;
+            var sd = dm.Sub(3);
+            if (sd == null) return;
+            var types = sd.Nums(1); var names = sd.Strs(2);
+            m.Samples = dm.Nums(2);
+            int ns = m.Samples.Count;
+            var bySlot = new Dictionary<int, Player>();
+            foreach (var p in m.Players) bySlot[p.Slot] = p;
+            foreach (var d in dm.Subs(1))
+            {
+                Player p; bySlot.TryGetValue((int)d.U(1), out p);
+                foreach (var s in d.Subs(2))
+                {
+                    int idx = (int)s.U(4);
+                    if (idx < 0 || idx >= types.Count || idx >= names.Count) continue;
+                    int t = types[idx]; string name = names[idx];
+                    if (t < 0 || t > 7) continue;
+                    foreach (var to in s.Subs(2))
+                    {
+                        int target = (int)to.U(1); var v = to.Nums(2);
+                        if (v.Count == 0) continue;
+                        long total = (uint)v[v.Count - 1];
+                        if (total == 0) continue;
+                        if (p != null && !(t == Mx.Damage && target == 0))
+                        {
+                            long was; p.Src[t].TryGetValue(name, out was); p.Src[t][name] = was + total;
+                            m.HasMatrix = true;
+                            if (ns > 0 && t != Mx.Mitigated && t != Mx.MitigatedBy && t != Mx.CrowdControl)
+                            {
+                                // series are right-aligned to the sample times: a short one started late
+                                long[] a; if (!p.Ser[t].TryGetValue(name, out a)) p.Ser[t][name] = a = new long[ns];
+                                int len = Math.Min(v.Count, ns);
+                                for (int k = 0; k < len; k++) a[ns - len + k] += (uint)v[v.Count - len + k];
+                            }
+                        }
+                        Player q;
+                        if (p == null || !bySlot.TryGetValue(target, out q) || q.Team == p.Team) continue;
+                        int grp = Group(name);
+                        if (t == Mx.Damage && grp >= 0)
+                        {
+                            long was; q.In.TryGetValue(name, out was); q.In[name] = was + total;
+                            AddTo(p.DmgTo, q.Slot, grp, total); AddTo(q.DmgFrom, p.Slot, grp, total);
+                        }
+                        else if (t == Mx.MitigatedBy) AddTo(q.BlockedBy, p.Slot, name, total);      // p's defences reduced q's damage
+                        else if (t == Mx.HealPrevented) AddTo(q.CutBy, p.Slot, name, total);        // p's healing cut hit q
+                    }
+                }
+            }
         }
 
         /// <summary>Recorded map position of a player, or false if not known.</summary>

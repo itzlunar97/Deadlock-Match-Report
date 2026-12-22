@@ -17,7 +17,7 @@ namespace DeadlockReport
     {
         public const int W = 1000;
         const int Pad = 24;
-        public static readonly string[] TabNames = { "Overview", "Scoreboard", "Tips", "Build & graph" };
+        public static readonly string[] TabNames = { "Overview", "Scoreboard", "Tips", "Build & items" };
         readonly Graphics g;
         public readonly List<Hit> Hits = new List<Hit>();
         static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
@@ -127,7 +127,7 @@ namespace DeadlockReport
             if (setTab != null)
             {
                 y = Tabs(y, m, p, tab, setTab) + Theme.Gap;
-                if (tab == 0) y = MatchOverview(s, m, p, me, y, pick, () => setTab(2));
+                if (tab == 0) y = MatchOverview(s, m, p, me, y, pick, () => setTab(2), () => setTab(3));
                 else if (tab == 1)
                 {
                     y = Board(s, m, p.Team, p, me, y, pick) + Theme.Gap;
@@ -138,8 +138,9 @@ namespace DeadlockReport
                 else
                 {
                     float was = y;
-                    float mid = Chart(m, p, y), end = Build(p, mid > was ? mid + Theme.Gap : mid);
-                    y = end > mid + Theme.Gap || mid == was ? end : mid;
+                    float mid = Chart(m, p, y), start = mid > was ? mid + Theme.Gap : mid, end = Impact(s, m, p, start);
+                    if (end <= start) end = Build(p, start);
+                    y = end > start ? end : mid;
                     if (y <= was) { y = was; Card(y, 70); Text("This match has no item or timeline data.", Pad + 18, y + 35, 13.5f, false, Theme.Dim); y += 70; }
                 }
                 return y + Pad;
@@ -157,6 +158,7 @@ namespace DeadlockReport
                 else if (k == "tips") y = TipCards(m, p, y, 4, null);
                 else if (k == "chart") y = Chart(m, p, y);
                 else if (k == "build") y = Build(p, y, pick != null);
+                else if (k == "impact") y = Impact(s, m, p, y);
                 if (y > was) y += Theme.Gap;
             }
             return y - Theme.Gap + Pad;
@@ -244,7 +246,7 @@ namespace DeadlockReport
             Tri(x, y, 8, d > 0, c); Text(t, x + 13, y, 12, true, c);
         }
 
-        float MatchOverview(SteamData s, Match m, Player p, Player me, float y, Action<Player> pick, Action allTips)
+        float MatchOverview(SteamData s, Match m, Player p, Player me, float y, Action<Player> pick, Action allTips, Action openBuild)
         {
             const float H = 220, GW = 300;
             // grade
@@ -283,6 +285,8 @@ namespace DeadlockReport
             y += H + Theme.Gap;
 
             y = TipCards(m, p, y, 2, allTips) + Theme.Gap;
+            float bp = BuildPeek(s, m, p, y, openBuild);
+            if (bp > y) y = bp + Theme.Gap;
             return Glance(s, m, p, me, y, pick);
         }
 
@@ -546,6 +550,392 @@ namespace DeadlockReport
             return y + h;
         }
 
+        // ---- item impact ----
+        float WrapH(string s, float w, float px) { return g.MeasureString(s, F(px, false), new SizeF(w, 1000), StringFormat.GenericTypographic).Height; }
+        static Color[] SlotColors { get { return new[] { Theme.Compare, Theme.Win, Theme.Accent }; } }
+        static Color[] DamageColors { get { return new[] { Theme.Compare, Theme.Accent, Theme.Dim }; } }
+
+        /// <summary>A bar split into parts, with a 2 px gap between parts.</summary>
+        void Split(float x, float y, float w, float h, double[] v, Color[] c)
+        {
+            double t = v.Sum();
+            if (t <= 0) { Box(x, y, w, h, h / 2, Theme.Raised); return; }
+            float at = x; int last = Array.FindLastIndex(v, z => z > 0);
+            for (int i = 0; i < v.Length; i++)
+            {
+                if (v[i] <= 0) continue;
+                float sw = i == last ? x + w - at : (float)(w * v[i] / t);
+                Box(at, y, Math.Max(2, sw - (i == last ? 0 : 2)), h, Math.Min(h / 2, 3), c[i]);
+                at += sw;
+            }
+        }
+        float Legend(float x, float y, string[] names, double[] v, Color[] c)
+        {
+            double t = v.Sum();
+            for (int i = 0; i < names.Length; i++)
+            {
+                Box(x, y - 4, 8, 8, 2, c[i]);
+                string s = names[i] + " " + (t > 0 ? Analysis.Pct(v[i] / t) : "–");
+                Text(s, x + 13, y, 12, false, Theme.Soft);
+                x += 13 + Width(s, 12, false) + 18;
+            }
+            return y + 10;
+        }
+        float Points(List<string> l, float x, float y, float w, bool good)
+        {
+            Color c = good ? Theme.Win : Theme.Loss;
+            foreach (var s in l)
+            {
+                Box(x, y + 4, 12, 12, 6, Theme.Mix(Theme.Card, c, .22));
+                Text(good ? "+" : "–", x + 6, y + 9.5f, 11, true, c, 0);
+                y += Wrapped(s, x + 20, y + 1, w - 20, 12.5f, Theme.Ink) + 8;
+            }
+            return y;
+        }
+        float PointsH(List<string> l, float w) { return l.Sum(s => WrapH(s, w - 20, 12.5f) + 8); }
+        /// <summary>Two titled lists, good then bad; returns the bottom. With draw false only measures.</summary>
+        float TwoLists(string good, List<string> pros, string bad, List<string> cons, float x, float y, float w, bool draw)
+        {
+            float y0 = y;
+            for (int k = 0; k < 2; k++)
+            {
+                var l = k == 0 ? pros : cons;
+                if (draw) Text(k == 0 ? good : bad, x, y + 8, 12.5f, true, Theme.Ink);
+                y += 24;
+                if (l.Count == 0) { if (draw) Text("Nothing stood out this match.", x, y + 8, 12.5f, false, Theme.Dim); y += 22; }
+                else y = draw ? Points(l, x, y, w, k == 0) : y + PointsH(l, w);
+                if (k == 0) y += 12;
+            }
+            return y;
+        }
+
+        /// <summary>Everything about the build: fit, power over time, enemy answers, then one card per item.</summary>
+        float Impact(SteamData s, Match m, Player p, float y)
+        {
+            var r = Items.For(s, m, p);
+            if (r.Items.Count == 0) return y;
+            y = BuildFit(r, y) + Theme.Gap;
+            if (r.Windows.Count >= 2) y = Power(r, m, y) + Theme.Gap;
+            if (r.Matrix && r.Foes.Count > 0) y = Answers(r, y) + Theme.Gap;
+
+            float cw = (W - 2 * Pad - Theme.Gap) / 2, tw = cw - 32;
+            Text("Item by item", Pad + 4, y + 10, 14, true, Theme.Ink);
+            Text("Hover an item or a number for details", W - Pad - 4, y + 10, 11.5f, false, Theme.Dim, 1);
+            y += 30;
+            for (int i = 0; i < r.Items.Count; i += 2)
+            {
+                float rowH = 0;
+                for (int j = i; j < Math.Min(i + 2, r.Items.Count); j++) rowH = Math.Max(rowH, CardH(r.Items[j], tw, m));
+                for (int j = i; j < Math.Min(i + 2, r.Items.Count); j++) ItemCard(r.Items[j], m, Pad + (j - i) * (cw + Theme.Gap), y, cw, rowH);
+                y += rowH + Theme.Gap;
+            }
+            return y - Theme.Gap;
+        }
+
+        /// <summary>Where the souls went and what the damage came from, beside the build's pros and cons.</summary>
+        float BuildFit(BuildReport r, float y)
+        {
+            float lx = Pad + 20, lw = 410, rx = lx + lw + 36, rw = W - Pad - 20 - rx;
+            float lh = 52 + 96 + (r.Matrix ? 2 * 74 : 0);
+            float rh = TwoLists(null, r.Pros, null, r.Cons, rx, y + 52, rw, false) - y;
+            float h = Math.Max(lh, rh) + 6;
+            Card(y, h);
+            Header(Pad, y, W - 2 * Pad, "How your build played", r.Matrix ? "Measured from the match's damage and healing records" : null);
+            float cy = y + 52;
+            Text("Souls in your final build", lx, cy + 8, 12.5f, true, Theme.Ink);
+            Text(Analysis.N(r.Souls.Sum()), lx + lw, cy + 8, 12.5f, false, Theme.Dim, 1);
+            cy += 22;
+            Text("You", lx, cy + 7, 11.5f, false, Theme.Dim); Split(lx + 48, cy, lw - 48, 14, r.Souls, SlotColors);
+            Hot(lx, cy - 4, lw, 22, string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.N(r.Souls[i]) + " souls").ToArray()), null);
+            cy += 22;
+            Text("Lobby", lx, cy + 4, 11.5f, false, Theme.Dim); Split(lx + 48, cy, lw - 48, 8, r.Lobby, SlotColors);
+            Hot(lx, cy - 4, lw, 16, "Average split of everyone else's final build in this match:\n" + string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.Pct(r.Lobby[i] / Math.Max(1e-9, r.Lobby.Sum()))).ToArray()), null);
+            cy += 8 + 20;
+            cy = Legend(lx + 48, cy, Items.SlotNames, r.Souls, SlotColors) + 14;
+            if (r.Matrix)
+                for (int k = 0; k < 2; k++)
+                {
+                    var v = k == 0 ? r.Dealt : r.Taken;
+                    Text(k == 0 ? "Your hero damage came from" : "Damage you took from heroes", lx, cy + 8, 12.5f, true, Theme.Ink);
+                    Text(Analysis.N(v.Sum()), lx + lw, cy + 8, 12.5f, false, Theme.Dim, 1);
+                    cy += 22;
+                    Split(lx + 48, cy, lw - 48, 14, v, DamageColors);
+                    string tip = string.Join("\n", Items.DamageNames.Select((n, i) => n + ": " + Analysis.N(v[i])).ToArray());
+                    if (k == 1) tip += "\n\nBlocked by your bullet resist: " + Analysis.N(r.BlockBullet) + "\nBlocked by your spirit resist: " + Analysis.N(r.BlockSpirit);
+                    Hot(lx, cy - 4, lw, 22, tip, null);
+                    cy += 14 + 22;
+                    cy = Legend(lx + 48, cy - 8, Items.DamageNames, v, DamageColors) + 14;
+                }
+            TwoLists("What worked", r.Pros, "What held you back", r.Cons, rx, y + 52, rw, true);
+            VLine(rx - 18, y + 62, y + h - 18, Theme.Line);
+            return y + h;
+        }
+
+        /// <summary>Your damage in each stretch against the lobby, with every purchase placed on the same timeline.</summary>
+        float Power(BuildReport r, Match m, float y)
+        {
+            float x0 = Pad + 64, x1 = W - Pad - 24, ph = 120;
+            Func<double, float> X = t => x0 + (float)(t / Math.Max(1, m.Dur)) * (x1 - x0);
+            // icons in rows so none overlap
+            const float IS = 28;
+            var rows = new List<float>(); var place = new List<KeyValuePair<ItemLine, int>>();
+            foreach (var l in r.Items.OrderBy(z => z.Buy.T))
+            {
+                float left = X(l.Buy.T) - IS / 2; int row = rows.FindIndex(e => e + 3 <= left);
+                if (row < 0) { if (rows.Count < 4) { rows.Add(0); row = rows.Count - 1; } else row = rows.IndexOf(rows.Min()); }
+                rows[row] = left + IS; place.Add(new KeyValuePair<ItemLine, int>(l, row));
+            }
+            var spikeWin = r.BestSpike == null ? null : r.Windows.FirstOrDefault(w => w.Bought.Contains(r.BestSpike));
+            float h = 60 + ph + 30 + rows.Count * (IS + 4) + 16 + (spikeWin != null ? 20 : 0);
+            Card(y, h);
+            Header(Pad, y, W - 2 * Pad, "Power over time", "Your hero damage in each stretch, against the lobby average");
+            float py1 = y + 62, py0 = py1 + ph;
+            double max = Math.Max(2, r.Windows.Max(w => w.Ratio) * 1.12), top = Math.Ceiling(max * 2) / 2;
+            Func<double, float> Y = v => py0 - (float)(v / top) * ph;
+            for (double v = 0; v <= top + 1e-6; v += top > 3 ? 1 : .5)
+            {
+                HLine(x0, x1, Y(v), v == 0 ? Theme.Axis : Theme.Line);
+                Text(v.ToString("0.#") + "×" + (Math.Abs(v - 1) < 1e-6 ? " avg" : ""), x0 - 10, Y(v), 11.5f, Math.Abs(v - 1) < 1e-6, Math.Abs(v - 1) < 1e-6 ? Theme.Compare : Theme.Dim, 1);
+            }
+            foreach (var w in r.Windows)
+            {
+                float a = X(w.A) + 3, b = X(w.B) - 3, top2 = Y(w.Ratio);
+                Color c = w == spikeWin ? Theme.Win : Theme.Accent;
+                Box(a, top2, Math.Max(2, b - a), py0 - top2, Math.Min(4, (b - a) / 2), Theme.Mix(Theme.Card, c, .75));
+                if (b - a >= 36) Text(w.Ratio.ToString("0.0") + "×", (a + b) / 2, top2 - 10, 11.5f, true, Theme.Soft, 0);
+                string tip = Analysis.Clock(w.A) + " – " + Analysis.Clock(w.B) + "\nYour hero damage: " + Analysis.N(w.Mine) + "\nLobby average: " + Analysis.N(w.Lobby) + "\nThat is " + w.Ratio.ToString("0.00") + "× the lobby"
+                    + (w.Bought.Count > 0 ? "\n\nFirst stretch with: " + string.Join(", ", w.Bought.Select(z => z.Info.Name).ToArray()) : "")
+                    + (w == spikeWin ? "\n\nYour biggest power spike." : "");
+                Hot(a, py1 - 10, b - a, ph + 10, tip, null);
+            }
+            using (var pen = new Pen(Theme.Compare, 1.5f) { DashStyle = DashStyle.Dash }) g.DrawLine(pen, x0, Y(1), x1, Y(1));
+            int every = m.Dur > 1800 ? 600 : m.Dur > 900 ? 300 : 120;
+            for (int t = 0; t <= m.Dur; t += every) Text(t / 60 + ":00", X(t), py0 + 14, 11.5f, false, Theme.Dim, 0);
+            float iy = py0 + 30;
+            foreach (var kv in place)
+            {
+                var l = kv.Key; float cx = X(l.Buy.T), ty = iy + kv.Value * (IS + 4);
+                VLine(cx, py0 + 1, ty, Theme.Line);
+                Icon(Assets.ItemIcon(l.Info.Id), cx - IS / 2, ty, IS, l.Info.Name);
+                if (l == r.BestSpike) using (var pen = new Pen(Theme.Win, 2)) using (var path = Ui.Round(new RectangleF(cx - IS / 2 - 1, ty - 1, IS + 2, IS + 2), Math.Min(R * .6f, 7))) g.DrawPath(pen, path);
+                Hot(cx - IS / 2, ty, IS, IS, l.Info.Name + " at " + Analysis.Clock(l.Buy.T) + (l.HasSpike ? "\nYour damage: " + l.Before.ToString("0.0") + "× the lobby before, " + l.After.ToString("0.0") + "× after" : ""), null);
+            }
+            if (spikeWin != null) Text("Green: the stretch after " + r.BestSpike.Info.Name + ", your biggest jump. Dashed line: the lobby average.", x0, y + h - 18, 11.5f, false, Theme.Dim);
+            return y + h;
+        }
+
+        /// <summary>Each enemy: damage both ways, what their defences blocked and healing they cut, beside the counter advice.</summary>
+        float Answers(BuildReport r, float y)
+        {
+            float tx = Pad + 16, tw = 560, rx = tx + tw + 30, rw = W - Pad - 20 - rx, rowH = 44;
+            float th = 52 + 26 + r.Foes.Count * rowH;
+            float rh = TwoLists(null, r.CounterPros, null, r.CounterCons, rx, y + 52, rw, false) - y;
+            float h = Math.Max(th, rh) + 12;
+            Card(y, h);
+            Header(Pad, y, W - 2 * Pad, "How the enemies answered your build", "Hover a row for the breakdown");
+            string[] heads = { "You dealt", "They dealt", "Blocked", "Cut heal", "Kills" };
+            float[] cx = { tx + 250, tx + 330, tx + 410, tx + 480, tx + tw - 4 };
+            string[] tips = { "Hero damage you did to them.", "Hero damage they did to you.", "Your damage their resist, barriers and abilities stopped.", "Your healing their healing reduction stopped.", "Your kills on them – their kills on you." };
+            float hy = y + 64;
+            for (int i = 0; i < heads.Length; i++) { Text(heads[i], cx[i], hy, 11.5f, false, Theme.Dim, 1); Hot(cx[i] - 70, hy - 10, 72, 20, tips[i], null); }
+            double most = Math.Max(1, r.Foes.Max(f => Math.Max(f.To.Sum(), f.From.Sum())));
+            float ry = y + 78;
+            foreach (var f in r.Foes)
+            {
+                float mid = ry + rowH / 2;
+                HLine(tx, tx + tw, ry, Theme.Line);
+                Icon(Assets.HeroIcon(f.P.Hero), tx, mid - 15, 30, f.Name, false);
+                Text(f.Name, tx + 40, mid, 13.5f, true, Theme.Ink, -1, 140);
+                for (int k = 0; k < 2; k++)
+                {
+                    double v = k == 0 ? f.To.Sum() : f.From.Sum();
+                    Text(Analysis.N(v), cx[k], mid - 5, 13, true, Theme.Ink, 1);
+                    float bw = 60 * (float)(v / most);
+                    Box(cx[k] - bw, mid + 8, Math.Max(2, bw), 4, 2, k == 0 ? Theme.Accent : Theme.Loss);
+                }
+                Text(f.Blocked > 0 ? Analysis.N(f.Blocked) : "–", cx[2], mid, 13, false, f.Blocked > 0 ? Theme.Ink : Theme.Dim, 1);
+                Text(f.Cut >= 10 ? Analysis.N(f.Cut) : "–", cx[3], mid, 13, false, f.Cut >= 10 ? Theme.Ink : Theme.Dim, 1);
+                Text(f.IKilled + " – " + f.KilledMe, cx[4], mid, 13, true, f.IKilled > f.KilledMe ? Theme.Win : f.IKilled < f.KilledMe ? Theme.Loss : Theme.Soft, 1);
+                var t = new List<string> { f.Name + " (" + Assets.Hero(f.P.Hero) + ")" };
+                t.Add("You dealt: " + string.Join(", ", Items.DamageNames.Select((n, i) => n.ToLowerInvariant() + " " + Analysis.N(f.To[i])).ToArray()));
+                t.Add("They dealt: " + string.Join(", ", Items.DamageNames.Select((n, i) => n.ToLowerInvariant() + " " + Analysis.N(f.From[i])).ToArray()));
+                if (f.Blocks.Count > 0) t.Add("Their defences stopped of your damage:\n" + string.Join("\n", f.Blocks.OrderByDescending(z => z.Value).Select(z => "  " + z.Key + ": " + Analysis.N(z.Value)).ToArray()));
+                if (f.Cuts.Count > 0) t.Add("Your healing they cut:\n" + string.Join("\n", f.Cuts.OrderByDescending(z => z.Value).Select(z => "  " + z.Key + ": " + Analysis.N(z.Value)).ToArray()));
+                t.Add("You killed them " + f.IKilled + "×, they killed you " + f.KilledMe + "×");
+                Hot(tx, ry, tw, rowH, string.Join("\n", t.ToArray()), null);
+                ry += rowH;
+            }
+            TwoLists("What worked against them", r.CounterPros, "What they did to you", r.CounterCons, rx, y + 52, rw, true);
+            VLine(rx - 16, y + 62, y + h - 18, Theme.Line);
+            return y + h;
+        }
+
+        float CardH(ItemLine l, float tw, Match m)
+        {
+            float h = 76 + 50;
+            if (l.UsualN > 0) h += 30;
+            if (l.Output > 0 && l.Curve.Count(v => v > 0) >= 2) h += 44;
+            h += PointsH(l.Pros, tw) + PointsH(l.Cons, tw);
+            if (l.Pros.Count + l.Cons.Count == 0) h += 22;
+            return h + 8;
+        }
+
+        void ItemCard(ItemLine l, Match m, float x, float y, float w, float h)
+        {
+            var it = l.Info; int si = it.SlotIndex;
+            Panel(x, y, w, h);
+            if (si >= 0) Box(x + 1, y + 16, 3, 44, 1.5f, SlotColors[si]);
+            Icon(Assets.ItemIcon(it.Id), x + 16, y + 16, 44, it.Name);
+            Color tc = l.Verdict > 0 ? Theme.Win : l.Verdict < 0 ? Theme.Loss : l.Measured ? Theme.Accent : Theme.Dim;
+            string tag = l.Tag.Length > 0 ? l.Tag : "Stats";
+            float pw = Width(tag, 11, true) + 16;
+            Text(it.Name, x + 72, y + 30, 15, true, Theme.Ink, -1, w - 72 - pw - 28);
+            Pill(tag, x + w - 16, y + 30, tc, 11, 1);
+            string sub = (si >= 0 ? Items.SlotNames[si] : "Item") + "  ·  tier " + it.Tier + (it.Special ? "" : "  ·  " + Analysis.N(it.Cost) + " souls") + "  ·  bought " + Analysis.Clock(l.Buy.T) + (it.Active ? "  ·  active" : "");
+            Text(sub, x + 72, y + 52, 12, false, Theme.Dim, -1, w - 88);
+            Hot(x, y, w, 70, Items.Tip(l), null);
+
+            // four numbers
+            float cy = y + 76, cellW = (w - 32) / 4;
+            Box(x + 16, cy, w - 32, 42, Math.Min(R * .7f, 8), Theme.Raised);
+            var cells = new[]
+            {
+                new[] { "Output", l.Output > 0 ? Analysis.N(l.Output) : "–", "Damage to heroes, healing, regen and enemy healing stopped by this item" + (l.Grew.Count > 0 ? " and the parts it grew from" : "") + "." },
+                new[] { "Per 1k souls", l.PerK > 0 ? Analysis.N(l.PerK) : "–", l.PerK > 0 ? "Output for every 1,000 souls it cost. #" + l.Rank + " of " + l.Ranked + " measured items in your build." : "Not measured or not bought with souls." },
+                new[] { "After buying", l.HasSpike ? (l.Spike >= 0 ? "+" : "") + l.Spike.ToString("0.0") + "×" : "–", l.HasSpike ? "Your hero damage against the lobby went from " + l.Before.ToString("0.00") + "× in the stretch before buying it to " + l.After.ToString("0.00") + "× in the stretch after" + (l.With.Count > 0 ? ", bought together with " + string.Join(", ", l.With.ToArray()) : "") + "." : "No full stretch before and after this purchase to compare." },
+                new[] { "Your record", l.RecW + l.RecL > 0 ? l.RecW + "–" + l.RecL : "–", "Your wins and losses in saved matches where this item was in your final build." }
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                float ccx = x + 16 + i * cellW;
+                if (i > 0) VLine(ccx, cy + 9, cy + 33, Theme.Line);
+                Text(cells[i][0], ccx + 12, cy + 13, 11, false, Theme.Dim);
+                Color vc = Theme.Ink;
+                if (i == 2 && l.HasSpike) vc = l.Spike >= .2 ? Theme.Win : l.Spike <= -.25 ? Theme.Loss : Theme.Ink;
+                if (i == 3 && l.RecW + l.RecL > 0) vc = l.RecW > l.RecL ? Theme.Win : l.RecW < l.RecL ? Theme.Loss : Theme.Ink;
+                Text(cells[i][1], ccx + 12, cy + 30, 14, true, vc, -1, cellW - 18);
+                if (i == 1 && l.Rank > 0) Text("#" + l.Rank, ccx + cellW - 10, cy + 30, 11, true, Theme.Dim, 1);
+                Hot(ccx, cy, cellW, 42, cells[i][2], null);
+            }
+            cy += 50;
+            if (l.UsualN > 0)
+            {
+                // this match's output per minute against the usual for the item; the tick marks the usual
+                float bx = x + 16, bw = w - 32 - 150; double top = Math.Max(l.PerMin, l.Usual) * 1.1;
+                Box(bx, cy + 4, bw, 8, 4, Theme.Raised);
+                Box(bx, cy + 4, Math.Max(4, (float)(bw * l.PerMin / top)), 8, 4, tc);
+                float ux = bx + (float)(bw * l.Usual / top);
+                Box(ux - 1, cy - 1, 2, 18, 1, Theme.Ink);
+                Text(Analysis.N(l.PerMin) + " / min", bx + bw + 12, cy + 8, 12.5f, true, Theme.Ink);
+                Text("usual " + Analysis.N(l.Usual), x + w - 16, cy + 8, 12, false, Theme.Dim, 1);
+                Hot(bx, cy - 4, w - 32, 24, "Output while held: " + Analysis.N(l.PerMin) + " a minute.\nThe tick is the average for " + it.Name + " in " + l.UsualN + " other builds in your saved matches of this mode.", null);
+                cy += 30;
+            }
+            if (l.Output > 0 && l.Curve.Count(v => v > 0) >= 2)
+            {
+                // output in each stretch of the match
+                Text("Output by stretch", x + 16, cy + 22, 11, false, Theme.Dim);
+                float bx = x + 130, bw = w - 146, bh = 28, by = cy + 34; double mx = Math.Max(1, l.Curve.Max());
+                int n = l.Curve.Length; float slot = bw / n;
+                for (int k = 0; k < n; k++)
+                {
+                    float hh = (float)(bh * l.Curve[k] / mx);
+                    if (l.Curve[k] > 0) Box(bx + k * slot + 1, by - hh, Math.Max(2, slot - 3), Math.Max(2, hh), 2, Theme.Accent);
+                    else Box(bx + k * slot + 1, by - 2, Math.Max(2, slot - 3), 2, 1, Theme.Line);
+                    int a = k == 0 ? 0 : m.Samples[k - 1], b = m.Samples[k];
+                    Hot(bx + k * slot, by - bh - 4, slot, bh + 8, Analysis.Clock(a) + " – " + Analysis.Clock(b) + ": " + Analysis.N(l.Curve[k]), null);
+                }
+                cy += 44;
+            }
+            if (l.Pros.Count + l.Cons.Count == 0) Text("No clear pros or cons this match.", x + 16, cy + 8, 12.5f, false, Theme.Dim);
+            cy = Points(l.Pros, x + 16, cy, w - 32, true);
+            Points(l.Cons, x + 16, cy, w - 32, false);
+        }
+
+        /// <summary>The build in brief on the match overview, with a way into the full breakdown.</summary>
+        float BuildPeek(SteamData s, Match m, Player p, float y, Action open)
+        {
+            var r = Items.For(s, m, p);
+            if (r.Items.Count == 0) return y;
+            const float H = 142;
+            Card(y, H);
+            Header(Pad, y, W - 2 * Pad, "Your build", null);
+            if (open != null)
+            {
+                string link = "See how every item played  →"; float lw = Width(link, 12.5f, true);
+                Text(link, W - Pad - 16, y + 23, 12.5f, true, Theme.Accent, 1);
+                Hot(W - Pad - 16 - lw - 6, y + 8, lw + 12, 30, "Open the Build & items tab", open);
+            }
+            float ix = Pad + 16, iy = y + 58; const float IS = 30;
+            int fit = (int)((380 + 4) / (IS + 4));
+            foreach (var l in r.Items.Take(fit)) { Icon(Assets.ItemIcon(l.Info.Id), ix, iy, IS, l.Info.Name); Hot(ix, iy, IS, IS, l.Info.Name + (l.Tag.Length > 0 ? " · " + l.Tag : ""), open); ix += IS + 4; }
+            if (r.Items.Count > fit) Text("+" + (r.Items.Count - fit), ix + 4, iy + IS / 2, 12, true, Theme.Dim);
+            Split(Pad + 16, iy + IS + 12, 380, 8, r.Souls, SlotColors);
+            Hot(Pad + 16, iy + IS + 6, 380, 18, string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.N(r.Souls[i]) + " souls").ToArray()), null);
+
+            var best = r.Items.Where(l => l.Verdict == 1).OrderByDescending(l => l.PerMin / Math.Max(1, l.Usual)).FirstOrDefault() ?? r.Items.Where(l => l.PerK > 0).OrderBy(l => l.Rank).FirstOrDefault();
+            string issue = r.Cons.Concat(r.CounterCons).FirstOrDefault();
+            var call = new List<string[]>
+            {
+                new[] { "Best item", best == null ? "–" : best.Info.Name, best == null ? "" : best.Verdict == 1 ? "above its usual output" : Analysis.N(best.PerK) + " output per 1k souls" },
+                new[] { "Biggest power spike", r.BestSpike == null ? "–" : r.BestSpike.Info.Name, r.BestSpike == null ? "no clear jump" : r.BestSpike.Before.ToString("0.0") + "× → " + r.BestSpike.After.ToString("0.0") + "× lobby damage" },
+            };
+            float cx = Pad + 430, cw = 150;
+            for (int i = 0; i < call.Count; i++, cx += cw + 10)
+            {
+                Text(call[i][0], cx, y + 64, 11.5f, false, Theme.Dim);
+                Text(call[i][1], cx, y + 84, 14, true, Theme.Ink, -1, cw);
+                Text(call[i][2], cx, y + 104, 11.5f, false, Theme.Soft, -1, cw);
+            }
+            float qx = cx, qw = W - Pad - 16 - qx;
+            Text("Main thing to fix", qx, y + 64, 11.5f, false, Theme.Dim);
+            if (issue == null) Text("Nothing stood out", qx, y + 84, 14, true, Theme.Win, -1, qw);
+            else { Wrapped(issue.Length > 120 ? issue.Substring(0, 117).TrimEnd() + "…" : issue, qx, y + 76, qw, 12.5f, Theme.Ink); Hot(qx, y + 56, qw, H - 60, issue, open); }
+            return y + H;
+        }
+
+        /// <summary>Your items across the selected matches: games, record, output and timing.</summary>
+        float ItemTable(SteamData s, List<Match> ms, float y)
+        {
+            var set = new HashSet<long>(ms.Select(m => m.Id));
+            var rec = Items.Record(s, m => set.Contains(m.Id)).Where(x => x.Info != null).Take(10).ToList();
+            if (rec.Count == 0) return y;
+            const float RowH = 44;
+            float h = 46 + 30 + rec.Count * RowH + 10;
+            Card(y, h);
+            Header(Pad, y, W - 2 * Pad, "Items you build", "Final builds in these matches · output compared with everyone else's builds of the same item");
+            float x0 = Pad + 16, x1 = W - Pad - 16;
+            float[] cx = { x0 + 420, x0 + 500, x0 + 590, x0 + 690, x1 - 140, x1 };
+            string[] heads = { "Games", "Record", "Win rate", "Bought at", "Output / min", "vs usual" };
+            for (int i = 0; i < heads.Length; i++) Text(heads[i], cx[i], y + 62, 11.5f, false, Theme.Dim, 1);
+            float ry = y + 76;
+            foreach (var x in rec)
+            {
+                float mid = ry + RowH / 2;
+                HLine(x0, x1, ry, Theme.Line);
+                int si = x.Info.SlotIndex;
+                if (si >= 0) Box(x0, mid - 13, 3, 26, 1.5f, SlotColors[si]);
+                Icon(Assets.ItemIcon(x.Info.Id), x0 + 10, mid - 15, 30, x.Info.Name);
+                Text(x.Info.Name, x0 + 52, mid, 13.5f, true, Theme.Ink, -1, 300);
+                Text(x.Games.ToString(), cx[0], mid, 13, false, Theme.Soft, 1);
+                Text(x.W + "–" + x.L, cx[1], mid, 13, true, x.W > x.L ? Theme.Win : x.W < x.L ? Theme.Loss : Theme.Ink, 1);
+                Text(x.W + x.L == 0 ? "–" : Analysis.Pct(x.Rate), cx[2], mid, 13, false, Theme.Soft, 1);
+                Text(Analysis.Clock((int)x.BuyT), cx[3], mid, 13, false, Theme.Soft, 1);
+                Text(x.Measured > 0 && x.PerMin > 0 ? Analysis.N(x.PerMin) : "–", cx[4], mid, 13, false, Theme.Soft, 1);
+                if (x.Measured > 0 && x.PerMin > 0 && x.Usual > 0)
+                {
+                    double d = x.PerMin / x.Usual - 1; Color c = d >= .15 ? Theme.Win : d <= -.15 ? Theme.Loss : Theme.Soft;
+                    Tri(cx[5] - Width(Analysis.Pct(Math.Abs(d)), 13, true) - 14, mid, 8, d >= 0, c);
+                    Text(Analysis.Pct(Math.Abs(d)), cx[5], mid, 13, true, c, 1);
+                }
+                else Text("–", cx[5], mid, 13, false, Theme.Dim, 1);
+                Hot(x0, ry, x1 - x0, RowH, x.Info.Name + ": in your final build " + x.Games + "×, " + x.W + " won and " + x.L + " lost. Bought at " + Analysis.Clock((int)x.BuyT) + " on average."
+                    + (x.Usual > 0 ? "\nOutput " + Analysis.N(x.PerMin) + " a minute against " + Analysis.N(x.Usual) + " for everyone else who built it." : x.PerMin > 0 ? "\nOutput " + Analysis.N(x.PerMin) + " a minute; not enough other builds to compare." : "\nIts effect isn't recorded on its own."), null);
+                ry += RowH;
+            }
+            return y + h;
+        }
+
         // ---- overview across matches ----
         public static string ModeKey(Match m) { return m.Brawl ? "brawl" : m.Mode == 1 ? "standard" : "other"; }
         static string ModeLabel(string k) { return k == "brawl" ? "Street Brawl" : k == "standard" ? "Standard" : k == "other" ? "Other modes" : "All modes"; }
@@ -617,6 +1007,8 @@ namespace DeadlockReport
             y += bh + Theme.Gap;
 
             y = Tables(ms, ps, y) + Theme.Gap;
+            float it = ItemTable(s, ms, y);
+            if (it > y) y = it + Theme.Gap;
             y = Form(ms, ps, y, open) + Theme.Gap;
 
             // what keeps coming up

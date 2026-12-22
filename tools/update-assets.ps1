@@ -30,7 +30,34 @@ foreach ($i in (Get-Json "$api/items")) {
     if ($p -and $p.ContainsKey('HealAmpReceivePenaltyPercent') -and $i['name'] -ne 'Cheat Death') {
         $v = 0.0; if ([double]::TryParse([string]$p['HealAmpReceivePenaltyPercent']['value'], [ref]$v) -and $v -ne 0) { $anti = 'antiheal' }
     }
-    $names.Add("i`t$($i['id'])`t$($i['name'])`t$($i['item_slot_type'])`t$anti")
+    # stat lines for the build report: flat bonuses (innate) plus each section's headline numbers;
+    # 'neg' marks the item's own drawbacks, such as Glass Cannon's max health loss
+    $stats = New-Object Collections.Generic.List[string]; $seen = @{}
+    foreach ($s in @($i['tooltip_sections'])) {
+        if (-not $s) { continue }
+        foreach ($a in @($s['section_attributes'])) {
+            if (-not $a) { continue }
+            $keys = @($a['elevated_properties']) + @($a['important_properties'])
+            if ($s['section_type'] -eq 'innate') { $keys += @($a['properties']) }
+            foreach ($k in $keys) {
+                if (-not $k -or $seen[$k] -or -not $p -or -not $p.ContainsKey($k)) { continue }
+                $q = $p[$k]; $v = [string]$q['value']; $l = [string]$q['label']
+                $num = 0.0
+                if (-not $l -or -not $v -or ([double]::TryParse($v, [ref]$num) -and $num -eq 0)) { continue }
+                $seen[$k] = 1
+                $neg = if ($q['negative_attribute'] -or ($num -lt 0 -and $l -notmatch 'Cooldown|Healing|Resist')) { '1' } else { '' }
+                $stats.Add((($l, ($v + $q['postfix']).Trim(), $neg) -join '~').Replace('|', '/').Replace("`t", ' '))
+            }
+        }
+    }
+    $desc = ''
+    if ($i['description'] -and $i['description']['desc']) {
+        $desc = [regex]::Replace([string]$i['description']['desc'], '<[^>]+>', '')
+        $desc = [regex]::Replace([Net.WebUtility]::HtmlDecode($desc), '\s+', ' ').Trim()
+        if ($desc -match '\{') { $desc = '' }                 # unfilled template text
+    }
+    $act = if ($i['is_active_item']) { 'active' } else { '' }
+    $names.Add((@('i', $i['id'], $i['name'], $i['item_slot_type'], $anti, $i['cost'], $i['item_tier'], $i['class_name'], $act, ($stats -join '|'), $desc, (@($i['component_items']) -join ',')) -join "`t"))
     $u = if ($i['shop_image']) { $i['shop_image'] } else { $i['image'] }
     if ($u) { $jobs.Add(@{ url = $u; out = "$work\i\$($i['id']).png"; size = 64 }) }
 }

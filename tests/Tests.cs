@@ -71,6 +71,16 @@ namespace DeadlockReport
                     Console.WriteLine("\n" + m.Id + " " + m.ModeName + " " + Assets.Hero(me.Hero) + " " + me.K + "/" + me.D + "/" + me.A + " impact " + me.Score.ToString("0"));
                     foreach (var i in Analysis.For(m, me)) Console.WriteLine("  " + (i.Good ? "+ " : "- ") + i.Title + ": " + i.Detail);
                     foreach (var p in m.Players) Ok(Analysis.For(m, p).Count > 0, m.Id + " says something about everyone");
+                    Ok(m.HasMatrix, m.Id + " has damage records");
+                    Ok(m.Players.All(p => p.Got(Mx.Damage, "Bullet") + p.Got(Mx.Damage, "Ability") <= p.Cur(St.Damage) * 1.25 + 500), m.Id + " damage records agree with the scoreboard");
+                    foreach (var p in m.Players)
+                    {
+                        var br = Items.For(s, m, p);
+                        Ok(br.Items.All(l => l.Info != null && l.Held >= 0 && l.Buy.Sold == 0), m.Id + " item report for slot " + p.Slot);
+                        Ok(br.Items.Count == p.Items.Count(i => i.Sold == 0 && Assets.Info(i.Id) != null), m.Id + " every final item has a card, slot " + p.Slot);
+                    }
+                    var mine = Items.For(s, m, me);
+                    Console.WriteLine("  build: " + string.Join(", ", mine.Items.Select(l => l.Info.Name + (l.Tag.Length > 0 ? " [" + l.Tag + "]" : "")).ToArray()));
                     if (a.Length > 1) using (var b = Canvas.ToBitmap(1.6f, c => c.Report(s, m, me, null), null)) b.Save(Path.Combine(a[1], m.Id + ".png"));
                     for (int t = 0; t < Canvas.TabNames.Length; t++)
                     {

@@ -7,6 +7,34 @@ using System.Reflection;
 
 namespace DeadlockReport
 {
+    class ItemStat { public string Label, Value; public bool Neg; }
+    /// <summary>Shop data for one item: cost, slot, the stats it gives and its own drawbacks.</summary>
+    class ItemInfo
+    {
+        public int Id, Cost, Tier; public string Name, Slot = "", Class = "", Desc = ""; public bool Active, AntiHeal;
+        public readonly List<ItemStat> Stats = new List<ItemStat>();
+        public readonly List<string> Parts = new List<string>();      // class names of the items it upgrades from
+        /// <summary>Slot as 0 weapon, 1 vitality, 2 spirit, or -1.</summary>
+        public int SlotIndex { get { return Slot == "weapon" ? 0 : Slot == "vitality" ? 1 : Slot == "spirit" ? 2 : -1; } }
+        public bool Gives(string label) { return Gives(label, 99); }
+        /// <summary>True for items that lower an enemy stat, such as Mystic Vulnerability's -8% Spirit Resist.</summary>
+        public bool Shreds(string label) { foreach (var s in Stats) if (s.Value.StartsWith("-") && s.Label.IndexOf(label, StringComparison.OrdinalIgnoreCase) >= 0) return true; return false; }
+        /// <summary>Items that can't be bought in the shop list a placeholder price.</summary>
+        public bool Special { get { return Cost >= 9999; } }
+        /// <summary>True if one of the item's first few positive stats (its headline bonuses) matches.</summary>
+        public bool Gives(string label, int top)
+        {
+            int n = 0;
+            foreach (var s in Stats)
+            {
+                if (s.Neg) continue;
+                if (n++ >= top) break;
+                if (!s.Value.StartsWith("-") && s.Label.IndexOf(label, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
+    }
+
     /// <summary>Hero and item names and icons, embedded in the exe by build.ps1 from assets\pack.zip.</summary>
     static class Assets
     {
@@ -30,10 +58,36 @@ namespace DeadlockReport
                     if (c.Length < 3) continue;
                     int id = unchecked((int)uint.Parse(c[1]));
                     if (c[0] == "h") heroes[id] = c[2];
-                    else { items[id] = c[2]; slots[id] = c.Length > 3 ? c[3] : ""; if (c.Length > 4 && c[4] == "antiheal") antiHeal.Add(id); }
+                    else
+                    {
+                        items[id] = c[2]; slots[id] = c.Length > 3 ? c[3] : ""; if (c.Length > 4 && c[4] == "antiheal") antiHeal.Add(id);
+                        var x = new ItemInfo { Id = id, Name = c[2], Slot = slots[id], AntiHeal = antiHeal.Contains(id) };
+                        int n;
+                        if (c.Length > 5 && int.TryParse(c[5], out n)) x.Cost = n;
+                        if (c.Length > 6 && int.TryParse(c[6], out n)) x.Tier = n;
+                        if (c.Length > 7) x.Class = c[7];
+                        if (c.Length > 8) x.Active = c[8] == "active";
+                        if (c.Length > 9)
+                            foreach (var st in c[9].Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                var q = st.Split('~');
+                                if (q.Length >= 2 && q[0].IndexOf('!') < 0) x.Stats.Add(new ItemStat { Label = q[0], Value = q[1], Neg = q.Length > 2 && q[2] == "1" });
+                            }
+                        if (c.Length > 10) x.Desc = c[10];
+                        if (c.Length > 11) x.Parts.AddRange(c[11].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+                        info[id] = x;
+                        if (!string.IsNullOrEmpty(x.Class)) byClass[x.Class] = x;
+                        if (!x.Special && !byName.ContainsKey(x.Name)) byName[x.Name] = x;
+                    }
                 }
             }
         }
+        static readonly Dictionary<int, ItemInfo> info = new Dictionary<int, ItemInfo>();
+        static readonly Dictionary<string, ItemInfo> byClass = new Dictionary<string, ItemInfo>(), byName = new Dictionary<string, ItemInfo>();
+        public static ItemInfo ByName(string name) { ItemInfo x; return byName.TryGetValue(name, out x) ? x : null; }
+        /// <summary>Shop data for an item, or null for ability upgrades and unknown ids.</summary>
+        public static ItemInfo Info(int id) { ItemInfo x; return info.TryGetValue(id, out x) ? x : null; }
+        public static ItemInfo ByClass(string cls) { ItemInfo x; return cls != null && byClass.TryGetValue(cls, out x) ? x : null; }
         public static string Hero(int id) { string n; return heroes.TryGetValue(id, out n) ? n : "Hero " + id; }
         public static bool IsItem(int id) { return items.ContainsKey(id); }
         public static string Item(int id) { string n; return items.TryGetValue(id, out n) ? n : "Item"; }

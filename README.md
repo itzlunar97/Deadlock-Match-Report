@@ -55,10 +55,26 @@ Every match has four tabs. `Ctrl+Tab` switches between them, and hovering over a
 | ![Match overview tab](docs/images/match-overview.png) | ![Scoreboard tab](docs/images/scoreboard.png) |
 | A grade from S to D, eight key stats each compared with the lobby ("44% above avg"), the top tips and both teams. | Both teams with impact, K/D/A, kill participation, damage, objectives, healing and more. The best value in each column is underlined. Click any player to see the match from their side. |
 
-| Tips | Build & graph |
+| Tips | Build & items |
 | --- | --- |
-| ![Tips tab](docs/images/tips.png) | ![Build and graph tab](docs/images/build-graph.png) |
-| What went well and what to work on, with the numbers behind each point: getting burst down, dying to the same enemy, no healing reduction against a big healer, quiet stretches worth rewatching, and lane and farm advice in Standard matches. | Hero damage over time against the lobby (souls against your lane opponents in Standard), and your final build in the order you bought it. |
+| ![Tips tab](docs/images/tips.png) | ![Build and items tab](docs/images/build-items.png) |
+| What went well and what to work on, with the numbers behind each point: getting burst down, dying to the same enemy, no healing reduction against a big healer, quiet stretches worth rewatching, and lane and farm advice in Standard matches. | Hero damage over time against the lobby (souls against your lane opponents in Standard), your final build in the order you bought it, and how each item played. |
+
+### How your build played
+
+The Build & items tab reads the match's own damage and healing records to show what your items actually did:
+
+- **How your build played:** where your souls went (weapon, vitality, spirit) next to the lobby's split, what your hero damage came from, what hit you, and the build's pros and cons. For example: a weapon-heavy build when most of your damage was spirit, mostly spirit damage taken with no spirit resist, no healing reduction against a big healer, or souls lost by selling.
+- **Power over time:** your hero damage in each stretch of the match against the lobby average, with every purchase placed on the same timeline, so you can see which items were power spikes.
+- **How the enemies answered your build:** for each enemy, damage both ways, how much of your damage their resist, barriers and abilities stopped, how much of your healing their healing reduction cut, and kills both ways. It names the counter items that would have helped, such as resist shred when enemy spirit resist ate your damage.
+- **A card for every item:**
+  - **Four numbers:** total output, output per 1,000 souls (with its rank in your build), how your damage changed in the stretch after buying it, and your record in games with it.
+  - **Output in each stretch** of the match, plus a comparison with the same item in your other saved matches: **Strong**, **Typical** or **Low output**.
+  - **Pros and cons:** what it measurably did (damage, killing blows, healing, regen, enemy healing stopped), whether you bought it earlier or later than usual, whether you got more from it than others who built it in the same lobby, its headline stats, its built-in drawbacks, and whether it fit how the match went.
+
+The match Overview tab shows the build in brief: best item, biggest power spike and the main thing to fix. The home page adds **Items you build**: each item's games, record, win rate, usual buy time and output compared with everyone else's builds of it.
+
+Comparisons get better the more matches you keep. Items whose effect isn't recorded on its own (plain stat items) are judged by how the match went.
 
 ## Sharing to Discord
 
@@ -92,6 +108,20 @@ Everything is measured against the other players in the same match.
 - Street Brawl skips farm and lane advice, because everyone gets the same souls.
 
 Heroes have different jobs, so treat a low number as a prompt to look, not a verdict.
+
+## Feedback
+
+**Your feedback decides what this app becomes.** The item breakdown in 1.1.0 is new, and its judgements (Strong / Low output, power spikes, counter-item suggestions) come from rules tuned on a small number of matches. They will be wrong sometimes, and the only way to find out where is for players to say so.
+
+Please [open an issue](https://github.com/itzlunar97/Deadlock-Match-Report/issues/new/choose) when:
+
+- a pro, con or tip doesn't match what happened in the game,
+- an item is rated Strong or Low output and that seems off,
+- a counter-item suggestion makes no sense for your hero,
+- something is hard to read, confusing or missing,
+- or the app crashes or a match won't load.
+
+A screenshot (the app's **Copy image** works) and the hero you played help a lot. Ideas for new features are just as welcome.
 
 ## Privacy
 

@@ -1,0 +1,47 @@
+name: Feedback
+description: Something in a report looks wrong, is confusing, or could be better
+labels: [feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Every report helps tune the grades, tips and item ratings.
+        Please leave out Steam names and match numbers of other players if you don't want them public.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the app?
+      options:
+        - Item breakdown (Build & items tab)
+        - Grades and impact
+        - Tips
+        - Overview / home page
+        - Sharing to Discord
+        - Customize and themes
+        - Loading or downloading matches
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: "e.g. Spirit Burn was rated Low output, but it got me three kills in the last fight."
+    validations:
+      required: true
+  - type: input
+    id: hero
+    attributes:
+      label: Hero and mode
+      placeholder: "e.g. Graves, Street Brawl"
+  - type: textarea
+    id: shot
+    attributes:
+      label: Screenshot
+      description: The app's Copy image button puts the report on your clipboard; paste it here.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Right-click the exe > Properties > Details.
+      placeholder: "1.1.0"
