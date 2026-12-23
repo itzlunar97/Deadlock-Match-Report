@@ -11,7 +11,7 @@ namespace DeadlockReport
     class Aim
     {
         /// <summary>Where each number is in V. Full is followed by reduced and least damage; the four distances have eight steps each.</summary>
-        public const int Shots = 0, Hits = 1, HeadHits = 2, InShots = 3, InHits = 4, Parried = 5, Missed = 6, Full = 7, Gun = 10, Skill = 18, InGun = 26, InSkill = 34, Unspent = 42;
+        public const int Shots = 0, Hits = 1, HeadHits = 2, InShots = 3, InHits = 4, Parried = 5, Missed = 6, Full = 7, Gun = 10, Skill = 18, InGun = 26, InSkill = 34, Unspent = 42, UnspentPoints = 43;
         static readonly string[] steps = { "10", "20", "30", "40", "50", "75", "100", "Infinite" };
         static readonly double[] middle = { 5, 15, 25, 35, 45, 62, 87, 120 };
         /// <summary>What the match file calls the numbers, in the order of V.</summary>
@@ -19,7 +19,7 @@ namespace DeadlockReport
         {
             "Enemy Hero Accuracy##Shots", "Enemy Hero Accuracy##Hits", "Enemy Hero Accuracy##Headshots", "Enemy Hero Accuracy - Incoming##Shots", "Enemy Hero Accuracy - Incoming##Hits",
             "Parry Success", "Parry Miss", "Enemy Hero Falloff##No Falloff", "Enemy Hero Falloff##Partial Falloff", "Enemy Hero Falloff##Max Falloff"
-        }.Concat(new[] { "Outgoing Bullet Dist##", "Outgoing Ability Dist##", "Incoming Bullet Dist##", "Incoming Ability Dist##" }.SelectMany(n => steps.Select(k => n + k))).Concat(new[] { "Unspent Gold Minutes" }).ToArray();
+        }.Concat(new[] { "Outgoing Bullet Dist##", "Outgoing Ability Dist##", "Incoming Bullet Dist##", "Incoming Ability Dist##" }.SelectMany(n => steps.Select(k => n + k))).Concat(new[] { "Unspent Gold Minutes", "Unspent AP Minutes" }).ToArray();
         public readonly long[] V = new long[Names.Length];
 
         /// <summary>The distances as the pages show them: the last three steps are one, because hardly anything happens there.</summary>

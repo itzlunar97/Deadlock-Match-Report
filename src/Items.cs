@@ -202,7 +202,8 @@ namespace DeadlockReport
         static string And(IEnumerable<string> l) { var a = l.ToList(); return a.Count <= 1 ? string.Join("", a.ToArray()) : string.Join(", ", a.Take(a.Count - 1).ToArray()) + " and " + a[a.Count - 1]; }
         /// <summary>Shop items whose names are in the list and that exist in the current data.</summary>
         static List<string> Shop(params string[] names) { return names.Where(n => Assets.ByName(n) != null).ToList(); }
-        static string Suggest(string lead, params string[] names) { var l = Shop(names); return l.Count == 0 ? "" : lead + Names(l) + " would help."; }
+        /// <summary>"lead A, B or C would help.", with only the items that are in the shop now. Nothing when there are none.</summary>
+        public static string Suggest(string lead, params string[] names) { var l = Shop(names); return l.Count == 0 ? "" : lead + Names(l) + " would help."; }
 
         public static BuildReport For(SteamData s, Match m, Player p)
         {

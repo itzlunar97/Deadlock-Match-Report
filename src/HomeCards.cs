@@ -203,6 +203,16 @@ namespace DeadlockReport
                 new[] { "Full, reduced, least", "Inside a gun's range a hit does full damage; past it, less and less. Every gun has its own range." },
                 new[] { "Parries", "A parry stops a melee attack and stuns the attacker. After a missed one you can't parry for a few seconds." }
             }, y) + Theme.Gap;
+            y = Terms("Abilities", new[]
+            {
+                new[] { "Ability damage", "What your four abilities did to enemy heroes. Bullets, melee and items are counted on their own." },
+                new[] { "Worth in kills", "Every enemy death is shared out by who did the damage in the fight that ended it. An ability that did a quarter of that damage gets a quarter of the kill, whoever had the last hit." },
+                new[] { "Stopped by enemies", "The part of your ability damage that spirit resist, barriers and enemy abilities took off. The lobby loses about a third." },
+                new[] { "Healed or absorbed", "Health your abilities gave back, to you and to teammates, and damage they kept away." },
+                new[] { "Enemies held", "Seconds of stuns, roots, sleep, silence, disarming, tethers and fear, from abilities and items together. Two enemies at once count twice, and slows are left out." },
+                new[] { "Strong, Low output", "At least 30% above, or 40% below, the middle result of the same ability in your other saved matches, whoever played it. A lobby that fought more counts for more, and an ability that never does much isn't judged." },
+                new[] { "Not recorded", "Teleports, walls and most buffs leave no trace in the match file. That says nothing about how useful they were." }
+            }, y) + Theme.Gap;
             y = Terms("Averages and comparisons", new[]
             {
                 new[] { "Against your usual", "Your other saved matches on the same hero, in the same mode." },
@@ -228,7 +238,7 @@ namespace DeadlockReport
             }, y) + Theme.Gap;
             Func<string, string[]> about = k => { var a = HeroReport.Advice(k, false); return new[] { Label(k, false), a[0] + " Try: " + a[1] }; };
             y = Terms("Macro mistakes the app looks for, and what to try", new[] { "numbers", "lostfight", "regroup", "alone", "hurt", "firstdown", "late", "advantage", "deadobj" }.Select(about), y) + Theme.Gap;
-            y = Terms("Other mistakes, and what to try", new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "quiet", "parry", "lane", "creeps", "camps", "souls", "deathloss", "unspent" }.Select(about), y, "the last six only in Standard") + 12;
+            y = Terms("Other mistakes, and what to try", new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "resist", "quiet", "parry", "lane", "creeps", "camps", "souls", "deathloss", "unspent", "points" }.Select(about), y, "the last seven only in Standard") + 12;
             return y + Wrapped("The app compares numbers; it can't see why something happened. Treat every tip as a place to look, and trust the replay over the report.", Pad + 4, y, W - 2 * Pad - 8, 12.5f, Theme.Dim);
         }
     }

@@ -181,6 +181,8 @@ namespace DeadlockReport
                 else if (tries >= 6 && hit * 5 <= tries) add(false, "parry", 1.5, "Parries that missed", (hit == 0 ? "None" : "Only " + hit) + " of " + tries + " landed. After a miss you can't parry for a few seconds, so wait until you see the attack coming.");
             }
 
+            Skills.Tips(m, p, add);
+
             // healing reduction
             var healer = foes.OrderByDescending(x => x.Cur(St.Healing)).First();
             double mh = Med(m.Players.Select(x => (double)x.Cur(St.Healing)));

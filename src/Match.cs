@@ -89,19 +89,21 @@ namespace DeadlockReport
     }
 
     class Death { public int T, Killer, Dur; public float Ttk, X, Y; }
-    class ItemBuy { public int T, Id, Sold; }
+    /// <summary>A purchase, or points spent on an ability: Points says how far it was then (0 unlocked, 1 to 3 upgrades), and is -1 for items. Into: the ability an item was put into.</summary>
+    class ItemBuy { public int T, Id, Sold, Into, Points = -1; }
     class Snap { public int T; public readonly long[] V = new long[64]; }
 
     class Player
     {
         public long Account; public int Slot, Team, K, D, A, Net, Hero, LastHits, Denies, Lane, Mvp;
+        public int Place;                                       // where this player is in Match.Players
         public int Left;                                        // the second this player left the match, or 0 if they stayed to the end
         public List<Death> Deaths = new List<Death>();
         public List<ItemBuy> Items = new List<ItemBuy>();
         public List<Snap> Snaps = new List<Snap>();
         public double Score;                                    // filled in by Analysis.ScoreAll
         public MacroLine Macro;                                 // filled in by Macro.Build, or null when movement wasn't recorded
-        public long UnspentMinutes;                             // the game's own count: unspent souls added up once a minute
+        public long UnspentMinutes, UnspentPoints;              // the game's own counts: unspent souls and ability points, added up once a minute
         public Aim Aim;                                         // shots, parries and distances, or null when the file has none
         /// <summary>Souls earned by source (Standard): the numbers are the game's, see Sources.</summary>
         public readonly long[] Income = new long[16];
@@ -122,6 +124,16 @@ namespace DeadlockReport
         public readonly Dictionary<int, Dictionary<string, long>> BlockedBy = new Dictionary<int, Dictionary<string, long>>();
         /// <summary>Of this player's healing, how much each enemy slot prevented, by item or ability.</summary>
         public readonly Dictionary<int, Dictionary<string, long>> CutBy = new Dictionary<int, Dictionary<string, long>>();
+        /// <summary>What each part of the kit did to each player, by their Place; null where that's nothing. See Kit for the parts and kinds.</summary>
+        public readonly int[][] Did = new int[Kit.Kinds * Kit.Parts][];
+        /// <summary>Damage to everything that isn't a hero, by part of the kit.</summary>
+        public readonly long[] Rest = new long[Kit.Parts];
+        /// <summary>For how long each enemy was held, by kind of control and Place, in thousandths of a second. Several enemies at once add up.</summary>
+        public readonly int[][] Held = new int[Kit.Control.Length][];
+        /// <summary>Damage from enemies and troopers in the fights this player died in.</summary>
+        public long Fatal;
+        public long To(int kind, int part, Player q) { var a = Did[kind * Kit.Parts + part]; return a == null || q.Place >= a.Length ? 0 : a[q.Place]; }
+        public long Sum(int kind, int part) { var a = Did[kind * Kit.Parts + part]; long t = 0; if (a != null) foreach (int v in a) t += v; return t; }
         public long Cur(int field) { return Snaps.Count == 0 ? 0 : Snaps[Snaps.Count - 1].V[field]; }
         /// <summary>Cumulative stat at a moment, interpolated between snapshots.</summary>
         public double At(int field, double t)
@@ -193,6 +205,8 @@ namespace DeadlockReport
         static long Held(long v) { return v < 0 ? 0 : Math.Min(v, 100000000); }
         /// <summary>A moment or a stretch of time in seconds, held to the longest match.</summary>
         static int Time(long v) { return v < 0 ? 0 : (int)Math.Min(v, Longest); }
+        /// <summary>The file has a bit for unlocking an ability and one more for each upgrade, above sixteen others.</summary>
+        static int Points(long v) { int n = -1; for (int bit = 0; bit < 4; bit++) if ((v >> (16 + bit) & 1) != 0) n = bit; return n; }
         static Match Read(byte[] data)
         {
             var body = new Msg(data).Sub(2);     // match_details is itself a message
@@ -222,7 +236,7 @@ namespace DeadlockReport
                     if (at != null && Math.Abs(at.F(1)) < 32000 && Math.Abs(at.F(2)) < 32000) { x.X = at.F(1); x.Y = at.F(2); }     // anything further out is damage
                     p.Deaths.Add(x);
                 }
-                foreach (var t in q.Subs(4, 2000)) p.Items.Add(new ItemBuy { T = Time(t.U(1)), Id = unchecked((int)t.U(2)), Sold = Time(t.U(4)) });
+                foreach (var t in q.Subs(4, 2000)) p.Items.Add(new ItemBuy { T = Time(t.U(1)), Id = unchecked((int)t.U(2)), Sold = Time(t.U(4)), Into = unchecked((int)t.U(6)), Points = Assets.IsItem(unchecked((int)t.U(2))) ? -1 : Points(t.U(7)) });
                 Msg last = null;
                 foreach (var s in q.Subs(5, 2000))
                 {
@@ -233,12 +247,13 @@ namespace DeadlockReport
                 if (last != null && named.Count > 0)
                 {
                     var a = new Aim(); int at; foreach (var s in last.Subs(41, 2000)) if (named.TryGetValue(s.U(3), out at)) a.V[at] = Held(s.U(2));
-                    if (a.V.Take(Aim.Unspent).Any(v => v > 0)) p.Aim = a; if (m.Mode == 1) p.UnspentMinutes = a.V[Aim.Unspent];
+                    if (a.V.Take(Aim.Unspent).Any(v => v > 0)) p.Aim = a; if (m.Mode == 1) { p.UnspentMinutes = a.V[Aim.Unspent]; p.UnspentPoints = a.V[Aim.UnspentPoints]; }
                 }
                 if (last != null && m.Mode == 1) foreach (var s in last.Subs(40)) { long k = s.U(1); if (k > 0 && k < p.Income.Length) p.Income[k] += Held(s.U(4)) + Held(s.U(5)); }
                 if (p.Team == 0 || p.Team == 1) m.Players.Add(p);          // 16 = spectator
             }
             if (m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
+            for (int k = 0; k < m.Players.Count; k++) m.Players[k].Place = k;
             foreach (var o in i.Subs(11, 1000)) m.Objectives.Add(new Objective { T = Time(o.U(2)), Id = (int)o.U(9), Team = (int)o.U(10) });
             foreach (var o in i.Subs(19, 1000)) m.MidBosses.Add(new MidBoss { Team = (int)o.U(2), T = Time(o.U(3)) });
             foreach (var r in i.Subs(33, 100)) m.Rounds.Add(new Round { Dur = Time(r.U(1)), Winner = (int)r.U(2) });
@@ -277,6 +292,13 @@ namespace DeadlockReport
             x[g] += v;
         }
 
+        /// <summary>Adds to one row of a table with a number for every player. Rows come out of the file's budget, and numbers are held to a range that adds up.</summary>
+        static void Add(int[][] table, int row, Player to, long v, Match m, Msg dm)
+        {
+            if (table[row] == null) { dm.Spend(m.Players.Count); table[row] = new int[m.Players.Count]; }
+            table[row][to.Place] = (int)Held(table[row][to.Place] + v);
+        }
+
         /// <summary>
         /// Reads who did what with which source. Each series is cumulative, so its last value is the match total.
         /// Damage, healing and the rest are kept by dealer; damage is also kept by target, to show what hit each player.
@@ -301,6 +323,7 @@ namespace DeadlockReport
                     if (idx < 0 || idx >= types.Count || idx >= names.Count) continue;
                     int t = types[idx]; string name = names[idx];
                     if (t < 0 || t > 7) continue;
+                    int part = p == null || t == Mx.Mitigated || t == Mx.CrowdControl ? -1 : Kit.Part(p.Hero, name);
                     foreach (var to in s.Subs(2))
                     {
                         int target = (int)to.U(1); var v = to.Nums(2);
@@ -319,8 +342,14 @@ namespace DeadlockReport
                                 for (int k = 0; k < len; k++) a[ns - len + k] += (uint)v[v.Count - len + k];
                             }
                         }
-                        Player q;
-                        if (p == null || !bySlot.TryGetValue(target, out q) || q.Team == p.Team) continue;
+                        Player q; if (part >= 0 && t == Mx.Damage && target == 0) p.Rest[part] += total;
+                        if (!bySlot.TryGetValue(target, out q)) continue;
+                        if (part >= 0 && t == Mx.Healing) Add(p.Did, Kit.Healed * Kit.Parts + part, q, total, m, dm); else if (part >= 0 && t == Mx.Regen) Add(p.Did, Kit.Regen * Kit.Parts + part, q, total, m, dm);
+                        if (t == Mx.Lethal && Array.IndexOf(Mx.Groups, name) < 0 && (p == null || p.Team != q.Team)) q.Fatal += total;
+                        if (p == null || q.Team == p.Team) continue;
+                        if (part >= 0 && t == Mx.Damage) Add(p.Did, Kit.Damage * Kit.Parts + part, q, total, m, dm); else if (part >= 0 && t == Mx.Lethal) Add(p.Did, Kit.Fatal * Kit.Parts + part, q, total, m, dm);
+                        else if (t == Mx.Mitigated) { int by = Kit.Part(q.Hero, name); if (by >= 0) Add(q.Did, Kit.Blocked * Kit.Parts + by, p, total, m, dm); }       // p's defences took it off what q's ability would have done
+                        else if (t == Mx.CrowdControl) { int kind = Kit.ControlOf(name); if (kind >= 0) Add(p.Held, kind, q, total, m, dm); }
                         int grp = Group(name);
                         if (t == Mx.Damage && grp >= 0)
                         {

@@ -29,6 +29,7 @@ namespace DeadlockReport
     {
         public const int Hero = 1, Npc = 2, Jungle = 3, Zip = 6;
         class Out { public int T, Killer, Dur; public double X, Y; }
+        class Line { public int From, Type, To, Start, End; public string Name; public long Total; }
         class Path { public double[] X, Y; public int[] Hp, Fight, Move; public readonly HashSet<int> Jumps = new HashSet<int>(); public readonly List<Out> Outs = new List<Out>(); public int End; public bool Missing; }
 
         public readonly int Mode, Side, Dur, Winner; public long Id = 1;
@@ -38,7 +39,8 @@ namespace DeadlockReport
         public readonly Dictionary<int, long> OddTeam = new Dictionary<int, long>();
         /// <summary>True for a file without the game's own counts of shots, parries and distances.</summary>
         public bool Uncounted;
-        readonly Dictionary<int, long> counts = new Dictionary<int, long>(), quits = new Dictionary<int, long>();
+        readonly Dictionary<int, long> counts = new Dictionary<int, long>(), quits = new Dictionary<int, long>(); readonly Dictionary<int, int> heroes = new Dictionary<int, int>();
+        readonly List<Line> lines = new List<Line>(); readonly List<long[]> buys = new List<long[]>();
         readonly Path[] ps; readonly List<int[]> objectives = new List<int[]>(), rounds = new List<int[]>();
 
         public Script(int mode, int side, int dur, int winner)
@@ -80,11 +82,47 @@ namespace DeadlockReport
         {
             long v; if (counts.TryGetValue(slot * 1000 + what, out v)) return v; if (what == Aim.Unspent) { int souls; return Mode == 1 && Unspent.TryGetValue(slot, out souls) ? souls * (long)Dur / 60 : 0; }
             if (what < Aim.Gun) return new long[] { 300 + 10 * slot, 90 + 5 * slot, 15 + slot, 400, 100 + 4 * slot, 1, 1, 40, 30, 20 }[what];
+            if (what == Aim.UnspentPoints) return 0;
             int row = (what - Aim.Gun) % 8, part = (what - Aim.Gun) / 8, foe = Team(slot) == 0 ? Side : 0; long all = part < 2 ? Hits(slot, Dur) * Side : Enumerable.Range(foe + 1, Side).Sum(q => Hits(q, Dur));
             return all * (part % 2 == 0 ? 2 : 1) * new[] { 20, 30, 20, 10, 10, 5, 3, 2 }[row] / 300;
         }
         /// <summary>The number a file gives a count. The game doesn't keep to an order either.</summary>
-        static int Tag(int what) { return what == Aim.Unspent ? 7 : 400 - 3 * what; }
+        static int Tag(int what) { return what == Aim.Unspent ? 7 : what == Aim.UnspentPoints ? 8 : 400 - 3 * what; }
+
+        /// <summary>Gives a player a hero. Otherwise everyone has another one.</summary>
+        public Script As(int slot, int hero) { heroes[slot] = hero; return this; }
+        public int HeroOf(int slot) { int h; return heroes.TryGetValue(slot, out h) ? h : new[] { 1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14 }[(slot - 1) % 12]; }
+        /// <summary>The file's name for one of a player's four abilities, 0 to 3, with something behind it for a part of it.</summary>
+        public string Of(int slot, int part, string end = "") { return Assets.Four(HeroOf(slot))[part].Class + end; }
+        /// <summary>What one source of a player did to another, growing evenly between two moments. From 0 is the game itself, and to 0 everything that isn't a hero.</summary>
+        public Script Did(int from, int type, string name, int to, long total, int start = 0, int end = 0) { lines.Add(new Line { From = from, Type = type, Name = name, To = to, Total = total, Start = start, End = end == 0 ? Dur : end }); return this; }
+        /// <summary>An ability unlocked (level 0) or upgraded.</summary>
+        public Script Point(int slot, int t, int part, int level) { return Buy(slot, t, Assets.Four(HeroOf(slot))[part].Id, 0, level); }
+        /// <summary>A purchase, with the ability it was put into if there is one. The game marks items like an unlocked ability.</summary>
+        public Script Buy(int slot, int t, int id, int into = 0, int level = 0, int sold = 0) { buys.Add(new long[] { slot, t, (uint)id, sold, (uint)into, 1 << (16 + level) | 5 }); return this; }
+
+        /// <summary>
+        /// Something ordinary for everybody to have done with what they have. Of the damage to each enemy, a third is from abilities (40, 30, 20 and
+        /// 10% of it), the rest from the gun, with a little melee; enemies take a fifth off the abilities. All of it adds up to the scoreboard.
+        /// </summary>
+        public Script Kits()
+        {
+            foreach (int slot in Enumerable.Range(1, 2 * Side))
+            {
+                int foe = Team(slot) == 0 ? Side + 1 : 1; bool known = Assets.Four(HeroOf(slot)) != null; Func<int, string> name = k => known ? Of(slot, k) : "ability_of_nobody_" + k;
+                for (int e = foe; e < foe + Side; e++)
+                {
+                    long all = Hits(slot, Dur), spirit = all / 3; long[] part = { spirit * 4 / 10, spirit * 3 / 10, spirit * 2 / 10, 0 }; part[3] = spirit - part.Sum(); long melee = (all - spirit) / 10;
+                    for (int k = 0; k < 4; k++) Did(slot, Mx.Damage, name(k), e, part[k]).Did(e, Mx.Mitigated, name(k), slot, part[k] / 4);
+                    Did(slot, Mx.Damage, "ability_melee_" + slot, e, melee).Did(slot, Mx.Damage, "citadel_weapon_" + slot, e, all - spirit - melee).Did(e, Mx.MitigatedBy, "Citadel_Graph_Mitigation_SpiritResist", slot, spirit / 4);
+                }
+                Did(slot, Mx.Damage, name(0), 0, 40 * slot).Did(slot, Mx.Damage, "citadel_weapon_" + slot, 0, 9000).Did(slot, Mx.Healing, name(1), slot, 300).Did(slot, Mx.Regen, name(2), slot, 50);
+                Did(slot, Mx.CrowdControl, "Citadel_Graph_CrowdControl_Stun", foe, 1000 * slot).Did(slot, Mx.CrowdControl, "Citadel_Graph_CrowdControl_Slow", foe, 20000);
+                foreach (var o in ps[slot].Outs) if (o.Killer > 0) Did(o.Killer, Mx.Lethal, Assets.Four(HeroOf(o.Killer)) == null ? "ability_of_nobody_0" : Of(o.Killer, 0), slot, 400).Did(o.Killer, Mx.Lethal, "citadel_weapon_" + o.Killer, slot, 600);
+                if (known) for (int k = 0; k < 4; k++) for (int n = Mode == 4 ? 1 : 0; n < 4; n++) if (30 + 40 * k + Dur * n / 5 < Dur) Point(slot, 30 + 40 * k + Dur * n / 5, k, n);
+            }
+            return this;
+        }
         /// <summary>The player's movement isn't in the file at all.</summary>
         public Script Lose(int slot) { ps[slot].Missing = true; return this; }
         public Script Fell(int t, int id, int team) { objectives.Add(new[] { t, id, team }); return this; }
@@ -112,25 +150,36 @@ namespace DeadlockReport
             {
                 var p = ps[slot]; int k = ps.Skip(1).Sum(q => q.Outs.Count(o => o.Killer == slot)), net = Dur * (9 + slot);
                 long side; if (!OddTeam.TryGetValue(slot, out side)) side = Team(slot);
-                var q1 = new Pb().U(1, 100 + slot).U(2, slot).U(6, side).U(8, k).U(9, p.Outs.Count).U(10, 2 + slot % 3).U(11, net).U(12, new[] { 1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14 }[(slot - 1) % 12]).U(13, 40 + slot).U(17, 1); long quit; if (quits.TryGetValue(slot, out quit)) q1.U(23, quit);
+                var q1 = new Pb().U(1, 100 + slot).U(2, slot).U(6, side).U(8, k).U(9, p.Outs.Count).U(10, 2 + slot % 3).U(11, net).U(12, HeroOf(slot)).U(13, 40 + slot).U(17, 1); long quit; if (quits.TryGetValue(slot, out quit)) q1.U(23, quit);
                 foreach (var o in p.Outs.OrderBy(z => z.T)) q1.Sub(3, new Pb().U(1, o.T).F(2, 4).U(9, o.Killer).Sub(10, new Pb().F(1, o.X).F(2, o.Y)).U(12, o.Dur));
+                foreach (var b in buys.Where(z => z[0] == slot).OrderBy(z => z[1])) q1.Sub(4, new Pb().U(1, b[1]).U(2, b[2]).U(4, b[3]).U(6, b[4]).U(7, b[5]));
                 foreach (int t in times)
                 {
                     var s = new Pb().U(1, t).U(St.Net, net * (long)t / Dur).U(St.Creeps, t / 20).U(St.Camps, t / 90).U(St.Damage, Hits(slot, t) * Side).U(St.Boss, t * 3).U(St.Healing, t * 2).U(St.Taken, t * 20).U(St.Hit, t).U(St.Miss, t).U(St.HeroHit, t / 2).U(St.Crit, t / 9);
                     if (Mode == 1) for (int g = 1; g <= 4; g++) s.Sub(40, new Pb().U(1, g).U(4, t * (long)g).U(5, t / 10));
-                    for (int c = 0; c < Aim.Names.Length; c++) if (Counted(slot, c) != 0 && (c == Aim.Unspent || !Uncounted)) s.Sub(41, new Pb().U(2, Counted(slot, c) * t / Dur).U(3, Tag(c))); s.Sub(41, new Pb().U(2, 12345).U(3, 900));
+                    for (int c = 0; c < Aim.Names.Length; c++) if (Counted(slot, c) != 0 && (c >= Aim.Unspent || !Uncounted)) s.Sub(41, new Pb().U(2, Counted(slot, c) * t / Dur).U(3, Tag(c))); s.Sub(41, new Pb().U(2, 12345).U(3, 900));
                     q1.Sub(5, s);
                 }
                 i.Sub(4, q1);
             }
             foreach (var o in objectives) i.Sub(11, new Pb().U(2, o[0]).U(9, o[1]).U(10, o[2]));
             var all = new Pb().F(2, 1).U(3, 16383).U(4, 16383); for (int slot = 1; slot <= 2 * Side; slot++) if (!ps[slot].Missing) all.Sub(5, Samples(slot)); i.Sub(12, all);
-            var dm = new Pb().Nums(2, times).Sub(3, new Pb().Nums(1, new[] { Mx.Damage, Mx.Damage }).Str(2, "Bullet").Str(2, "Ability"));
+            // every kind of number has a list of its sources, and the tables say which of them they are about
+            var kinds = lines.Select(z => new { z.Type, z.Name }).Distinct().ToList(); var list = new Pb().Nums(1, new[] { Mx.Damage, Mx.Damage }.Concat(kinds.Select(z => z.Type))).Str(2, "Bullet").Str(2, "Ability"); foreach (var z in kinds) list.Str(2, z.Name); var dm = new Pb().Nums(2, times).Sub(3, list);
+            Action<Pb, int> more = (d, from) =>
+            {
+                foreach (var g in lines.Where(z => z.From == from).GroupBy(z => new { z.Type, z.Name }))
+                {
+                    // running totals. A source that starts later has fewer numbers than there are times, and they belong to the last ones
+                    var s = new Pb().U(4, 2 + kinds.IndexOf(g.Key)); foreach (var l in g) s.Sub(2, new Pb().U(1, l.To).Nums(2, times.Select(t => t <= l.Start ? 0 : t >= l.End ? (int)l.Total : (int)(l.Total * (t - l.Start) / (l.End - l.Start))).SkipWhile((v, k) => v == 0 && k < times.Count - 1))); d.Sub(2, s);
+                }
+            };
+            if (lines.Any(z => z.From == 0)) { var d = new Pb().U(1, 0); more(d, 0); dm.Sub(1, d); }
             for (int slot = 1; slot <= 2 * Side; slot++)
             {
-                var d = new Pb().U(1, slot); for (int g = 0; g < 2; g++) { var s = new Pb().U(4, g); for (int n = 1; n <= Side; n++) { foe = Team(slot) == 0 ? Side + n : n; int share = g == 0 ? 2 : 1, who = slot; s.Sub(2, new Pb().U(1, foe).Nums(2, times.Select(t => (int)(Hits(who, t) * share / 3)))); } d.Sub(2, s); } dm.Sub(1, d);
+                var d = new Pb().U(1, slot); for (int g = 0; g < 2; g++) { var s = new Pb().U(4, g); for (int n = 1; n <= Side; n++) { foe = Team(slot) == 0 ? Side + n : n; int share = g == 0 ? 2 : 1, who = slot; s.Sub(2, new Pb().U(1, foe).Nums(2, times.Select(t => (int)(Hits(who, t) * share / 3)))); } d.Sub(2, s); } more(d, slot); dm.Sub(1, d);
             }
-            i.Sub(13, dm).Sub(15, new Pb().Str(1, "Something new").U(2, 900)); for (int c = 0; c < Aim.Names.Length; c++) if (c == Aim.Unspent ? Mode == 1 : !Uncounted) i.Sub(15, new Pb().Str(1, Aim.Names[c]).U(2, Tag(c)));
+            i.Sub(13, dm).Sub(15, new Pb().Str(1, "Something new").U(2, 900)); for (int c = 0; c < Aim.Names.Length; c++) if (c == Aim.Unspent ? Mode == 1 : c == Aim.UnspentPoints || !Uncounted) i.Sub(15, new Pb().Str(1, Aim.Names[c]).U(2, Tag(c)));
             foreach (var r in rounds) i.Sub(33, new Pb().U(1, r[0]).U(2, r[1]));
             return new Pb().Sub(2, new Pb().Sub(2, i)).Done();
         }

@@ -86,6 +86,8 @@ namespace DeadlockReport
                 case "numbers": return new[] { "You had more teammates than enemies near you for clearly more of your fighting time than the lobby.", "" };
                 case "advantage": return new[] { "While your team had more players up, you were at an enemy objective more than the lobby.", "" };
                 case "clean": return new[] { "At most one of your deaths came down to where or when you fought.", "" };
+                case "finisher": return new[] { "One of your abilities was worth more kills than any other in the match.", "" };
+                case "control": return new[] { "You held enemies with stuns, roots and the like for longer than anyone else in the lobby.", "" };
                 case "parry": return new[] { "At least three of your parries landed, and half or more of those you tried.", "" };
             }
             switch (key)
@@ -113,6 +115,8 @@ namespace DeadlockReport
                 case "deadobj": return new[] { "Your team lost objectives while you were waiting to respawn.", "Play safer when the enemy is close to an objective. Being alive is worth more than one more kill." };
                 case "unspent": return new[] { "You carried far more unspent souls than the lobby. That's items you owned but weren't using.", "Shop on every respawn and before any fight over an objective." };
                 case "parry": return new[] { "You tried at least six parries and one in five or fewer landed. After a miss you can't parry for a few seconds.", "Don't guess. Wait for the wind-up of a melee attack, and step back instead when you're not sure." };
+                case "resist": return new[] { "Enemies stopped clearly more of your ability damage than the lobby's, and nothing in your build took off spirit resist.", "Buy one item against spirit resist, and use your abilities on whoever stops the least of them. The Abilities tab shows who that is." };
+                case "points": return new[] { "Ability points waited to be spent for at least half as long again as the lobby's.", "Know which ability you upgrade next before the point comes in, and take it on the way to the next wave." };
                 case "quiet": return new[] { "For at least two minutes you did about half the lobby's hero damage or less.", "Rewatch that stretch. It is usually a long walk, a long farm or waiting on cooldowns." };
             }
             return new[] { "", "" };

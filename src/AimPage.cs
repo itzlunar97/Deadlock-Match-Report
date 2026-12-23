@@ -43,10 +43,15 @@ namespace DeadlockReport
         /// <summary>Six numbers in one row, on the match overview (with a way into the tab) and at the top of the tab itself.</summary>
         float AimStrip(SteamData s, Match m, Player p, float y, Action open)
         {
-            const float H = 128; var cells = AimCells(s, m, p); if (cells.All(c => c.Show == "–")) return y; float cw = (W - 2 * Pad) / 6f; Card(y, H);
-            Text("Aim & range", Pad + 16, y + 26, 15.5f, true, Theme.Ink); Text("How well your shots land, and how far away you fight", Pad + 28 + Width("Aim & range", 15.5f, true), y + 27, 12.5f, false, Theme.Dim, -1, 420);
-            if (open != null) Link("Full aim breakdown  →", W - Pad - 16, y + 26, open, "Open the Aim & range tab", 1); else Text("Lobby average below each number", W - Pad - 16, y + 27, 12, false, Theme.Dim, 1);
-            for (int i = 0; i < 6; i++)
+            var cells = AimCells(s, m, p); return cells.All(c => c.Show == "–") ? y : Strip("Aim & range", "How well your shots land, and how far away you fight", cells, y, open, "Full aim breakdown  →", "Open the Aim & range tab");
+        }
+        /// <summary>Numbers next to the lobby's average, in one row under a title. open: the tab they come from, when this isn't it, with the words of the link to it.</summary>
+        float Strip(string title, string about, List<AimCell> cells, float y, Action open, string link, string tip)
+        {
+            const float H = 128; float cw = (W - 2 * Pad) / (float)cells.Count; Card(y, H);
+            Text(title, Pad + 16, y + 26, 15.5f, true, Theme.Ink); Text(about, Pad + 28 + Width(title, 15.5f, true), y + 27, 12.5f, false, Theme.Dim, -1, 420);
+            if (open != null) Link(link, W - Pad - 16, y + 26, open, tip, 1); else Text("Lobby average below each number", W - Pad - 16, y + 27, 12, false, Theme.Dim, 1);
+            for (int i = 0; i < cells.Count; i++)
             {
                 var c = cells[i]; float x = Pad + i * cw, tx = x + 16; Color col = c.Tone > 0 ? Theme.Win : c.Tone < 0 ? Theme.Loss : Theme.Dim; bool mark = c.Tone != 0;
                 Text(c.Label, tx, y + 60, Fit(c.Label, 12, false, cw - 20), false, Theme.Dim); Text(c.Show, tx, y + 82, Fit(c.Show, 22, true, cw - 24), true, c.Show == "–" ? Theme.Dim : Theme.Ink);

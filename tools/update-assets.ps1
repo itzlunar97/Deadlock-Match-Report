@@ -1,5 +1,5 @@
-# Rebuilds assets\pack.zip (hero and item names, icons and hero portraits) and assets\app.ico.
-# Run this after a Deadlock patch adds heroes or items, then run build.ps1.
+# Rebuilds assets\pack.zip (names and icons of heroes, items and abilities, and hero portraits) and assets\app.ico.
+# Run this after a Deadlock patch adds or changes heroes, items or abilities, then run build.ps1.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Drawing, System.IO.Compression, System.IO.Compression.FileSystem, System.Net.Http
@@ -7,7 +7,7 @@ Add-Type -AssemblyName System.Drawing, System.IO.Compression, System.IO.Compress
 [Net.ServicePointManager]::DefaultConnectionLimit = 8
 $assets = Join-Path (Split-Path $PSScriptRoot) 'assets'
 $work = Join-Path ([IO.Path]::GetTempPath()) ("dmr-" + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Force "$work\h", "$work\i", "$work\p", $assets | Out-Null
+New-Item -ItemType Directory -Force "$work\h", "$work\i", "$work\a", "$work\p", $assets | Out-Null
 $http = New-Object Net.Http.HttpClient
 $api = 'https://api.deadlock-api.com/v1/assets'
 
@@ -39,9 +39,47 @@ public static class Portrait {
 }
 "@
 
+# Numbers as people write them, not "+80.0" or "13.3333", and units once: some are in the list twice
+function Get-Neat($t) {
+    $t = [regex]::Replace([regex]::Replace($t, '(\d)\.0+(?!\d)', '$1'), '(\.\d)\d{2,}', '$1')
+    [regex]::Replace([regex]::Replace($t, '(\d)(s|m|%)\2(?![a-z])', '$1$2'), '(\+1 (Ability )?Charge)s\b', '$1')
+}
+# A description as one plain line with $gap between its lines, or '' when a number in it was never filled in or it was never translated.
+# Pictures of keys leave a hole in it: "Hold Ability 4 or [picture] to delay"
+function Get-Plain($text, $gap) {
+    $t = [regex]::Replace([string]$text, '(?s)<svg.*?</svg>', "`a")
+    $t = [Net.WebUtility]::HtmlDecode([regex]::Replace([regex]::Replace($t, '<br\s*/?>|</?(p|li|ul)>', "`v"), '<[^>]+>', ''))
+    $t = [regex]::Replace([regex]::Replace($t, '\s+(or|with)\s+\a(?=\s+to\b)', ''), '\a|\([\s\a]*\)', '')
+    $t = [regex]::Replace([regex]::Replace($t, '([.,;:!?])\s*\v\s*', '$1 '), '\s*\v\s*', $gap)
+    $t = Get-Neat ([regex]::Replace([regex]::Replace($t, '\s+', ' '), '\s+([.,;:!?)])', '$1'))
+    $t = [regex]::Replace($t, '([.!?]):\s*', '$1 ')
+    # a sentence that began with such a picture makes no sense without it: "[picture] to give health to friendly heroes."
+    $t = [regex]::Replace([regex]::Replace($t, '([,.])(\s*,)+', '$1'), '(?<=[.!?] )[a-z][^.!?]*[.!?] ?', '').TrimStart(' ', ',', '.').TrimEnd(' ', ',')
+    if ($t -match '\{' -or $t.StartsWith('#')) { '' } else { $t }
+}
+# What an upgrade changes, from its numbers, for the upgrades without a text of their own: "-20s Cooldown, +200 Max Health"
+function Get-Bonus($a, $tier) {
+    $say = New-Object Collections.Generic.List[string]
+    if ($a['upgrades'] -and $a['upgrades'].Count -gt $tier) {
+        foreach ($b in @($a['upgrades'][$tier]['property_upgrades'])) {
+            if (-not $b -or $b['upgrade_type'] -or -not $a['properties'] -or -not $a['properties'].ContainsKey([string]$b['name'])) { continue }
+            $q = $a['properties'][[string]$b['name']]; $v = [string]$b['bonus']; $l = [string]$q['label']; if (-not $l -or -not $v -or $l.StartsWith('#')) { continue }
+            $unit = [string]$q['postfix']; if ($unit -and -not $v.EndsWith($unit) -and $v -match '\d$') { $v += $unit }
+            if ($v -notmatch '^[-+]') { $v = '+' + $v }
+            $say.Add("$v $l")
+        }
+    }
+    Get-Neat ($say -join ', ')
+}
+
 $names = New-Object Collections.Generic.List[string]
 $jobs = New-Object Collections.Generic.List[object]
+$four = @{}; $codes = @{}                                      # whose ability a class name is and which of the four, and each hero's own code
 foreach ($h in (Get-Json "$api/heroes")) {
+    if ($h['player_selectable'] -and $h['items']) {
+        foreach ($n in 1..4) { $c = [string]$h['items']["signature$n"]; if ($c) { $four[$c] = @($h['id'], $n) } }
+        $codes[([string]$h['class_name']).Replace('hero_', '')] = $h['id']
+    }
     $hue = if ($h['colors'] -and $h['colors']['style_hex']) { ([string]$h['colors']['style_hex']).TrimStart('#') } else { '' }
     $names.Add("h`t$($h['id'])`t$($h['name'])`t$hue")
     if ($h['player_selectable'] -and $h['images']['icon_image_small']) { $jobs.Add(@{ url = $h['images']['icon_image_small']; out = "$work\h\$($h['id']).png"; size = 128 }) }
@@ -53,6 +91,21 @@ foreach ($h in (Get-Json "$api/heroes")) {
     }
 }
 foreach ($i in (Get-Json "$api/items")) {
+    if ($i['type'] -eq 'ability') {
+        # the four of every hero, and moves a hero only has during the ultimate (slot 0), such as Silver's as a werewolf
+        $class = [string]$i['class_name']; $of = $four[$class]
+        if (-not $of -and $i['ability_type'] -eq 'signature' -and $i['start_trained'] -and $i['upgrades'] -and $i['name'] -ne $class) {
+            foreach ($c in $codes.Keys) { if ($class.Contains("_$($c)_")) { $of = @($codes[$c], 0) } }
+        }
+        if (-not $of) { continue }
+        $d = $i['description']; $text = ''; $tiers = @('', '', '')
+        if ($d) { $text = Get-Plain $d['desc'] '. '; if (-not $text) { $text = (Get-Plain $d['passive'] '. ') + ' ' + (Get-Plain $d['active'] '. ') } }
+        if (-not $text.Trim() -and $i['tooltip_details']) { $text = (@($i['tooltip_details']['info_sections']) | ForEach-Object { if ($_ -and $_['loc_string']) { Get-Plain $_['loc_string'] '. ' } }) -join ' ' }
+        foreach ($n in 0..2) { if ($d) { $tiers[$n] = Get-Plain $d["t$($n + 1)_desc"] ', ' }; if (-not $tiers[$n]) { $tiers[$n] = Get-Bonus $i $n } }
+        $names.Add((@('a', $i['id'], $i['name'], $class, $of[0], $of[1], $(if ($i['ability_type'] -eq 'ultimate') { 'ult' } else { '' }), $text.Trim()) + $tiers | ForEach-Object { ([string]$_).Replace("`t", ' ') }) -join "`t")
+        if ($i['image']) { $jobs.Add(@{ url = $i['image']; out = "$work\a\$($i['id']).png"; size = 64 }) }
+        continue
+    }
     if ($i['type'] -ne 'upgrade') { continue }
     # items that cut enemy healing; Cheat Death only penalises its own buyer
     $p = $i['properties']; $anti = ''

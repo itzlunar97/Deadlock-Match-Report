@@ -62,7 +62,22 @@ namespace DeadlockReport
         }
     }
 
-    /// <summary>Hero and item names and icons, embedded in the exe by build.ps1 from assets\pack.zip.</summary>
+    /// <summary>One of a hero's four abilities (Slot 1 to 4), or a move the hero only has during the ultimate (Slot 0), such as Silver's as a werewolf.</summary>
+    class AbilityInfo
+    {
+        public int Id, Hero, Slot; public string Name, Class = "", Desc = ""; public bool Ult;
+        /// <summary>What each of the three upgrades changes, or "" where the list doesn't say.</summary>
+        public readonly string[] Tiers = { "", "", "" };
+        /// <summary>From the ability list: a, id, name, class, hero, slot, "ult" or nothing, description, and the three upgrades. Null if it isn't one.</summary>
+        public static AbilityInfo Read(string[] c)
+        {
+            uint id, hero; int slot; if (c.Length < 7 || !uint.TryParse(c[1], out id) || !uint.TryParse(c[4], out hero) || !int.TryParse(c[5], out slot) || slot < 0 || slot > 4 || c[2] == "" || c[3] == "") return null;
+            var a = new AbilityInfo { Id = unchecked((int)id), Name = c[2], Class = c[3], Hero = unchecked((int)hero), Slot = slot, Ult = c[6] == "ult", Desc = c.Length > 7 ? c[7] : "" };
+            for (int i = 0; i < 3; i++) if (c.Length > 8 + i) a.Tiers[i] = c[8 + i]; return a;
+        }
+    }
+
+    /// <summary>Names and icons of heroes, items and abilities, embedded in the exe by build.ps1 from assets\pack.zip.</summary>
     static class Assets
     {
         static readonly Dictionary<int, string> heroes = new Dictionary<int, string>(), items = new Dictionary<int, string>();
@@ -86,7 +101,12 @@ namespace DeadlockReport
                     if (c.Length < 3) continue;
                     int id = unchecked((int)uint.Parse(c[1]));
                     if (c[0] == "h") { heroes[id] = c[2]; Color q; if (c.Length > 3 && Look.TryHex(c[3], out q)) hues[id] = q; }
-                    else
+                    else if (c[0] == "a")
+                    {
+                        var a = AbilityInfo.Read(c); if (a == null) continue; abilities[a.Id] = a; abilityByClass[a.Class] = a;
+                        AbilityInfo[] f; if (!four.TryGetValue(a.Hero, out f)) four[a.Hero] = f = new AbilityInfo[4]; if (a.Slot > 0) f[a.Slot - 1] = a;
+                    }
+                    else if (c[0] == "i")
                     {
                         items[id] = Readable(c[2]); slots[id] = c.Length > 3 ? c[3] : ""; if (c.Length > 4 && c[4] == "antiheal") antiHeal.Add(id);
                         var x = new ItemInfo { Id = id, Name = items[id], Slot = slots[id], AntiHeal = antiHeal.Contains(id) };
@@ -128,6 +148,16 @@ namespace DeadlockReport
         static readonly Dictionary<int, ItemInfo> info = new Dictionary<int, ItemInfo>();
         static readonly Dictionary<string, ItemInfo> byClass = new Dictionary<string, ItemInfo>(), byName = new Dictionary<string, ItemInfo>();
         public static ItemInfo ByName(string name) { ItemInfo x; return byName.TryGetValue(name, out x) ? x : null; }
+        static readonly Dictionary<int, AbilityInfo> abilities = new Dictionary<int, AbilityInfo>(); static readonly Dictionary<int, AbilityInfo[]> four = new Dictionary<int, AbilityInfo[]>();
+        static readonly Dictionary<string, AbilityInfo> abilityByClass = new Dictionary<string, AbilityInfo>();
+        public static IEnumerable<AbilityInfo> Abilities { get { return abilities.Values; } }
+        /// <summary>An ability by the number that upgrades and the match site use, or null.</summary>
+        public static AbilityInfo Ability(int id) { AbilityInfo a; return abilities.TryGetValue(id, out a) ? a : null; }
+        public static AbilityInfo AbilityByClass(string cls) { AbilityInfo a; return cls != null && abilityByClass.TryGetValue(cls, out a) ? a : null; }
+        /// <summary>A hero's four abilities in the game's order, or null for a hero that isn't in the list yet. One of them can be missing too.</summary>
+        public static AbilityInfo[] Four(int hero) { AbilityInfo[] f; return four.TryGetValue(hero, out f) ? f : null; }
+        /// <summary>A white picture on a clear background, or null.</summary>
+        public static Image AbilityIcon(int id) { return Icon("a/" + (uint)id + ".png"); }
         /// <summary>Shop data for an item, or null for ability upgrades and unknown ids.</summary>
         public static ItemInfo Info(int id) { ItemInfo x; return info.TryGetValue(id, out x) ? x : null; }
         public static ItemInfo ByClass(string cls) { ItemInfo x; return cls != null && byClass.TryGetValue(cls, out x) ? x : null; }

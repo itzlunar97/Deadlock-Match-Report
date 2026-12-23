@@ -18,8 +18,8 @@ namespace DeadlockReport
     {
         public const int W = 1000;
         const int Pad = 24;
-        public static readonly string[] TabNames = { "Overview", "Scoreboard", "Tips", "Macro", "Aim & range", "Build & items", "Timeline" };
-        public const int TipsTab = 2, MacroTab = 3, AimTab = 4, BuildTab = 5, TimelineTab = 6;
+        public static readonly string[] TabNames = { "Overview", "Scoreboard", "Tips", "Macro", "Aim & range", "Abilities", "Build & items", "Timeline" };
+        public const int TipsTab = 2, MacroTab = 3, AimTab = 4, SkillTab = 5, BuildTab = 6, TimelineTab = 7;
         readonly Graphics g;
         public readonly List<Hit> Hits = new List<Hit>();
         /// <summary>Set when drawing a picture to share: leaves out tabs and hover hints, which mean nothing there.</summary>
@@ -189,6 +189,7 @@ namespace DeadlockReport
                 else if (tab == TipsTab) y = TipCards(m, p, y, 12, null, Watcher(m, p, Still ? null : setTab));
                 else if (tab == MacroTab) y = MacroPage(s, m, p, y, pick, Still ? null : (Action)(() => setTab(MacroTab)));
                 else if (tab == AimTab) y = AimPage(s, m, p, y, pick);
+                else if (tab == SkillTab) y = AbilityPage(s, m, p, y, pick);
                 else if (tab == TimelineTab) y = Timeline(s, m, p, y, TopWatcher(m, p, Still ? null : setTab));
                 else
                 {
@@ -215,6 +216,7 @@ namespace DeadlockReport
                 else if (k == "tips") y = TipCards(m, p, y, 4, null);
                 else if (k == "macro") y = MacroStrip(m, p, y, look.Shows("tips") ? 4 : 0, null);
                 else if (k == "chart") y = Chart(m, p, y);
+                else if (k == "abilities") y = AbilityPeek(s, m, p, y, null);
                 else if (k == "build") y = Build(p, y, pick != null);
                 else if (k == "impact") { var r = Items.For(s, m, p); if (r.Items.Count > 0) y = BuildFit(r, y); }     // the item cards would make the picture too tall to read in Discord
                 if (y > was) y += Theme.Gap;
@@ -326,6 +328,7 @@ namespace DeadlockReport
             y = TipCards(m, p, y, 2, to(TipsTab), Watcher(m, p, go)) + Theme.Gap;
             if (p.Macro != null) y = MacroStrip(m, p, y, 2, to(MacroTab)) + Theme.Gap;
             float ap = AimStrip(s, m, p, y, to(AimTab)); if (ap > y) y = ap + Theme.Gap;
+            float kp = AbilityPeek(s, m, p, y, to(SkillTab)); if (kp > y) y = kp + Theme.Gap;
             float bp = BuildPeek(s, m, p, y, to(BuildTab));
             if (bp > y) y = bp + Theme.Gap;
             return Glance(s, m, p, me, y, pick);
@@ -1061,6 +1064,7 @@ namespace DeadlockReport
             y = HighHome(s, ms, y, changed != null);
             float mh = MacroHome(ms, ps, y); if (mh > y) y = mh + Theme.Gap;
             float ah = AimHome(ms, ps, y, ""); if (ah > y) y = ah + Theme.Gap;
+            var skills = Skills.Record(ms, ps).Where(x => x.Damage > 0 && (x.Games >= 2 || n < 3)).OrderByDescending(x => x.Kills).Take(6).ToList(); float sk = SkillTable(skills, "Your best abilities", "By what they were worth in kills; average per match", "", true, y); if (sk > y) y = sk + Theme.Gap;
             y = Tables(ms, ps, y) + Theme.Gap;
             float it = ItemTable(s, ms, y);
             if (it > y) y = it + Theme.Gap;
@@ -1471,6 +1475,10 @@ namespace DeadlockReport
                 case "gap-deaths": return "Room to grow: staying alive";
                 case "gap-objectives": return "Room to grow: objective damage";
                 case "deadobj": return "Dead when objectives fell";
+                case "finisher": return "An ability that decided fights";
+                case "control": return "Holding enemies in place";
+                case "resist": return "Abilities into resist";
+                case "points": return "Ability points left waiting";
                 case "parry": return good ? "Well-timed parries" : "Parries that missed";
             }
             return key;

@@ -173,6 +173,8 @@ namespace DeadlockReport
             D("Best kill participation", Analysis.Help("kp"), Analysis.Pct, (m, p) => Math.Round(Analysis.KillPart(m, p), 2)),
             D("Most healing", Analysis.Help("healing"), Analysis.N, (m, p) => p.Cur(St.Healing)),
             D("Most ally healing", Analysis.Help("allyheal"), Analysis.N, (m, p) => Analysis.Support(p)),
+            D("Most damage with one ability", "To heroes, in one match.", Analysis.N, (m, p) => Enumerable.Range(0, 4).Max(k => p.Sum(Kit.Damage, k))),
+            D("Longest hold on enemies", "Seconds of stuns, roots and other control on enemies in one match. Several enemies at once add up.", v => v.ToString("0") + " s", (m, p) => Skills.Holding(p, false)),
             D("Best headshot rate", "Headshots among your hits on heroes, in matches with at least 50 hits.", Analysis.Pct, (m, p) => p.Cur(St.HeroHit) < 50 ? 0 : Math.Round(Aim.Heads(p), 2)),
             D("Most parries landed", null, Whole, (m, p) => p.Aim == null ? 0 : p.Aim.V[Aim.Parried]),
             D("Most souls / min", Analysis.Help("spm"), Analysis.N, (m, p) => p.Net * 60.0 / m.Dur, true),

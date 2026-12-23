@@ -10,14 +10,14 @@ namespace DeadlockReport
     /// <summary>Patterns over several matches: what counts as one, and how often it could have come up.</summary>
     static class Patterns
     {
-        static readonly string[] standard = { "lane", "creeps", "camps", "souls", "deathloss", "unspent" }, moves = { "numbers", "regroup", "lostfight", "alone", "hurt", "firstdown", "late", "advantage", "deadobj", "unspent", "clean" };
+        static readonly string[] standard = { "lane", "creeps", "camps", "souls", "deathloss", "unspent", "points" }, moves = { "numbers", "regroup", "lostfight", "alone", "hurt", "firstdown", "late", "advantage", "deadobj", "unspent", "clean" }, skills = { "finisher", "control", "resist" };
         /// <summary>
         /// Lane and farm patterns can only come up in Standard, so they are counted against those matches alone. Macro patterns need a
-        /// file that says where everyone was, and parries one that counts them.
+        /// file that says where everyone was, parries one that counts them, and abilities one that says which of them did what.
         /// </summary>
         public static bool Counts(string key, Match m)
         {
-            if (standard.Contains(key) && m.Mode != 1 || key == "late" && !m.Brawl || key == "parry" && m.Players.All(p => p.Aim == null)) return false;
+            if (standard.Contains(key) && m.Mode != 1 || key == "late" && !m.Brawl || key == "parry" && m.Players.All(p => p.Aim == null) || skills.Contains(key) && !Skills.Known(m)) return false;
             return !moves.Contains(key) || key == "deadobj" && m.Mode == 1 || m.Players.All(p => p.Macro != null);
         }
 

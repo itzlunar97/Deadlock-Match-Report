@@ -28,6 +28,7 @@ namespace DeadlockReport
             y = HeroHabits(r, false, y, open, changed); y = HeroHabits(r, true, y, open, changed);
             y = HeroMoments(r, y) + Theme.Gap;
             float ah = AimHome(r.Ms, r.Ps, y, " on " + r.Name); if (ah > y) y = ah + Theme.Gap;
+            var skills = Skills.Record(r.Ms, r.Ps); float sk = SkillTable(skills, "Your abilities on " + r.Name, "Average per match", Skills.Read(skills, r.Games), false, y); if (sk > y) y = sk + Theme.Gap;
             float b = HeroBuild(s, r, y); if (b > y) y = b + Theme.Gap;
             y = FoePanels(s, r.Ms, y, "on " + r.Name) + Theme.Gap;
             y = HeroMatches(r, y, open) + Theme.Gap;
@@ -85,14 +86,18 @@ namespace DeadlockReport
 
         float HeroShort(HeroReport r, float y)
         {
+            float end = InShort(r.Lines, y), pw = Pill(r.Trust, W - Pad - 16, y + 26, r.Games < 8 ? Theme.Award : Theme.Accent, 11.5f, 1); Hot(W - Pad - 16 - pw, y + 10, pw, 26, r.TrustHelp, null); return end;
+        }
+        /// <summary>A page's main points: what each is about, and a sentence. The mark says whether it's good news.</summary>
+        float InShort(List<HeroLine> lines, float y)
+        {
             const float lx = Pad + 40, tx = Pad + 190, px = 13.5f; float tw = W - Pad - 20 - tx;
-            var hs = r.Lines.Select(l => Math.Max(20, Tall(l.Text, tw, px)) + 12).ToList(); float h = 46 + 12 + hs.Sum() + 4;
+            var hs = lines.Select(l => Math.Max(20, Tall(l.Text, tw, px)) + 12).ToList(); float h = 46 + 12 + hs.Sum() + 4;
             Card(y, h); Header(Pad, y, W - 2 * Pad, "In short");
-            float pw = Pill(r.Trust, W - Pad - 16, y + 26, r.Games < 8 ? Theme.Award : Theme.Accent, 11.5f, 1); Hot(W - Pad - 16 - pw, y + 10, pw, 26, r.TrustHelp, null);
             float ry = y + 58;
-            for (int i = 0; i < r.Lines.Count; i++)
+            for (int i = 0; i < lines.Count; i++)
             {
-                var l = r.Lines[i]; float mid = ry + 7;
+                var l = lines[i]; float mid = ry + 7;
                 if (l.Tone == 0) Box(Pad + 19, mid - 4, 8, 8, 4, Theme.Accent); else Tri(Pad + 17, mid, 12, l.Tone > 0, l.Tone > 0 ? Theme.Win : Theme.Award);
                 Text(l.Label, lx, mid + 1.5f, Fit(l.Label, 13.5f, true, 140), true, Theme.Ink); Wrapped(l.Text, tx, ry, tw, px, Theme.Soft); ry += hs[i];
             }

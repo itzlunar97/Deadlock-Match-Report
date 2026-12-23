@@ -53,7 +53,7 @@ namespace DeadlockReport
             string dir = Path.Combine(Path.GetTempPath(), "dmr-odd-" + Guid.NewGuid().ToString("N")); var rnd = new Random(11); int read = 0, no = 0; string broke = "";
             try
             {
-                foreach (var plain in new[] { Script.Small(4, 3).Bytes(), Script.Small(1, 2).Bytes() }) for (int k = 0; k < 150; k++)
+                foreach (var plain in new[] { Script.Small(4, 3).Bytes(), Script.Small(1, 2).Bytes(), Script.Small(4, 2).Kits().Bytes(), Script.Small(1, 1).Kits().Bytes() }) for (int k = 0; k < 150; k++)
                 {
                     var d = (byte[])plain.Clone(); for (int j = 0; j < 4; j++) d[rnd.Next(k % 2 == 0 ? 300 : d.Length)] = (byte)rnd.Next(256);
                     try
@@ -108,12 +108,20 @@ namespace DeadlockReport
             {
                 var p = new Pb().U(1, 100 + s).U(2, s).U(6, s <= 6 ? 0 : 1).U(8, at(0, 3)).U(9, at(0, 2)).U(10, at(0, 4)).U(11, at(0, 9000)).U(12, s).U(13, at(0, 20)).U(14, at(0, 1)).U(17, 1);
                 p.Sub(3, new Pb().U(1, at(1, 200)).F(2, part != 1 ? 4 : v < 0 ? double.NaN : double.PositiveInfinity).U(9, s <= 6 ? 7 : 1).Sub(10, new Pb().F(1, 500).F(2, 500)).U(12, at(1, 20))).Sub(4, new Pb().U(1, at(1, 100)).U(2, 1).U(4, at(1, 0)));
+                var kit = Assets.Four(s); if (kit != null) for (int k = 0; k < 4; k++) p.Sub(4, new Pb().U(1, at(1, 50 + 60 * k)).U(2, (uint)kit[k].Id).U(7, at(0, 1 << (16 + k))));
                 foreach (int t in new[] { 180, 360, 600 }) { var n = new Pb().U(1, at(2, t)); foreach (int f in new[] { 2, 11, 17, 18, 19, 21, 23, 25, 28, 32, 33, 36, 37, 45, 46 }) n.U(f, at(3, t * f)); p.Sub(5, n.Sub(40, new Pb().U(1, 1).U(4, at(3, 50)).U(5, at(3, 5)))); }
                 i.Sub(4, p);
             }
             i.Sub(11, new Pb().U(2, at(1, 300)).U(9, 1)).Sub(19, new Pb().U(3, at(1, 300))); if (mode == 4) i.Sub(33, new Pb().U(1, at(1, 200)));
-            var by = new Pb().U(1, 1).Sub(2, new Pb().Sub(2, new Pb().U(1, 7).Nums(2, new[] { 5, 50, part == 3 ? -1 : 500 })));      // read as unsigned, so -1 is the largest there is
-            i.Sub(13, new Pb().Nums(2, part == 2 ? new[] { int.MinValue, -1, int.MaxValue } : new[] { 180, 360, 600 }).Sub(1, by).Sub(3, new Pb().Nums(1, new[] { 0 }).Str(2, "Bullet")));
+            // everybody's second ability in every kind of number there is; read as unsigned, so -1 is the largest one
+            var kinds = new List<int> { Mx.Damage }; var list = new Pb().Str(2, "Bullet"); var dm = new Pb().Nums(2, part == 2 ? new[] { int.MinValue, -1, int.MaxValue } : new[] { 180, 360, 600 });
+            for (int s = 1; s <= 12; s++)
+            {
+                var d = new Pb().U(1, s); int foe = s <= 6 ? 7 : 1; string mine = Assets.Four(s) == null ? "ability_x" : Assets.Four(s)[1].Class, theirs = Assets.Four(foe)[1].Class; Action<int, string, int> did = (kind, name, to) => { kinds.Add(kind); list.Str(2, name); d.Sub(2, new Pb().U(4, kinds.Count - 1).Sub(2, new Pb().U(1, to).Nums(2, new[] { 5, 50, part == 3 ? -1 : 500 }))); };
+                d.Sub(2, new Pb().Sub(2, new Pb().U(1, foe).Nums(2, new[] { 5, 50, part == 3 ? -1 : 500 }))); foreach (int kind in new[] { Mx.Damage, Mx.Healing, Mx.HealPrevented, Mx.Lethal, Mx.Regen, Mx.MitigatedBy }) did(kind, mine, kind == Mx.Healing || kind == Mx.Regen ? s : foe);
+                did(Mx.Damage, mine, 0); did(Mx.Mitigated, theirs, foe); did(Mx.CrowdControl, Stun, foe); did(Mx.CrowdControl, Slowed, foe); dm.Sub(1, d);
+            }
+            i.Sub(13, dm.Sub(3, list.Nums(1, kinds)));
             return new Pb().Sub(2, new Pb().Sub(2, i)).Done();
         }
 

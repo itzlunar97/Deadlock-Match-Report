@@ -79,8 +79,8 @@ namespace DeadlockReport
         static int Main(string[] a)
         {
             Program.Demo = Environment.GetEnvironmentVariable("DMR_DEMO") == "1";     // anonymised images for the README
-            string part = Environment.GetEnvironmentVariable("DMR_PART") ?? ""; if (part.Contains(" ")) { var q = part.Split(' ', '/'); part = q[0]; turn = int.Parse(q[1]) - 1; turns = int.Parse(q[2]); } bool made = part == "" || part == "made", macro = part == "" || part == "macro", safe = part == "" || part == "safety", saves = part == "" || part == "saved", text = part == "" || part == "text";
-            if (made) Handmade(a); if (macro) { Movement(); Coaching(); MacroPages(a.Length > 1 ? a[1] : null); Maps(); } if (safe) Safety();
+            string part = Environment.GetEnvironmentVariable("DMR_PART") ?? ""; if (part.Contains(" ")) { var q = part.Split(' ', '/'); part = q[0]; turn = int.Parse(q[1]) - 1; turns = int.Parse(q[2]); } bool made = part == "" || part == "made", macro = part == "" || part == "macro", safe = part == "" || part == "safety", kit = part == "" || part == "abilities", saves = part == "" || part == "saved", text = part == "" || part == "text";
+            if (made) Handmade(a); if (macro) { Movement(); Coaching(); MacroPages(a.Length > 1 ? a[1] : null); Maps(); } if (safe) Safety(); if (kit) Abilities();
             if (saves || text) Saved(a, saves, text);
             Console.WriteLine("\n" + passed + " passed, " + failed + " failed");
             return failed == 0 ? 0 : 1;
@@ -312,7 +312,7 @@ namespace DeadlockReport
             var mixed = make(6, false, true); foreach (var m in mixed.Take(2)) { m.Mode = 1; m.Dur = 900; m.Players[0].Net = 1000; foreach (var p in m.Players.Skip(1)) p.Net = 9000; }
             var std = HeroReport.For(s, mixed, 1).Habits.First(h => h.Key == "souls"); Ok(std.Games == 2 && std.Of == 2 && std.Where == "Standard games" && std.OtherW == 0, "farm patterns are counted against Standard games only");
             Ok(HeroReport.For(s, mixed, 1).Stats.All(x => !x.Name.StartsWith("Souls")) && HeroReport.For(s, mixed.Take(2).ToList(), 1).Stats.Any(x => x.Name.StartsWith("Souls")), "income is only shown for Standard games");
-            foreach (string k in new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "lane", "creeps", "camps", "souls", "deathloss", "alone", "deadobj", "quiet" })
+            foreach (string k in new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "lane", "creeps", "camps", "souls", "deathloss", "alone", "deadobj", "quiet", "resist", "points" })
                 Ok(HeroReport.Advice(k, false).All(t => t.Length > 10) && Canvas.Label(k, false) != k, k + " is explained with something to try");
             var st = new OverviewState(); var hits = new List<Hit>(); int redraws = 0;
             using (Canvas.ToBitmap(1, c => c.Overview(s, st, () => redraws++, q => { }), hits)) { }
@@ -436,7 +436,7 @@ namespace DeadlockReport
             Ok(Look.Decode("DMR1;text=2").Size == 2 && Look.Decode("DMR1;text=EDEFF3").Size == 1 && Hex(Look.Decode("DMR1;text=EDEFF3;size=0")) == "EDEFF3 0" && Hex(Look.Decode("DMR1;text=EDEFF3;text=0")) == "EDEFF3 0", "text size and text color don't get mixed up");
             for (int i = 0; i < 3; i++) { x.Size = i; Ok(Look.Decode(x.Encode()).Size == i && Look.Decode(x.Encode()).C[2] == x.C[2], "text size " + i + " survives"); }
             Ok(Look.Sized("DMR1;text=1") && Look.Sized("DMR1;size=1") && !Look.Sized("DMR1;text=EDEFF3") && !Look.Sized("DMR1;bg=000000"), "a code from before 1.3 has no text size");
-            Ok(string.Join(",", Look.Decode("DMR1;order=tips,summary,foes,mates,impact,build,chart").Order.ToArray()) == "highlights,tips,macro,summary,everyone,foes,mates,impact,build,chart", "a section that is new goes behind the one it belongs to: " + string.Join(",", Look.Decode("DMR1;order=tips,summary,foes,mates,impact,build,chart").Order.ToArray()));
+            Ok(string.Join(",", Look.Decode("DMR1;order=tips,summary,foes,mates,impact,build,chart").Order.ToArray()) == "highlights,tips,macro,summary,everyone,foes,mates,impact,build,chart,abilities", "a section that is new goes behind the one it belongs to: " + string.Join(",", Look.Decode("DMR1;order=tips,summary,foes,mates,impact,build,chart").Order.ToArray()));
             foreach (var bad in new[] { null, "", "hello", "dmr1;bg=000000" }) Ok(Look.Decode(bad) == null, "rejects non-code");
             Ok(Look.Decode("DMR1;bg=zzz;density=9;order=chart,chart,nope;hide=x;font=Nope;;=;a").Encode() == Look.Decode("DMR1;order=chart").Encode(), "damaged code keeps defaults");
             Ok(Look.Decode("DMR1;order=chart").Order.Count == Look.SectionKeys.Length, "missing sections are added back");

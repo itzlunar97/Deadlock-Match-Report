@@ -12,8 +12,8 @@ namespace DeadlockReport
         public const string Tag = "DMR1";
         public static readonly string[] ColorKeys = { "bg", "panel", "text", "muted", "accent", "compare", "win", "loss", "award" };
         public static readonly string[] ColorNames = { "Background", "Panels", "Text", "Secondary text", "Accent", "Comparison line", "Win", "Loss", "Tips and awards" };
-        public static readonly string[] SectionKeys = { "highlights", "mates", "foes", "summary", "everyone", "tips", "macro", "chart", "build", "impact" };
-        public static readonly string[] SectionNames = { "Highlights", "Your team", "Enemy team", "Player summary", "Against everyone", "Tips", "Macro", "Chart", "Item build", "Build verdict" };
+        public static readonly string[] SectionKeys = { "highlights", "mates", "foes", "summary", "everyone", "tips", "macro", "chart", "abilities", "build", "impact" };
+        public static readonly string[] SectionNames = { "Highlights", "Your team", "Enemy team", "Player summary", "Against everyone", "Tips", "Macro", "Chart", "Abilities", "Item build", "Build verdict" };
         public static readonly string[] ColumnKeys = { "impact", "kda", "kp", "souls", "spm", "lh", "damage", "objective", "allyheal", "selfheal", "taken" };
         public static readonly string[] ColumnNames = { "Impact", "K / D / A", "Kill part.", "Souls", "Souls / min", "Last hits", "Damage", "Objective", "Ally heal", "Self heal", "Taken" };
         static readonly string[] fontChoices = { Faces.Own, "Segoe UI", "Bahnschrift", "Trebuchet MS", "Verdana", "Georgia", "Cascadia Mono", "Consolas" };
