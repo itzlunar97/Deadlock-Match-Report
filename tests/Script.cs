@@ -36,6 +36,9 @@ namespace DeadlockReport
         public readonly Dictionary<int, int> Unspent = new Dictionary<int, int>();
         /// <summary>Team numbers that make no sense, as in a damaged file, by slot.</summary>
         public readonly Dictionary<int, long> OddTeam = new Dictionary<int, long>();
+        /// <summary>True for a file without the game's own counts of shots, parries and distances.</summary>
+        public bool Uncounted;
+        readonly Dictionary<int, long> counts = new Dictionary<int, long>(), quits = new Dictionary<int, long>();
         readonly Path[] ps; readonly List<int[]> objectives = new List<int[]>(), rounds = new List<int[]>();
 
         public Script(int mode, int side, int dur, int winner)
@@ -68,6 +71,20 @@ namespace DeadlockReport
         public Script Where(int slot, double x, double y) { var o = ps[slot].Outs.Last(); o.X = x; o.Y = y; return this; }
         /// <summary>The player's recording stops early, as it does when someone leaves.</summary>
         public Script Leave(int slot, int t) { ps[slot].End = t; return this; }
+        /// <summary>The player leaves the match: the recording stops, and the file says when.</summary>
+        public Script Quit(int slot, long t) { quits[slot] = t; ps[slot].End = (int)Math.Max(0, Math.Min(Dur, t)); return this; }
+        /// <summary>Sets one of the game's own counts for a player, by its place in Aim.V.</summary>
+        public Script Count(int slot, int what, long v) { counts[slot * 1000 + what] = v; return this; }
+        /// <summary>What the file says for a count: what the test set, or something ordinary.</summary>
+        public long Counted(int slot, int what)
+        {
+            long v; if (counts.TryGetValue(slot * 1000 + what, out v)) return v; if (what == Aim.Unspent) { int souls; return Mode == 1 && Unspent.TryGetValue(slot, out souls) ? souls * (long)Dur / 60 : 0; }
+            if (what < Aim.Gun) return new long[] { 300 + 10 * slot, 90 + 5 * slot, 15 + slot, 400, 100 + 4 * slot, 1, 1, 40, 30, 20 }[what];
+            int row = (what - Aim.Gun) % 8, part = (what - Aim.Gun) / 8, foe = Team(slot) == 0 ? Side : 0; long all = part < 2 ? Hits(slot, Dur) * Side : Enumerable.Range(foe + 1, Side).Sum(q => Hits(q, Dur));
+            return all * (part % 2 == 0 ? 2 : 1) * new[] { 20, 30, 20, 10, 10, 5, 3, 2 }[row] / 300;
+        }
+        /// <summary>The number a file gives a count. The game doesn't keep to an order either.</summary>
+        static int Tag(int what) { return what == Aim.Unspent ? 7 : 400 - 3 * what; }
         /// <summary>The player's movement isn't in the file at all.</summary>
         public Script Lose(int slot) { ps[slot].Missing = true; return this; }
         public Script Fell(int t, int id, int team) { objectives.Add(new[] { t, id, team }); return this; }
@@ -95,13 +112,13 @@ namespace DeadlockReport
             {
                 var p = ps[slot]; int k = ps.Skip(1).Sum(q => q.Outs.Count(o => o.Killer == slot)), net = Dur * (9 + slot);
                 long side; if (!OddTeam.TryGetValue(slot, out side)) side = Team(slot);
-                var q1 = new Pb().U(1, 100 + slot).U(2, slot).U(6, side).U(8, k).U(9, p.Outs.Count).U(10, 2 + slot % 3).U(11, net).U(12, new[] { 1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14 }[(slot - 1) % 12]).U(13, 40 + slot).U(17, 1);
+                var q1 = new Pb().U(1, 100 + slot).U(2, slot).U(6, side).U(8, k).U(9, p.Outs.Count).U(10, 2 + slot % 3).U(11, net).U(12, new[] { 1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14 }[(slot - 1) % 12]).U(13, 40 + slot).U(17, 1); long quit; if (quits.TryGetValue(slot, out quit)) q1.U(23, quit);
                 foreach (var o in p.Outs.OrderBy(z => z.T)) q1.Sub(3, new Pb().U(1, o.T).F(2, 4).U(9, o.Killer).Sub(10, new Pb().F(1, o.X).F(2, o.Y)).U(12, o.Dur));
                 foreach (int t in times)
                 {
                     var s = new Pb().U(1, t).U(St.Net, net * (long)t / Dur).U(St.Creeps, t / 20).U(St.Camps, t / 90).U(St.Damage, Hits(slot, t) * Side).U(St.Boss, t * 3).U(St.Healing, t * 2).U(St.Taken, t * 20).U(St.Hit, t).U(St.Miss, t).U(St.HeroHit, t / 2).U(St.Crit, t / 9);
                     if (Mode == 1) for (int g = 1; g <= 4; g++) s.Sub(40, new Pb().U(1, g).U(4, t * (long)g).U(5, t / 10));
-                    int souls; if (Mode == 1 && Unspent.TryGetValue(slot, out souls)) s.Sub(41, new Pb().U(2, souls * (long)t / 60).U(3, 7));
+                    for (int c = 0; c < Aim.Names.Length; c++) if (Counted(slot, c) != 0 && (c == Aim.Unspent || !Uncounted)) s.Sub(41, new Pb().U(2, Counted(slot, c) * t / Dur).U(3, Tag(c))); s.Sub(41, new Pb().U(2, 12345).U(3, 900));
                     q1.Sub(5, s);
                 }
                 i.Sub(4, q1);
@@ -113,7 +130,7 @@ namespace DeadlockReport
             {
                 var d = new Pb().U(1, slot); for (int g = 0; g < 2; g++) { var s = new Pb().U(4, g); for (int n = 1; n <= Side; n++) { foe = Team(slot) == 0 ? Side + n : n; int share = g == 0 ? 2 : 1, who = slot; s.Sub(2, new Pb().U(1, foe).Nums(2, times.Select(t => (int)(Hits(who, t) * share / 3)))); } d.Sub(2, s); } dm.Sub(1, d);
             }
-            i.Sub(13, dm); if (Mode == 1) i.Sub(15, new Pb().Str(1, "Unspent Gold Minutes").U(2, 7));
+            i.Sub(13, dm).Sub(15, new Pb().Str(1, "Something new").U(2, 900)); for (int c = 0; c < Aim.Names.Length; c++) if (c == Aim.Unspent ? Mode == 1 : !Uncounted) i.Sub(15, new Pb().Str(1, Aim.Names[c]).U(2, Tag(c)));
             foreach (var r in rounds) i.Sub(33, new Pb().U(1, r[0]).U(2, r[1]));
             return new Pb().Sub(2, new Pb().Sub(2, i)).Done();
         }

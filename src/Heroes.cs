@@ -10,7 +10,10 @@ namespace DeadlockReport
         public string Name, Means, Phrase, Topic, Unit; public bool Lower; public Func<double, string> Fmt;
         public double Mine, Lobby, Theirs = -1, Wins = -1, Losses = -1;      // Theirs is relative to their own lobbies; -1 = not enough games
         public double Rel { get { return Lobby <= 0 ? 1 : Mine / Lobby; } }
-        /// <summary>1 a strength, -1 to work on, 2 low or high for the lobby but usual for this hero, 0 around average, 3 down to your items, -2 too few games to say.</summary>
+        /// <summary>Follows from the hero's gun or size, so it is judged against other people on the hero, each next to their own lobby.</summary>
+        public bool Gun;
+        public double Fair { get { return Gun && Theirs > 0 ? Rel / Theirs : Rel; } }
+        /// <summary>1 a strength, -1 to work on, 2 low or high for the lobby but usual for this hero, 0 around average, 3 down to your items, 4 down to the gun, -2 too few games to say.</summary>
         public int Verdict;
     }
     /// <summary>A mistake or strength that shows up in several games on a hero.</summary>
@@ -47,7 +50,11 @@ namespace DeadlockReport
         }
 
         static double Per(double v, Match m) { return v * 60.0 / Math.Max(1, m.Dur); }
-        class Def { public string Name, Means, Phrase, Topic, Unit; public bool Lower, Farm, Healer, Items, Moves; public Func<double, string> Fmt; public Func<Match, Player, double> V; }
+        class Def { public string Name, Means, Phrase, Topic, Unit; public bool Lower, Farm, Healer, Items, Moves, Gun; public Func<double, string> Fmt; public Func<Match, Player, double> V; }
+        /// <summary>A rate the game doesn't count for every hero: not a number where it is missing.</summary>
+        static double Or(double v) { return v < 0 ? double.NaN : v; }
+        /// <summary>The average of the values that are there, or 0 without any.</summary>
+        static double Mean(IEnumerable<double> l) { var v = l.Where(x => !double.IsNaN(x)).ToList(); return v.Count == 0 ? 0 : v.Average(); }
         static readonly Def[] defs =
         {
             new Def { Name = "Kill participation", Phrase = "kill participation", Topic = "Kill participation", Unit = "", Means = "Share of your team's kills you got or helped with. Low means fights happen without you.", Fmt = Analysis.Pct, V = (m, p) => Analysis.KillPart(m, p) },
@@ -58,6 +65,9 @@ namespace DeadlockReport
             new Def { Name = "Objective damage / min", Phrase = "objective damage a minute", Topic = "Objective damage", Unit = " a minute", Means = "Damage to guardians, walkers and the Patron. This is what turns won fights into wins.", Fmt = Analysis.N, V = (m, p) => Per(p.Cur(St.Boss), m) },
             new Def { Name = "Healing / min", Phrase = "healing a minute", Topic = "Healing", Unit = " a minute", Items = true, Means = "Health you restored to yourself and allies. It mostly follows from your items, so low isn't bad by itself.", Fmt = Analysis.N, V = (m, p) => Per(p.Cur(St.Healing), m) },
             new Def { Name = "Ally healing / min", Phrase = "ally healing a minute", Topic = "Healing teammates", Unit = " a minute", Healer = true, Means = "Healing and barriers you gave teammates.", Fmt = Analysis.N, V = (m, p) => Per(Analysis.Support(p), m) },
+            new Def { Name = "Shots that hit heroes", Phrase = "the share of your shots that hit heroes", Topic = "Aim", Unit = " of your shots at heroes hit", Gun = true, Means = "Of the shots you fired at heroes, the share that hit. Guns differ, so it's judged next to other people on this hero.", Fmt = Analysis.Pct, V = (m, p) => Or(Aim.OnHeroes(p)) },
+            new Def { Name = "Headshots", Phrase = "your headshot rate", Topic = "Headshots", Unit = " of your hits", Gun = true, Means = "Of your hits on heroes, the share that were headshots. Also judged next to others on this hero.", Fmt = Analysis.Pct, V = (m, p) => Or(Aim.Heads(p)) },
+            new Def { Name = "Enemy shots that hit you", Phrase = "the share of enemy shots that hit you", Topic = "Dodging shots", Unit = " of the shots at you hit", Lower = true, Gun = true, Means = "Of the enemy team's shots at you, the share that hit. Large heroes are hit more, so it's judged the same way.", Fmt = Analysis.Pct, V = (m, p) => Or(Aim.Struck(p)) },
             new Def { Name = "Souls / min", Phrase = "souls a minute", Topic = "Income", Unit = " souls a minute", Farm = true, Means = "Your income, which decides how soon your items arrive.", Fmt = Analysis.N, V = (m, p) => Per(p.Net, m) }
         };
 
@@ -76,6 +86,7 @@ namespace DeadlockReport
                 case "numbers": return new[] { "You had more teammates than enemies near you for clearly more of your fighting time than the lobby.", "" };
                 case "advantage": return new[] { "While your team had more players up, you were at an enemy objective more than the lobby.", "" };
                 case "clean": return new[] { "At most one of your deaths came down to where or when you fought.", "" };
+                case "parry": return new[] { "At least three of your parries landed, and half or more of those you tried.", "" };
             }
             switch (key)
             {
@@ -101,6 +112,7 @@ namespace DeadlockReport
                 case "advantage": return new[] { "Your team had more players up, and you spent less of that time at an enemy objective than the lobby.", "When two enemies are down, walk to the objective first and chase kills second." };
                 case "deadobj": return new[] { "Your team lost objectives while you were waiting to respawn.", "Play safer when the enemy is close to an objective. Being alive is worth more than one more kill." };
                 case "unspent": return new[] { "You carried far more unspent souls than the lobby. That's items you owned but weren't using.", "Shop on every respawn and before any fight over an objective." };
+                case "parry": return new[] { "You tried at least six parries and one in five or fewer landed. After a miss you can't parry for a few seconds.", "Don't guess. Wait for the wind-up of a melee attack, and step back instead when you're not sure." };
                 case "quiet": return new[] { "For at least two minutes you did about half the lobby's hero damage or less.", "Rewatch that stretch. It is usually a long walk, a long farm or waiting on cooldowns." };
             }
             return new[] { "", "" };
@@ -110,9 +122,9 @@ namespace DeadlockReport
         public static List<HeroStat> Against(SteamData s, Match m, out int others)
         {
             var me = s.Me(m); others = 0; if (me == null) return null;
-            var rest = s.Matches.Values.Where(x => x != m && Canvas.ModeKey(x) == Canvas.ModeKey(m)).Select(x => new { M = x, P = s.Me(x) }).Where(x => x.P != null && x.P.Hero == me.Hero).ToList(); others = rest.Count; if (rest.Count < 3) return null;
+            var rest = s.Matches.Values.Where(x => x != m && !Uneven.Skip(x) && Canvas.ModeKey(x) == Canvas.ModeKey(m)).Select(x => new { M = x, P = s.Me(x) }).Where(x => x.P != null && x.P.Hero == me.Hero).ToList(); others = rest.Count; if (rest.Count < 3) return null;
             var r = new List<HeroStat> { new HeroStat { Name = "Impact", Topic = "Impact", Means = "Your score for the match, where 50 is an average player in the lobby.", Fmt = v => Analysis.Grade(v) + " " + v.ToString("0"), Mine = me.Score, Lobby = rest.Average(x => x.P.Score) } };
-            foreach (var d in defs.Where(z => !z.Items && !z.Healer && !z.Moves && z.Name != "Time spent dead" && !(z.Farm && m.Brawl)))
+            foreach (var d in defs.Where(z => !z.Items && !z.Healer && !z.Moves && !z.Gun && z.Name != "Time spent dead" && !(z.Farm && m.Brawl)))
                 r.Add(new HeroStat { Name = d.Name, Topic = d.Topic, Means = d.Means, Lower = d.Lower, Fmt = d.Fmt, Mine = d.V(m, me), Lobby = rest.Average(x => d.V(x.M, x.P)) });
             foreach (var x in r) x.Verdict = x.Rel >= 1.15 ? (x.Lower ? -1 : 1) : x.Rel <= .85 ? (x.Lower ? 1 : -1) : 0;
             return r;
@@ -139,16 +151,16 @@ namespace DeadlockReport
             {
                 if (d.Farm && r.Ms.Any(m => m.Brawl) || d.Moves && all.Any(m => m.Players.Any(p => p.Macro == null))) continue;
                 if (d.Healer && r.Ps.Average(p => Analysis.Support(p)) < 1000) continue;
-                Func<Match, Player, double> lobby = (m, p) => m.Players.Where(q => q != p).Average(q => d.V(m, q));
-                var v = r.Ms.Select((m, i) => d.V(m, r.Ps[i])).ToList();
-                var x = new HeroStat { Name = d.Name, Means = d.Means, Phrase = d.Phrase, Topic = d.Topic, Unit = d.Unit, Lower = d.Lower, Fmt = d.Fmt, Mine = v.Average(), Lobby = r.Ms.Select((m, i) => lobby(m, r.Ps[i])).Average() };
-                if (others.Count >= 3) { double lo = others.Average(o => lobby(o.M, o.P)); if (lo > 0) x.Theirs = others.Average(o => d.V(o.M, o.P)) / lo; }
-                if (r.W > 0) x.Wins = v.Where((z, i) => won[i] == true).Average();
-                if (r.L > 0) x.Losses = v.Where((z, i) => won[i] == false).Average();
+                Func<Match, Player, double> lobby = (m, p) => Mean(m.Players.Where(q => q != p).Select(q => d.V(m, q)));
+                var v = r.Ms.Select((m, i) => d.V(m, r.Ps[i])).ToList(); var there = Enumerable.Range(0, n).Where(i => !double.IsNaN(v[i])).ToList(); if (there.Count * 2 < n) continue;     // a gun the game doesn't count
+                var x = new HeroStat { Name = d.Name, Means = d.Means, Phrase = d.Phrase, Topic = d.Topic, Unit = d.Unit, Lower = d.Lower, Gun = d.Gun, Fmt = d.Fmt, Mine = Mean(v), Lobby = there.Average(i => lobby(r.Ms[i], r.Ps[i])) };
+                var also = others.Where(o => !double.IsNaN(d.V(o.M, o.P))).ToList(); if (also.Count >= 3) { double lo = also.Average(o => lobby(o.M, o.P)); if (lo > 0) x.Theirs = also.Average(o => d.V(o.M, o.P)) / lo; }
+                if (there.Any(i => won[i] == true)) x.Wins = Mean(v.Where((z, i) => won[i] == true));
+                if (there.Any(i => won[i] == false)) x.Losses = Mean(v.Where((z, i) => won[i] == false));
                 Func<double, int> side = z => z >= 1.15 ? (d.Lower ? -1 : 1) : z <= .85 ? (d.Lower ? 1 : -1) : 0;
-                x.Verdict = n < 3 ? -2 : d.Items ? 3 : side(x.Rel); if (d.Healer && x.Verdict == -1) x.Verdict = 0;
+                x.Verdict = n < 3 ? -2 : d.Items ? 3 : d.Gun && x.Theirs <= 0 ? 4 : side(x.Fair); if (d.Healer && x.Verdict == -1) x.Verdict = 0;
                 // below the lobby, but no worse than other people on this hero: that's the hero, not you
-                if (x.Verdict == -1 && x.Theirs > 0 && side(x.Theirs) == -1 && (d.Lower ? x.Rel <= x.Theirs * 1.1 : x.Rel >= x.Theirs * .9)) x.Verdict = 2;
+                if (!d.Gun && x.Verdict == -1 && x.Theirs > 0 && side(x.Theirs) == -1 && (d.Lower ? x.Rel <= x.Theirs * 1.1 : x.Rel >= x.Theirs * .9)) x.Verdict = 2;
                 r.Stats.Add(x);
             }
 
@@ -180,6 +192,8 @@ namespace DeadlockReport
 
         static string Diff(double rel) { return rel >= 2 ? rel.ToString("0.0") + "×" : Analysis.Pct(Math.Abs(rel - 1)) + (rel >= 1 ? " above" : " below"); }
 
+        /// <summary>What a stat was judged against, in words.</summary>
+        string Beside(HeroStat x) { return x.Gun ? Diff(x.Fair) + " other " + Name + " players" : Diff(x.Rel) + " the lobby"; }
         /// <summary>The summary at the top: only what the numbers support, said once each.</summary>
         void Write()
         {
@@ -191,10 +205,10 @@ namespace DeadlockReport
             say("Results", res + ".", 0);
             if (Games < 3) { say("Read with care", TrustHelp, 0); return; }
 
-            var best = Stats.Where(x => x.Verdict == 1).OrderByDescending(x => x.Lower ? 1 / Math.Max(.1, x.Rel) : x.Rel).FirstOrDefault();
-            if (best != null) say("Best at", best.Topic + ": " + best.Fmt(best.Mine) + best.Unit + ", " + Diff(best.Rel) + " the lobby.", 1);
-            var weak = Stats.Where(x => x.Verdict == -1).OrderByDescending(x => x.Lower ? x.Rel : 1 / Math.Max(.1, x.Rel)).FirstOrDefault();
-            if (weak != null) say("Weakest at", weak.Topic + ": " + weak.Fmt(weak.Mine) + weak.Unit + ", " + Diff(weak.Rel) + " the lobby." + (weak.Theirs > 0 ? " Other " + Name + " players are " + (Math.Abs(weak.Theirs - 1) < .05 ? "about level with their lobbies." : Diff(weak.Theirs) + " their lobbies.") : ""), -1);
+            var best = Stats.Where(x => x.Verdict == 1).OrderByDescending(x => x.Lower ? 1 / Math.Max(.1, x.Fair) : x.Fair).FirstOrDefault();
+            if (best != null) say("Best at", best.Topic + ": " + best.Fmt(best.Mine) + best.Unit + ", " + Beside(best) + ".", 1);
+            var weak = Stats.Where(x => x.Verdict == -1).OrderByDescending(x => x.Lower ? x.Fair : 1 / Math.Max(.1, x.Fair)).FirstOrDefault();
+            if (weak != null) say("Weakest at", weak.Topic + ": " + weak.Fmt(weak.Mine) + weak.Unit + ", " + Beside(weak) + "." + (weak.Theirs > 0 && !weak.Gun ? " Other " + Name + " players are " + (Math.Abs(weak.Theirs - 1) < .05 ? "about level with their lobbies." : Diff(weak.Theirs) + " their lobbies.") : ""), -1);
             var norm = Stats.Where(x => x.Verdict == 2).ToList();
             if (norm.Count > 0) say("Don't worry about", string.Join(" and ", norm.Take(2).Select((x, i) => i == 0 ? x.Topic : x.Topic.ToLowerInvariant()).ToArray()) + ". " + (norm.Count == 1 ? "It looks" : "They look") + " bad next to the lobby, but other " + Name + " players in your matches are much the same.", 0);
             var bad = Habits.Where(h => !h.Good && !norm.Any(x => Same(x, h.Key))).ToList(); var habit = bad.FirstOrDefault(h => PartHero(h.Key) == null) ?? bad.FirstOrDefault();

@@ -21,15 +21,24 @@ namespace DeadlockReport
             y = HeroBanner(s, r, y) + Theme.Gap;
             y = HeroShort(r, y) + Theme.Gap;
             y = HeroNumbers(r, y) + Theme.Gap;
+            float cs = HeroCrowd(r, y, changed); if (cs > y) y = cs + Theme.Gap;
             y = Form(r.Ms, r.Ps, y, open);
             if (share) return y;
             y += Theme.Gap;
             y = HeroHabits(r, false, y, open, changed); y = HeroHabits(r, true, y, open, changed);
             y = HeroMoments(r, y) + Theme.Gap;
+            float ah = AimHome(r.Ms, r.Ps, y, " on " + r.Name); if (ah > y) y = ah + Theme.Gap;
             float b = HeroBuild(s, r, y); if (b > y) y = b + Theme.Gap;
             y = FoePanels(s, r.Ms, y, "on " + r.Name) + Theme.Gap;
             y = HeroMatches(r, y, open) + Theme.Gap;
             return HeroGuide(r, y);
+        }
+
+        /// <summary>Against everyone on the hero, in the mode it was played most in.</summary>
+        float HeroCrowd(HeroReport r, float y, Action again)
+        {
+            var at = Enumerable.Range(0, r.Ms.Count).Where(i => Everyone.Has(r.Ms[i])).GroupBy(i => r.Ms[i].Brawl).OrderByDescending(q => q.Count()).FirstOrDefault(); if (at == null) return y;
+            return CrowdCard(at.Select(i => r.Ms[i]).ToList(), at.Select(i => r.Ps[i]).ToList(), y, again);
         }
 
         float HeroPicker(List<KeyValuePair<int, int>> played, int hero, float y, OverviewState st, Action changed)
@@ -107,13 +116,13 @@ namespace DeadlockReport
                 float rh = hs[k++], mid = ry + rh / 2; HLine(x0, x1, ry, Theme.Line);
                 Text(x.Name, x0, ry + 17, 13.5f, true, Theme.Ink, -1, mw); Wrapped(x.Means, x0, ry + 28, mw, 11.5f, Theme.Dim);
                 Text(x.Fmt(x.Mine), cx[0], mid, 15, true, Theme.Ink, 1);
-                bool good = x.Lower ? x.Rel <= .85 : x.Rel >= 1.15, bad = x.Verdict != 3 && (x.Lower ? x.Rel >= 1.15 : x.Rel <= .85); if (x.Verdict == 3) good = false;
+                bool good = x.Lower ? x.Rel <= .85 : x.Rel >= 1.15, bad = x.Verdict != 3 && (x.Lower ? x.Rel >= 1.15 : x.Rel <= .85); if (x.Verdict == 3) good = false; if (x.Gun) { good = x.Verdict == 1; bad = x.Verdict == -1; }
                 Text(Signed(x.Rel), cx[1], mid, 13, true, good ? Theme.Win : bad ? Theme.Loss : Theme.Soft, 1);
                 Text(x.Theirs < 0 ? "–" : Signed(x.Theirs), cx[2], mid, 13, false, Theme.Soft, 1);
                 Text(x.Wins < 0 ? "–" : x.Fmt(x.Wins), cx[3], mid, 13, false, Theme.Soft, 1); Text(x.Losses < 0 ? "–" : x.Fmt(x.Losses), cx[4], mid, 13, false, Theme.Soft, 1);
-                string v = x.Verdict == 1 ? "Strength" : x.Verdict == -1 ? "Work on" : x.Verdict == 2 ? "Hero norm" : x.Verdict == 3 ? "By items" : x.Verdict == -2 ? "Too early" : "Average"; Color c = x.Verdict == 1 ? Theme.Win : x.Verdict == -1 ? Theme.Award : x.Verdict == 2 ? Theme.Accent : Theme.Dim;
+                string v = x.Verdict == 1 ? "Strength" : x.Verdict == -1 ? "Work on" : x.Verdict == 2 ? "Hero norm" : x.Verdict == 3 ? "By items" : x.Verdict == 4 ? "By gun" : x.Verdict == -2 ? "Too early" : "Average"; Color c = x.Verdict == 1 ? Theme.Win : x.Verdict == -1 ? Theme.Award : x.Verdict == 2 ? Theme.Accent : Theme.Dim;
                 Pill(v, x1, mid, c, 11.5f, 1);
-                Hot(x0, ry, x1 - x0, rh, x.Name + ": " + x.Fmt(x.Mine) + ", lobby average " + x.Fmt(x.Lobby) + ".\n" + (x.Verdict == 1 ? "At least 15% better than the lobby." : x.Verdict == -1 ? "At least 15% worse than the lobby." + (x.Theirs > 0 ? " Other " + r.Name + " players do better than this." : "")
+                Hot(x0, ry, x1 - x0, rh, x.Name + ": " + x.Fmt(x.Mine) + ", lobby average " + x.Fmt(x.Lobby) + ".\n" + (x.Gun && x.Verdict >= -1 && x.Verdict <= 1 ? (x.Verdict == 0 ? "Within 15% of" : "At least 15% " + (x.Verdict == 1 ? "better" : "worse") + " than") + " other " + r.Name + " players, each next to their own lobby." : x.Verdict == 4 ? "Follows from the hero's gun and size. There are too few other " + r.Name + " players in your matches to judge it." : x.Verdict == 1 ? "At least 15% better than the lobby." : x.Verdict == -1 ? "At least 15% worse than the lobby." + (x.Theirs > 0 ? " Other " + r.Name + " players do better than this." : "")
                     : x.Verdict == 2 ? "Worse than the lobby, but usual for " + r.Name + " in your matches." : x.Verdict == 3 ? "Follows from what you buy, so it isn't judged." : x.Verdict == -2 ? "Needs three games on the hero." : "Within 15% of the lobby."), null);
                 ry += rh;
             }
@@ -237,7 +246,7 @@ namespace DeadlockReport
             return Terms("How to read this page", new[]
             {
                 new[] { "Impact and grade", "One score for the whole match, where 50 is the average player in that lobby. S is 72 and up, A 60, B 48, C 38." },
-                new[] { "Reading", "15% or more better than the lobby is a Strength, 15% or more worse is Work on. Hero norm means it's low for the lobby but usual for " + r.Name + ", such as a support's damage. By items means it follows from what you buy." },
+                new[] { "Reading", "15% or more better than the lobby is a Strength, 15% or more worse is Work on. Hero norm means it's low for the lobby but usual for " + r.Name + ", such as a support's damage. By items means it follows from what you buy, By gun from the hero's weapon." },
                 new[] { "Few games", "One match can swing an average a lot. Use this page to choose what to watch for next game, and check again after five more." }
             }, y, "every term is explained on the Guide page");
         }

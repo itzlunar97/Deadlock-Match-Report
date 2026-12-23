@@ -222,12 +222,12 @@ namespace DeadlockReport
         void Hover(int i)
         {
             if (i == hot) return; hot = i; Cursor = i < 0 ? Cursors.Default : Cursors.Hand; Invalidate();
-            string t = i < 0 || !slim ? null : Describe(lines[i].M); if (tip.GetToolTip(this) != (t ?? "")) tip.SetToolTip(this, t);
+            string t = i < 0 || !slim && lines[i].M.Leavers.Count == 0 ? null : Describe(lines[i].M); if (tip.GetToolTip(this) != (t ?? "")) tip.SetToolTip(this, t);
         }
         string Describe(Match m)
         {
-            var p = me(m); if (p == null) return "Match without you, " + m.Start.ToString("d MMM"); var w = m.Won(p.Team);
-            return Assets.Hero(p.Hero) + ", " + (w == null ? "no result" : w.Value ? "won" : "lost") + ", " + p.K + " / " + p.D + " / " + p.A + ", grade " + Analysis.Grade(p.Score) + ", " + m.Start.ToString("d MMM HH:mm");
+            var p = me(m); if (p == null) return "Match without you, " + m.Start.ToString("d MMM"); var w = m.Won(p.Team); var gone = m.Leavers;
+            return Assets.Hero(p.Hero) + ", " + (w == null ? "no result" : w.Value ? "won" : "lost") + ", " + p.K + " / " + p.D + " / " + p.A + ", grade " + Analysis.Grade(p.Score) + ", " + m.Start.ToString("d MMM HH:mm") + (gone.Count == 0 ? "" : gone[0] == p ? ". You left early" : ". " + (gone.Count > 1 ? gone.Count + " players" : Assets.Hero(gone[0].Hero)) + " left early");
         }
         protected override void Moved() { base.Moved(); if (IsHandleCreated && hot >= 0) Hover(At(PointToClient(MousePosition))); }
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Hover(Dragging ? -1 : At(e.Location)); }
@@ -283,7 +283,9 @@ namespace DeadlockReport
                 Ink.Line(g, p == null ? "Match without you" : Assets.Hero(p.Hero), Ui.Font(10.25f, true), new RectangleF(x, mid - Ui.S(20), right - gw - x, Ui.S(20)), Theme.Ink);
                 string res = won == null ? "" : won.Value ? "Won" : "Lost"; var sf = Ui.Font(9); float rw = res == "" ? 0 : Ink.Width(res, Ui.Font(9, true)) + Ui.S(7);
                 Ink.Line(g, res, Ui.Font(9, true), new RectangleF(x, mid + Ui.S(1), rw + 4, Ui.S(18)), c);
-                Ink.Line(g, (p == null ? "" : p.K + "/" + p.D + "/" + p.A + "  ") + (m.Brawl ? "Brawl" : m.Mode == 1 ? "Standard" : "Other"), sf, new RectangleF(x + rw, mid + Ui.S(1), right - gw - x - rw, Ui.S(18)), Theme.Dim);
+                string more = (p == null ? "" : p.K + "/" + p.D + "/" + p.A + "  ") + (m.Brawl ? "Brawl" : m.Mode == 1 ? "Standard" : "Other"); float room = right - gw - x - rw; bool left = m.Leavers.Count > 0; if (left) room -= Ui.S(18);
+                Ink.Line(g, more, sf, new RectangleF(x + rw, mid + Ui.S(1), room, Ui.S(18)), Theme.Dim);
+                if (left) { var r = new RectangleF(x + rw + Math.Min(room, Ink.Width(more, sf)) + Ui.S(5), mid + Ui.S(3), Ui.S(14), Ui.S(14)); Ui.Fill(g, r, r.Width / 2, Theme.Mix(back, Theme.Award, .25)); Ink.Line(g, "!", Ui.Font(8, true), r, Theme.Award, 0); }      // someone left: the same mark as in the report
             }
             if (sel && Focused && ShowFocusCues) Ui.Stroke(g, box, Ui.Rad, Theme.Accent, Ui.S(2));
         }
@@ -445,6 +447,33 @@ namespace DeadlockReport
                 f.Body(body); var t = new Field(null, null) { TabIndex = 0 }; t.Box.Text = value; t.Box.UseSystemPasswordChar = secret; t.Box.AccessibleName = title; f.Put(t, S(24), f.wide - S(48), S(40)); t.Skin(Theme.Card); f.y += S(12);
                 f.Button(ok, Kind.Primary, DialogResult.OK); f.Button("Cancel", Kind.Normal, DialogResult.Cancel); f.Shown += (o, e) => { t.Box.Focus(); t.Box.SelectAll(); };
                 return f.Run(owner) == DialogResult.OK ? t.Box.Text : null;
+            }
+        }
+        /// <summary>
+        /// The Discord settings: the channel, and what the app posts there by itself. on holds the three switches: new matches, the weekly recap,
+        /// and getting new matches online. test sends a short message and reports back in words. Null when cancelled, otherwise the webhook.
+        /// </summary>
+        public static string Channel(Form owner, string hook, bool[] on, Action<string, Action<string>> test)
+        {
+            using (var f = new Sheet("Discord", 520))
+            {
+                f.Body("In Discord, open your channel's settings > Integrations > Webhooks > New Webhook > Copy Webhook URL, then paste it here. It's stored encrypted on this PC."); f.y -= S(4);
+                var t = new Field(null, null) { TabIndex = 0 }; t.Box.Text = hook; t.Box.UseSystemPasswordChar = true; t.Box.AccessibleName = "Webhook"; f.Put(t, S(24), f.wide - S(48), S(40)); t.Skin(Theme.Card); f.y += S(6); int line = f.y;
+                var say = new Txt("Leave it empty to remove it.", 9.5f, false, true) { TextAlign = ContentAlignment.MiddleLeft }; Action<string, bool> tell = (s, bad) => { if (say.IsDisposed) return; say.Tone = bad ? Theme.Award : Theme.Ink; say.Text = s; say.Invalidate(); };
+                Func<string> check = () => { string s = t.Box.Text.Trim(); return s != "" && !Discord.IsWebhook(s) ? "That isn't a webhook address from Discord." : null; }; Btn send = null;
+                send = new Btn("Send a test", null, Kind.Ghost, () => { string bad = t.Box.Text.Trim() == "" ? "Paste a webhook first." : check(); if (bad != null) { tell(bad, true); return; } send.Enabled = false; tell("Sending…", false); test(t.Box.Text.Trim(), r => { if (send.IsDisposed) return; send.Enabled = true; tell(r ?? "Sent. Have a look at your channel.", r != null); }); }) { TabIndex = 1 };
+                send.Fit(); send.SetBounds(f.wide - S(20) - send.Width, line, send.Width, S(34)); f.Controls.Add(send); f.Put(say, S(26), f.wide - S(60) - send.Width, S(34)); f.y += S(14);
+                f.Put(new Txt("What the app posts by itself while it's open", 10.5f, true) { TextAlign = ContentAlignment.MiddleLeft }, S(24), f.wide - S(48), S(26)); f.y += S(4);
+                string[] names = { "Every new match", "A weekly recap", "Get new matches online for this" }, about = { "The picture and text of Post to Discord, once per match, from now on. The names of friends in the match can be on it.", "Last week in one picture, the first time the app is open in a new week.",
+                    "Otherwise a match is posted once you've opened it in Deadlock's match history, because Steam has no file of it before. This gets it from deadlock-api.com, a community site not run by Valve, which receives the match number and sees your IP address." };
+                for (int i = 0; i < 3; i++)
+                {
+                    int n = i; Btn b = null; b = new Btn(names[i], null, Kind.Toggle, () => { on[n] = b.On = !b.On; }) { TabIndex = 2 + i, On = on[i] }; f.Put(b, S(13), f.wide - S(26), S(34));
+                    var q = new Txt(about[i], 9.5f, false, true); f.Put(q, S(24), f.wide - S(100), (int)Ink.Tall(about[i], q.Face, f.wide - S(100)) + S(4)); f.y += S(8);
+                }
+                var save = f.Button("Save", Kind.Primary, DialogResult.None); f.Button("Cancel", Kind.Normal, DialogResult.Cancel); f.Shown += (o, e) => { t.Box.Focus(); t.Box.SelectAll(); };
+                save.Click += (o, e) => { string bad = check() ?? (t.Box.Text.Trim() == "" && (on[0] || on[1]) ? "Paste a webhook first, or switch both posts off." : null); if (bad != null) tell(bad, true); else f.DialogResult = DialogResult.OK; };
+                return f.Run(owner) == DialogResult.OK ? t.Box.Text.Trim() : null;
             }
         }
         /// <summary>Keys as little keycaps, each with what it does.</summary>

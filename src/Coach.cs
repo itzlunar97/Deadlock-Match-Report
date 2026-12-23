@@ -10,7 +10,7 @@ namespace DeadlockReport
     /// <summary>A moment worth looking at again: one of the player's deaths, or a stretch when their team had more players up.</summary>
     class Moment
     {
-        public int T, From, To; public string Title, Sub, What, Do; public bool Good; public double X, Y, Weight; public Fall F; public Edge E;
+        public int T, From, To; public string Title, Sub, What, Do; public bool Good; public double X, Y, Weight; public Fall F; public Edge E; public Highlight Top;
         public bool Death { get { return F != null; } }
     }
 
@@ -58,11 +58,12 @@ namespace DeadlockReport
             var r = new List<Note>(); var l = p.Macro; if (l == null || !Ready(m)) return r;
             var rest = m.Players.Where(q => q != p).Select(q => q.Macro).ToList(); var mates = m.Team(p.Team).Where(q => q != p).Select(q => q.Macro).ToList(); int n = l.Falls.Count; bool brawl = m.Brawl;
             Func<string, bool, double, string, string, string, Note> add = (key, good, w, title, what, tip) => { var x = new Note { Key = key, Good = good, Weight = w, Title = title, What = what, Do = tip }; r.Add(x); return x; };
-            Func<string, string, List<Fall>> by = (a, b) => l.Falls.Where(f => f.Why == a || f.Why == b).ToList();
+            var gone = Uneven.Gone(m, p);                                           // a player short for the rest of the match: from then on, bad numbers aren't a choice
+            Func<string, string, List<Fall>> by = (a, b) => l.Falls.Where(f => (f.Why == a || f.Why == b) && (gone == null || f.T < gone.Left)).ToList();
 
             // numbers in fights
             double few = l.ShortShare, few0 = rest.Average(q => q.ShortShare), more = l.StrongShare, more0 = rest.Average(q => q.StrongShare);
-            if (l.Fought >= 40 && l.Short >= 15 && few - few0 >= (brawl ? .12 : .065))
+            if (gone == null && l.Fought >= 40 && l.Short >= 15 && few - few0 >= (brawl ? .12 : .065))
                 add("numbers", false, 2.3 + (few - few0) * 5, "Fought outnumbered", "You were outnumbered for " + Pct(few) + " of your fighting time; the lobby averaged " + Pct(few0) + "."
                     + (l.Died[2] >= 2 ? " You died in " + l.Died[2] + " of the " + l.Began[2] + " fights you started that way." : ""), Try("outnumbered")).Times = l.Falls.Where(f => f.Them > f.Us).Select(f => f.T).ToList();
             else if (l.Fought >= 40 && more - more0 >= (brawl ? .14 : .09) && few <= few0)

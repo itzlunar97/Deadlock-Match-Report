@@ -165,12 +165,16 @@ namespace DeadlockReport
             D("Most kills", null, Whole, (m, p) => p.K),
             D("Most assists", null, Whole, (m, p) => p.A),
             D("Best KDA ratio", Analysis.Help("kda"), v => v.ToString("0.0"), (m, p) => (p.K + p.A) / (double)Math.Max(1, p.D)),
+            D("Longest kill streak", "Kills without dying in between.", Whole, (m, p) => { int n = Highlights.Streak(m, p); return n < 3 ? 0 : n; }),
+            D("Most kills at once", "Kills with no more than " + Highlights.Gap + " seconds from one to the next.", Whole, (m, p) => { int n = Highlights.AtOnce(m, p); return n < 2 ? 0 : n; }),
             D("Most hero damage", null, Analysis.N, (m, p) => p.Cur(St.Damage)),
             D("Most damage / min", Analysis.Help("dpm"), Analysis.N, (m, p) => p.Cur(St.Damage) * 60.0 / m.Dur),
             D("Most objective damage", Analysis.Help("objective"), Analysis.N, (m, p) => p.Cur(St.Boss)),
             D("Best kill participation", Analysis.Help("kp"), Analysis.Pct, (m, p) => Math.Round(Analysis.KillPart(m, p), 2)),
             D("Most healing", Analysis.Help("healing"), Analysis.N, (m, p) => p.Cur(St.Healing)),
             D("Most ally healing", Analysis.Help("allyheal"), Analysis.N, (m, p) => Analysis.Support(p)),
+            D("Best headshot rate", "Headshots among your hits on heroes, in matches with at least 50 hits.", Analysis.Pct, (m, p) => p.Cur(St.HeroHit) < 50 ? 0 : Math.Round(Aim.Heads(p), 2)),
+            D("Most parries landed", null, Whole, (m, p) => p.Aim == null ? 0 : p.Aim.V[Aim.Parried]),
             D("Most souls / min", Analysis.Help("spm"), Analysis.N, (m, p) => p.Net * 60.0 / m.Dur, true),
             D("Most last hits", Analysis.Help("lh"), Whole, (m, p) => p.LastHits, true)
         };
@@ -191,8 +195,8 @@ namespace DeadlockReport
         /// <summary>The bests a match set when it was played. Needs five earlier matches in the mode, or everything would be a record.</summary>
         public static List<Best> Set(SteamData s, Match m)
         {
-            if (s.Me(m) == null) return new List<Best>();
-            var upTo = s.Matches.Values.Where(x => x.Start <= m.Start && Canvas.ModeKey(x) == Canvas.ModeKey(m) && s.Me(x) != null).ToList();
+            if (s.Me(m) == null || Uneven.Skip(m)) return new List<Best>();
+            var upTo = s.Matches.Values.Where(x => !Uneven.Skip(x) && x.Start <= m.Start && Canvas.ModeKey(x) == Canvas.ModeKey(m) && s.Me(x) != null).ToList();
             return upTo.Count < 6 ? new List<Best>() : All(s, upTo).Where(b => b.M == m).ToList();
         }
     }

@@ -5,8 +5,8 @@ using System.Net;
 namespace DeadlockReport
 {
     /// <summary>
-    /// Every connection the app makes starts here. There are three: GitHub for updates, deadlock-api.com for matches, and the
-    /// player's own Discord webhook. Each is made only after the player asked for it or agreed to it.
+    /// Every connection the app makes starts here. It talks to three places: GitHub for updates, deadlock-api.com for matches and for how
+    /// everyone did on a hero, and the player's own Discord webhook. Each is used only after the player asked for it or agreed to it.
     /// </summary>
     static class Net
     {

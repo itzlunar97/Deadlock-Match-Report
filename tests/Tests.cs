@@ -13,8 +13,8 @@ namespace DeadlockReport
     /// <summary>
     /// Usage: dmr-tests.exe [fixtures folder] [image output folder]
     /// Fixtures are pairs of NAME.in (compressed) and NAME.out (expected bytes), used to check the decompressors.
-    /// DMR_PART=made, saved or text runs only a third of it: hand-made data, the matches saved on this PC, or the search for
-    /// colliding text in them. They don't depend on each other, so three copies can run at once.
+    /// DMR_PART runs only a part of it: made, macro and safety use hand-made data, saved the matches on this PC, and text looks for
+    /// colliding text in those. "saved 2/3" is the second third of a part, for those two. No part depends on another, so many can run at once.
     /// </summary>
     static partial class Tests
     {
@@ -72,11 +72,15 @@ namespace DeadlockReport
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }
 
+        static int turn, turns = 1;
+        /// <summary>Whether this run's share of a part has the i-th piece of it.</summary>
+        static bool Turn(int i) { return i % turns == turn; }
+
         static int Main(string[] a)
         {
             Program.Demo = Environment.GetEnvironmentVariable("DMR_DEMO") == "1";     // anonymised images for the README
-            string part = Environment.GetEnvironmentVariable("DMR_PART") ?? ""; bool made = part == "" || part == "made", saves = part == "" || part == "saved", text = part == "" || part == "text";
-            if (made) Handmade(a);
+            string part = Environment.GetEnvironmentVariable("DMR_PART") ?? ""; if (part.Contains(" ")) { var q = part.Split(' ', '/'); part = q[0]; turn = int.Parse(q[1]) - 1; turns = int.Parse(q[2]); } bool made = part == "" || part == "made", macro = part == "" || part == "macro", safe = part == "" || part == "safety", saves = part == "" || part == "saved", text = part == "" || part == "text";
+            if (made) Handmade(a); if (macro) { Movement(); Coaching(); MacroPages(a.Length > 1 ? a[1] : null); Maps(); } if (safe) Safety();
             if (saves || text) Saved(a, saves, text);
             Console.WriteLine("\n" + passed + " passed, " + failed + " failed");
             return failed == 0 ? 0 : 1;
@@ -101,8 +105,8 @@ namespace DeadlockReport
             Files();
             Shell();
             Stories();
-            Movement(); Coaching(); MacroPages(a.Length > 1 ? a[1] : null); Maps();
-            Updates(); Safety();
+            Play();
+            Updates();
             // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
             using (var pic = new System.Drawing.Bitmap(184, 120)) using (var g = System.Drawing.Graphics.FromImage(pic))
             {
@@ -131,13 +135,13 @@ namespace DeadlockReport
                 int n = s.Scan();
                 Console.WriteLine("Scan: " + n + " matches in " + w.ElapsedMilliseconds + " ms, unreadable " + s.Unreadable + ", missing " + s.Missing().Count);
                 w.Restart(); Ok(s.Scan() == 0, "second scan finds nothing new"); Console.WriteLine("Rescan: " + w.ElapsedMilliseconds + " ms");
-                Ok(s.Unreadable == 0, "all match files readable"); if (matches) { AddsUp(s.Matches.Values); RealMap(s); }
-                int came = 0; if (matches) foreach (int h in s.Matches.Values.Where(q => q.Brawl && s.Me(q) != null).Select(q => s.Me(q).Hero).Distinct().ToList()) using (var bmp = new System.Drawing.Bitmap(10, 10)) using (var g = System.Drawing.Graphics.FromImage(bmp)) { var c = new Canvas(g) { Texts = new List<KeyValuePair<string, System.Drawing.RectangleF>>() }; int hero = h; c.Overview(s, new OverviewState { Page = 1, Mode = "brawl", Hero = hero }, () => { }, q => { }); if (c.Texts.Any(q => q.Key.Contains("deaths come late"))) came++; Ok(c.Texts.Count > 40 && !c.Texts.Any(q => q.Key.Contains("Respawns are longest")), "Street Brawl on " + Assets.Hero(hero) + ": respawns start over each round, so late in the match isn't worst"); }
-                if (matches) Console.WriteLine("Hero pages where most deaths come late: " + came);
+                Ok(s.Unreadable == 0, "all match files readable"); if (matches && Turn(0)) { AddsUp(s.Matches.Values); RealMap(s); }
+                int came = 0; if (matches && Turn(1)) foreach (int h in s.Matches.Values.Where(q => q.Brawl && s.Me(q) != null).Select(q => s.Me(q).Hero).Distinct().ToList()) using (var bmp = new System.Drawing.Bitmap(10, 10)) using (var g = System.Drawing.Graphics.FromImage(bmp)) { var c = new Canvas(g) { Texts = new List<KeyValuePair<string, System.Drawing.RectangleF>>() }; int hero = h; c.Overview(s, new OverviewState { Page = 1, Mode = "brawl", Hero = hero }, () => { }, q => { }); if (c.Texts.Any(q => q.Key.Contains("deaths come late"))) came++; Ok(c.Texts.Count > 40 && !c.Texts.Any(q => q.Key.Contains("Respawns are longest")), "Street Brawl on " + Assets.Hero(hero) + ": respawns start over each round, so late in the match isn't worst"); }
+                if (matches && Turn(1)) Console.WriteLine("Hero pages where most deaths come late: " + came);
                 var st = new SteamData(SteamData.FindRoot(), store); st.LoadNames(); int sn = st.Scan(true);
                 Ok(sn == n && st.Matches.Count == 0 && st.Played.Count == 0, "background scan only stages its finds");
                 st.Commit(); Ok(st.Matches.Count == n && st.Played.Count == s.Played.Count, "commit adds them");
-                if (matches) foreach (var m in s.Matches.Values.OrderBy(x => x.Start))
+                if (matches) foreach (var m in s.Matches.Values.OrderBy(x => x.Start).Where((x, i) => Turn(i)))
                 {
                     Ok(m.Players.All(p => p.Score > 0 && p.Score <= 100), m.Id + " scores in range");
                     Ok(m.Players.All(p => p.Deaths.Count == p.D), m.Id + " death list matches scoreboard");
@@ -172,7 +176,7 @@ namespace DeadlockReport
                         }
                     }
                 }
-                if (matches && a.Length > 1)
+                if (matches && a.Length > 1 && Turn(2))
                 {
                     foreach (var mode in new[] { "all", "brawl", "standard" })
                     {
@@ -187,15 +191,16 @@ namespace DeadlockReport
                         using (var b = Canvas.ToBitmap(.8f, c => c.Report(s, big, who, null), null)) b.Save(Path.Combine(a[1], "theme-" + p.Name + ".png"));
                     }
                 }
-                if (matches) foreach (var m in s.Matches.Values.Take(3)) for (int t = 0; t < Canvas.TabNames.Length; t++)
+                if (matches) foreach (var m in s.Matches.Values.Take(3).Where((x, i) => Turn(i))) for (int t = 0; t < Canvas.TabNames.Length; t++)
                 {
                     int tab = t; var hits = new List<Hit>(); var who = s.Me(m) ?? m.Players[0];
                     using (var b = Canvas.ToBitmap(1, c => { c.Still = true; return c.Report(s, m, who, null, tab, x => { }); }, hits))
                     { Ok(b.Height > 150 && hits.All(h => h.Click == null), "copied page has nothing to click"); if (a.Length > 1) b.Save(Path.Combine(a[1], "page" + t + ".png")); }
                 }
                 // no text runs into other text or off the page, in any font and size
-                if (text) foreach (string font in Look.Fonts()) for (int z = 0; z < 3; z++)
+                int turned = 0; if (text) foreach (string font in Look.Fonts()) for (int z = 0; z < 3; z++)
                 {
+                    if (!Turn(turned++)) continue;
                     Theme.Apply(new Look { Font = font, Size = z }); int bad = 0; string first = "";
                     Action<Func<Canvas, float>> look = draw => bad += Clashes(draw, ref first);
                     foreach (var m in s.Matches.Values.OrderByDescending(q => q.Dur).Take(8))
@@ -217,7 +222,7 @@ namespace DeadlockReport
                 foreach (var p in Look.Presets) { Theme.Apply(new Look { C = p.C }); Ok(Look.Contrast(Theme.Dim, Theme.Card) >= 7, p.Name + " small text contrast " + Look.Contrast(Theme.Dim, Theme.Card).ToString("0.0")); }
                 Theme.Apply(new Look());
                 // every section and column can be switched off without breaking the drawing
-                foreach (var m in s.Matches.Values)
+                foreach (var m in s.Matches.Values.Where((x, i) => Turn(i)))
                 {
                     var l = new Look(); foreach (var q in Look.SectionKeys) l.Hidden.Add(q); foreach (var q in Look.ColumnKeys) l.NoCols.Add(q);
                     Theme.Apply(l); using (var b = Canvas.ToBitmap(1, c => c.Report(s, m, m.Players[0], null), null)) Ok(b.Height < 300, "all sections hidden, " + b.Height + " high");
@@ -267,8 +272,8 @@ namespace DeadlockReport
                 Ok(Records.All(s, ms).All(b => b.Label != "Most last hits"), "no farm records in Street Brawl");
                 string text = Discord.Summary(s, ms[6], s.Me(ms[6])); Ok(text.Contains("best KDA ratio (") && text.Contains("most kills (9)") && !Discord.Summary(s, ms[6], ms[6].Players[1]).Contains("personal best"), "bests in the Discord text, for you only");
                 foreach (int page in new[] { 0, 1, 2, 3 }) { int k = page; using (var b = Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = k }, () => { }, q => { }), null)) Ok(b.Height > 300, "home page " + k + " from few matches"); }
-                using (var b = Canvas.ToBitmap(1, c => c.Report(s, ms[6], s.Me(ms[6]), q => { }, 4, q => { }), null)) Ok(b.Height > 300, "timeline with no fights");
-                ms[6].Players[2].Deaths.Clear(); using (var b = Canvas.ToBitmap(1, c => c.Report(s, ms[6], s.Me(ms[6]), q => { }, 4, q => { }), null)) Ok(b.Height > 200, "timeline with no deaths");
+                using (var b = Canvas.ToBitmap(1, c => c.Report(s, ms[6], s.Me(ms[6]), q => { }, Canvas.TimelineTab, q => { }), null)) Ok(b.Height > 300, "timeline with no fights");
+                ms[6].Players[2].Deaths.Clear(); using (var b = Canvas.ToBitmap(1, c => c.Report(s, ms[6], s.Me(ms[6]), q => { }, Canvas.TimelineTab, q => { }), null)) Ok(b.Height > 200, "timeline with no deaths");
                 var hits = new List<Hit>(); int opened = 0; using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 3 }, () => { }, q => opened++), hits)) { hits.Last(h => h.Click != null).Click(); Ok(opened == 1, "clicking a best opens its match"); }
                 hits.Clear(); using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 3 }, null, null), hits)) Ok(hits.All(h => h.Click == null), "the shared bests page has nothing to click");
                 HeroPages(s, ms);
@@ -361,9 +366,9 @@ namespace DeadlockReport
             string dir = Path.Combine(Path.GetTempPath(), "dmr-files-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); bool demo = Program.Demo; Program.Demo = false; string log = ErrorLog.Dir; ErrorLog.Dir = dir;
             try
             {
-                var set = new Settings(dir) { SkipTag = "v9.9.9", Updates = 2, Goal = "kp|638000000000000000", Webhook = "https://discord.com/api/webhooks/1/abc" }; bool failed = false; set.Failed = () => failed = true;
+                var set = new Settings(dir) { SkipTag = "v9.9.9", Updates = 2, Goal = "kp|638000000000000000", Leavers = true, Compare = 2, Auto = "1|2|3|4,5", Webhook = "https://discord.com/api/webhooks/1/abc" }; bool failed = false; set.Failed = () => failed = true;
                 set.Save(); set.OnlineOk = true; set.Save(); var back = new Settings(dir);
-                Ok(!failed && back.SkipTag == "v9.9.9" && back.Goal == set.Goal && back.Updates == 2 && back.OnlineOk && back.Webhook == set.Webhook, "settings round trip");
+                Ok(!failed && back.SkipTag == "v9.9.9" && back.Goal == set.Goal && back.Updates == 2 && back.OnlineOk && back.Leavers && back.Compare == 2 && back.Auto == "1|2|3|4,5" && back.Webhook == set.Webhook, "settings round trip");
                 Ok(!File.ReadAllText(Path.Combine(dir, "settings.txt")).Contains("webhooks/1/abc") && !File.Exists(Path.Combine(dir, "settings.txt.tmp")), "webhook is encrypted and no temporary file is left");
                 string sf = Path.Combine(dir, "settings.txt"), kept = File.ReadAllText(sf);
                 File.WriteAllText(sf, "look=DMR1;bg=000000;font=Segoe UI;side=left"); var up = new Settings(dir); Ok(up.Look.Font == Look.DefaultFont && up.Look.C[0].R == 0, "an old look gets the new font and keeps its colors");
@@ -431,7 +436,7 @@ namespace DeadlockReport
             Ok(Look.Decode("DMR1;text=2").Size == 2 && Look.Decode("DMR1;text=EDEFF3").Size == 1 && Hex(Look.Decode("DMR1;text=EDEFF3;size=0")) == "EDEFF3 0" && Hex(Look.Decode("DMR1;text=EDEFF3;text=0")) == "EDEFF3 0", "text size and text color don't get mixed up");
             for (int i = 0; i < 3; i++) { x.Size = i; Ok(Look.Decode(x.Encode()).Size == i && Look.Decode(x.Encode()).C[2] == x.C[2], "text size " + i + " survives"); }
             Ok(Look.Sized("DMR1;text=1") && Look.Sized("DMR1;size=1") && !Look.Sized("DMR1;text=EDEFF3") && !Look.Sized("DMR1;bg=000000"), "a code from before 1.3 has no text size");
-            Ok(string.Join(",", Look.Decode("DMR1;order=tips,summary,foes,mates,impact,build,chart").Order.ToArray()) == "tips,macro,summary,foes,mates,impact,build,chart", "a section that is new goes behind the one it belongs to: " + string.Join(",", Look.Decode("DMR1;order=tips,summary,foes,mates,impact,build,chart").Order.ToArray()));
+            Ok(string.Join(",", Look.Decode("DMR1;order=tips,summary,foes,mates,impact,build,chart").Order.ToArray()) == "highlights,tips,macro,summary,everyone,foes,mates,impact,build,chart", "a section that is new goes behind the one it belongs to: " + string.Join(",", Look.Decode("DMR1;order=tips,summary,foes,mates,impact,build,chart").Order.ToArray()));
             foreach (var bad in new[] { null, "", "hello", "dmr1;bg=000000" }) Ok(Look.Decode(bad) == null, "rejects non-code");
             Ok(Look.Decode("DMR1;bg=zzz;density=9;order=chart,chart,nope;hide=x;font=Nope;;=;a").Encode() == Look.Decode("DMR1;order=chart").Encode(), "damaged code keeps defaults");
             Ok(Look.Decode("DMR1;order=chart").Order.Count == Look.SectionKeys.Length, "missing sections are added back");
@@ -473,7 +478,7 @@ namespace DeadlockReport
                 c.Response.StatusCode = 200; c.Response.Close();
             });
             t.Start();
-            Discord.Post("http://localhost:48123/api", "line \"1\"\n– @everyone", new byte[] { 137, 80, 78, 71, 0, 255 });
+            int again; Ok(Discord.Send("http://localhost:48123/api", "line \"1\"\n– @everyone", new byte[] { 137, 80, 78, 71, 0, 255 }, out again) == null, "a post arrives");
             t.Join(); l.Stop();
             Ok(type.StartsWith("multipart/form-data; boundary="), "multipart type");
             Ok(body.Contains("{\"content\":\"line \\\"1\\\"\\u000a\\u2013 @everyone\",\"allowed_mentions\":{\"parse\":[]}}"), "payload json");

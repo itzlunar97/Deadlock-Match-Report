@@ -97,7 +97,7 @@ namespace DeadlockReport
                     used.Add(part); cur = Assets.Info(part.Id); at = part.T;
                     l.Grew.Insert(0, cur); l.From = part.T;
                 }
-                l.Held = Math.Max(0, m.Dur - l.From);
+                l.Held = Math.Max(0, (p.Left > 0 ? Math.Min(p.Left, m.Dur) : m.Dur) - l.From);
                 int ns = m.Samples.Count;
                 l.Curve = new double[ns];
                 foreach (var x in l.Grew.Concat(new[] { l.Info }))

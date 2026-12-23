@@ -9,23 +9,25 @@ namespace DeadlockReport
     /// <summary>The match timeline and the home page's Players and Personal bests pages.</summary>
     partial class Canvas
     {
-        public static readonly string[] HomeNames = { "Overview", "Heroes", "Players", "Personal bests", "Guide" };
+        public static readonly string[] HomeNames = { "Overview", "Heroes", "Players", "Personal bests", "Weekly recap", "Guide" };
 
         /// <summary>Tabs on a hairline, the open one underlined. count adds a small number after one of them.</summary>
         float TabStrip(float y, string[] names, int on, Action<int> set, int counted = -1, int count = 0)
         {
-            const float H = 46; float x = Pad + 4; HLine(Pad, W - Pad, y + H - .5f, Theme.Dark ? Theme.Axis : Theme.Mix(Theme.Page, Theme.Ink, .16));
+            const float H = 46; float x = Pad + 4, px = 15, gap = 34; Func<float> wide = () => names.Sum(t => Width(t, px, true)) + (counted >= 0 ? 24 : 0) + gap * (names.Length - 1);
+            while (wide() > W - 2 * Pad - 8 && gap > 20) gap--; while (wide() > W - 2 * Pad - 8 && px > 10) px -= .25f;     // wide letters move closer together first
+            HLine(Pad, W - Pad, y + H - .5f, Theme.Dark ? Theme.Axis : Theme.Mix(Theme.Page, Theme.Ink, .16));
             for (int i = 0; i < names.Length; i++)
             {
-                int n = i; string t = names[i]; float tw = Width(t, 15, true), w = tw + (i == counted ? 24 : 0);
-                Text(t, x, y + 20, 15, true, i == on ? Theme.Ink : Theme.Dim); if (i == counted) Text(count.ToString(), x + tw + 7, y + 20, 13, true, i == on ? Theme.Award : Theme.Dim);
-                if (i == on) Box(x - 2, y + H - 3, w + 4, 3, 1.5f, Theme.Accent); Hot(x - 12, y + 2, w + 24, H - 8, null, () => set(n)); x += w + 34;
+                int n = i; string t = names[i]; float tw = Width(t, px, true), w = tw + (i == counted ? 24 : 0);
+                Text(t, x, y + 20, px, true, i == on ? Theme.Ink : Theme.Dim); if (i == counted) Text(count.ToString(), x + tw + 7, y + 20, 13, true, i == on ? Theme.Award : Theme.Dim);
+                if (i == on) Box(x - 2, y + H - 3, w + 4, 3, 1.5f, Theme.Accent); Hot(x - Math.Min(12, gap / 2), y + 2, w + Math.Min(24, gap), H - 8, null, () => set(n)); x += w + gap;
             }
             return y + H;
         }
 
         // ---- timeline tab ----
-        float Timeline(SteamData s, Match m, Player p, float y)
+        float Timeline(SteamData s, Match m, Player p, float y, Action<Highlight> watch)
         {
             var lead = Story.Lead(m, p.Team); var marks = Story.Marks(m, p.Team); var rounds = Story.Rounds(m); var fights = Story.Fights(m, p);
             if (lead.Count < 2) { Card(y, 70); Text("This match has no kill times to draw.", Pad + 16, y + 35, 13.5f, false, Theme.Dim); return y + 70; }
@@ -94,6 +96,11 @@ namespace DeadlockReport
                 float a = X(f.A) - 4, b = X(f.B) + 4;
                 Hot(a, py1, b - a, ph, FightTip(f, mine), null);
             }
+            foreach (var q in m.Leavers)
+            {
+                float x = X(q.Left); string t = (q == s.Me(m) ? "You" : s.NameOf(q) ?? Assets.Hero(q.Hero)) + " left"; bool flip = x + 10 + Width(t, 11.5f, true) > x1; using (var pen = new Pen(Theme.Award, 1.5f) { DashStyle = DashStyle.Dash }) g.DrawLine(pen, x, py1, x, py0);
+                Text(t, flip ? x - 6 : x + 6, py0 - 10, 11.5f, true, Theme.Award, flip ? 1 : -1, 160); Hot(x - 5, py1, 10, ph, t + " at " + Analysis.Clock(q.Left) + "\n" + (q.Team == p.Team ? "Your team was" : "The enemy team was") + " a player short from here on.", null);
+            }
             int every = m.Dur > 1800 ? 600 : m.Dur > 900 ? 300 : 120;
             for (int t = 0; t <= m.Dur; t += every) Text(t / 60 + ":00", X(t), py0 + 14, 11.5f, false, Theme.Dim, 0);
 
@@ -129,8 +136,7 @@ namespace DeadlockReport
             float lx = x0, ly = y + h - 18;
             Tri(lx, ly, 10, true, Theme.Win); lx = Legend1("Objective taken", lx + 15, ly); Tri(lx, ly, 10, false, Theme.Loss); lx = Legend1("Objective lost", lx + 15, ly);
             Box(lx, ly - 4, 8, 8, 4, Theme.Win); lx = Legend1("Your kill", lx + 13, ly); Box(lx, ly - 4, 16, 8, 2, Theme.Loss); Legend1("Your death, until you respawned", lx + 21, ly);
-            y += h + Theme.Gap;
-            return FightTable(fights, mine, y);
+            return FightTable(fights, mine, HighTable(m, p, y + h + Theme.Gap, watch));
         }
         float Legend1(string t, float x, float y) { Text(t, x, y, 11.5f, false, Theme.Dim); return x + Width(t, 11.5f, false) + 18; }
 

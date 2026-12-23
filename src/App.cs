@@ -97,6 +97,9 @@ namespace DeadlockReport
         public string Webhook = ""; public bool OnlineOk; public Look Look = new Look();
         public int Updates;                                     // 0 not asked yet, 1 check automatically, 2 don't
         public string SkipTag = "", Goal = "", Window = ""; public DateTime Checked;
+        public bool Leavers;                                    // count matches someone left early
+        public string Auto = "";                                // what is posted to Discord by itself, see Autopost
+        public int Compare;                                     // with everyone, from the match site: 0 not asked yet, 1 yes, 2 no
         readonly string file;
         public Action Failed;                                   // told when a save didn't work
         public Settings(string dir)
@@ -112,6 +115,9 @@ namespace DeadlockReport
                 if (k == "tips") noTips = v == "0";               // written by version 1
                 else if (k == "look") { var q = Look.OldDefault(v) ? new Look() : Look.Decode(v); if (q != null) { Look = q; themed = true; sized = Look.Sized(v) || Look.Font != "Segoe UI"; } }
                 else if (k == "online") OnlineOk = v == "1";
+                else if (k == "leavers") Leavers = v == "1";
+                else if (k == "auto") Auto = v;
+                else if (k == "compare") Compare = v == "1" ? 1 : v == "2" ? 2 : 0;
                 else if (k == "updates") int.TryParse(v, out Updates);
                 else if (k == "skip") SkipTag = v;
                 else if (k == "focus") Goal = v;
@@ -137,7 +143,7 @@ namespace DeadlockReport
             if (Program.Demo) return;
             string w = Webhook == "" ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(Webhook), null, DataProtectionScope.CurrentUser));
             var lines = new[] { "look=" + Look.Encode(), "online=" + (OnlineOk ? 1 : 0), "webhook=" + w,
-                "updates=" + Updates, "skip=" + SkipTag, "checked=" + Checked.Ticks, "focus=" + Goal, "window=" + Window };
+                "updates=" + Updates, "skip=" + SkipTag, "checked=" + Checked.Ticks, "focus=" + Goal, "window=" + Window, "leavers=" + (Leavers ? 1 : 0), "compare=" + Compare, "auto=" + Auto };
             try { SteamData.WriteSafely(file, Encoding.UTF8.GetBytes(string.Join("\r\n", lines) + "\r\n")); return; }
             catch (IOException e) { ErrorLog.Add(e); }
             catch (UnauthorizedAccessException e) { ErrorLog.Add(e); }
@@ -196,6 +202,9 @@ namespace DeadlockReport
             Directory.CreateDirectory(dir);
             set = new Settings(dir); if (Program.Demo) set.Look = new Look(); Theme.Apply(set.Look);
             DeadlockReport.Focus.Decode(Program.Demo ? "" : set.Goal); DeadlockReport.Focus.Changed = () => { set.Goal = DeadlockReport.Focus.Encode(); set.Save(); };
+            Uneven.Count = !Program.Demo && set.Leavers; Uneven.Changed = () => { set.Leavers = Uneven.Count; set.Save(); };
+            Everyone.State = Program.Demo && set.Compare != 1 ? 2 : set.Compare; Everyone.Changed = () => { set.Compare = Everyone.State; set.Save(); }; Everyone.Load(Path.Combine(dir, "everyone.txt"));
+            auto.Decode(Program.Demo ? "" : set.Auto); lookTimer.Tick += (o, e) => Rescan(); lookTimer.Enabled = auto.On; nextTimer.Tick += (o, e) => { nextTimer.Stop(); PostNext(); };
             set.Failed = () => Say("Your settings could not be saved. Check that the disk isn't full.");
             steam = new SteamData(SteamData.FindRoot(), Path.Combine(dir, "matches"));
             using (var g = CreateGraphics()) Ui.Dpi = g.DpiX / 96f;
@@ -216,7 +225,7 @@ namespace DeadlockReport
                 if (Cramped) { roomy = !roomy; ApplyLook(); }       // only for now: the saved choice is for normal window sizes
                 else { Remember(false); set.Look.SideHidden = !set.Look.SideHidden; LookChanged(); }
             }) { Bare = true };
-            var icons = new[] { "\uE80F", "\uE77B", "\uE716", "\uE734", "\uE736" }; nav = Canvas.HomeNames.Select((t, i) => new Btn(t, icons[i], Kind.Nav, () => Go(i))).ToArray();
+            var icons = new[] { "\uE80F", "\uE77B", "\uE716", "\uE734", "\uE787", "\uE736" }; nav = Canvas.HomeNames.Select((t, i) => new Btn(t, icons[i], Kind.Nav, () => Go(i))).ToArray();
             sideTop.Dock = DockStyle.Top; sideFoot.Dock = DockStyle.Bottom; sideTop.Controls.Add(burger); sideTop.Controls.AddRange(nav); sideTop.Controls.Add(search);
             sideTop.Paint += (o, e) =>
             {
@@ -261,7 +270,7 @@ namespace DeadlockReport
                 if (e.KeyCode == Keys.F5) Rescan();
                 else if (e.Control && e.KeyCode == Keys.C && !typing && !Typing()) { if (e.Shift) CopyPage(); else CopyImage(); }
                 else if (e.Control && e.KeyCode == Keys.S) SavePng();
-                else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D5 && Ready) Go(e.KeyCode - Keys.D1);
+                else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode < Keys.D1 + nav.Length && Ready) Go(e.KeyCode - Keys.D1);
                 else if (e.Alt && e.KeyCode == Keys.Left && !showTrends && cur != null) { Go(ov.Page); e.Handled = true; }
                 else if (e.Control && e.KeyCode == Keys.F) { if (SlimNow) { if (Cramped) { roomy = true; ApplyLook(); } else { set.Look.SideHidden = false; LookChanged(); } } find.Focus(); find.SelectAll(); }
                 else if (e.KeyCode == Keys.F1) ShowKeys();
@@ -407,7 +416,11 @@ namespace DeadlockReport
             var menu = new Popup();
             menu.Add("\uE8C8", "Copy this page as an image", CopyPage, "Ctrl+Shift+C", Ready && !showTrends); menu.Add("\uE8D2", "Copy as text", CopyText, null, Ready); menu.Add("\uE74E", "Save as PNG…", SavePng, "Ctrl+S", Ready); menu.Rule();
             menu.Add("\uE72C", "Check for new matches", Rescan, "F5"); if (steam.Removed.Count > 0) menu.Add("\uE777", "Bring back removed matches (" + steam.Removed.Count + ")", () => Restore(null), null, !loading && !busy);
-            menu.Add("\uE71B", "Discord webhook…", () => EditWebhook()); menu.Add("\uE8A7", "Create desktop shortcut", MakeShortcut); menu.Add("\uE8B7", "Open data folder", () => OpenUrl(ErrorLog.Dir)); menu.Add("\uE765", "Keyboard shortcuts", ShowKeys, "F1"); menu.Rule();
+            menu.Add(Everyone.State == 1 ? "\uE73E" : "", "Compare with everyone", () =>
+            {
+                Everyone.Set(Everyone.State == 1 ? 2 : 1); Say(Everyone.State == 1 ? "Your matches are now compared with everyone's on the same hero." : "The comparison with everyone is off. Nothing is asked for it any more."); Redraw(false);
+            }, null, !Program.Demo);
+            menu.Add("\uE71B", "Discord…", () => { EditWebhook(); if (showTrends) Redraw(false); }, auto.On ? "posts by itself" : null); menu.Add("\uE8A7", "Create desktop shortcut", MakeShortcut); menu.Add("\uE8B7", "Open data folder", () => OpenUrl(ErrorLog.Dir)); menu.Add("\uE765", "Keyboard shortcuts", ShowKeys, "F1"); menu.Rule();
             menu.Add("\uE896", "Check for updates", () => CheckUpdates(true), null, !Program.Demo && !updating);
             menu.Add(set.Updates == 1 ? "\uE73E" : "", "Update automatically", () =>
             {
@@ -466,11 +479,13 @@ namespace DeadlockReport
                 OnUi(() =>
                 {
                     loading = false; steam.Commit();         // the scan only staged its finds, so drawing never races it
+                    n += TakeArrived();
                     if (err != null) Say("Could not read Steam files: " + err);
                     else if (n > 0 || order.Count == 0) { Fill(null); if (steam.Unreadable > 0) Say(steam.Unreadable + (steam.Unreadable == 1 ? " match file" : " match files") + " could not be read"); }
                     else if (names) Fill(null);              // another account signed in, or a friend changed their name
                     UpdateMissing(); if (view.Pic == null) Redraw(true);
                     if (queued != null) { var q = queued; queued = null; Fetch(q, queuedOpen); }
+                    GetNew(); PostNext();
                 });
                 // last, because the game can be on a slower disk; a map that is already open gets drawn again
                 try { if (Assets.ReadMap(steam.GameFiles())) OnUi(() => { if (cur != null && !showTrends && tab == Canvas.MacroTab) Redraw(false); }); }
@@ -585,8 +600,19 @@ namespace DeadlockReport
             foreach (var b in nav) b.On = showTrends && b == nav[ov.Page]; post.Enabled = !busy && Ready; copy.Enabled = Ready; LayoutBar();
             int width = Math.Max(400, view.ClientSize.Width - S(14)); view.Scale1 = Math.Min(width / (float)Canvas.W, 1.35f * Ui.Dpi);
             if (cur == null && !showTrends && (loading || order.Count > 0)) return;
-            StopMoment(); film = null; view.Show(Canvas.ToBitmap(view.Scale1, c => { float h = cur == null && !showTrends ? c.Welcome(steam.Root != null, Rescan, AddById) : Draw(c, true); film = c.Film; return h; }, view.Hits), top); view.Invalidate();
+            StopMoment(); film = null; Everyone.Shown = null; view.Show(Canvas.ToBitmap(view.Scale1, c => { float h = cur == null && !showTrends ? c.Welcome(steam.Root != null, Rescan, AddById) : Draw(c, true); film = c.Film; return h; }, view.Hits), top); view.Invalidate(); AskSite();
         }
+        /// <summary>Gets the numbers the page wanted and didn't have, in the background. The page is only drawn again if it still shows that hero.</summary>
+        void AskSite()
+        {
+            string want = Everyone.Want; if (want == null || asking || Program.Demo) return; Everyone.Want = null; asking = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Crowd c = null; try { c = Everyone.Ask(want); } catch (WebException) { } catch (IOException) { } catch (Exception e) { ErrorLog.Add(e); }
+                OnUi(() => { asking = false; Everyone.Answer(want, c); if (Everyone.Shown == want) Redraw(false); else AskSite(); PostNext(); });
+            });
+        }
+        bool asking;
         // ---- playing a moment on the Macro tab ----
         Film film; int ticked;
         /// <summary>Shows the open moment at its current second. Only the map is drawn again, which is quick enough to animate.</summary>
@@ -606,7 +632,9 @@ namespace DeadlockReport
         float Draw(Canvas c, bool live)
         {
             if (live) { c.ScrollTo = y => view.To((int)(y * view.Scale1), true); c.PlayMoment = PlayMoment; c.SeekMoment = t => { StopMoment(); Canvas.Replay.At = t; Frame(); }; }
+            if (live) { c.OpenDiscord = () => { EditWebhook(); Redraw(false); }; c.RecapPosts = auto.Weeks; }
             if (live) c.OpenHero = h => { ov.Hero = seenHero = h; ov.Page = seenPage = Canvas.HeroPageIndex; ov.Mode = ov.Period = "all"; showTrends = true; list.On = null; Redraw(true); };
+            if (live) c.OpenHighlight = h => { tab = Canvas.MacroTab; var me = steam.Me(h.M); if (me.Macro == null) tab = Canvas.TimelineTab; else { var v = Canvas.Replay.For(h.M, me); v.Ask = h.T; v.AskTop = true; } Open(h.M); if (tab == Canvas.MacroTab) c.ScrollTo(Canvas.Replay.MapY - 10); };
             if (showTrends) return c.Overview(steam, ov, live ? (Action)(() => { bool turned = ov.Page != seenPage || ov.Hero != seenHero; seenPage = ov.Page; seenHero = ov.Hero; Redraw(turned); }) : null, live ? (Action<Match>)Open : null);
             if (!live) return c.Report(steam, cur, sel, null);
             return c.Report(steam, cur, sel, p => { sel = p; Redraw(false); }, tab, t => { bool same = t == tab; tab = t; Redraw(!same); });
@@ -654,7 +682,7 @@ namespace DeadlockReport
             Sheet.Keys1(this, new[]
             {
                 new[] { "Ctrl+C", "Copy the report as an image" }, new[] { "Ctrl+Shift+C", "Copy the page you're looking at" }, new[] { "Ctrl+S", "Save as PNG" }, new[] { "Ctrl+F", "Search your matches" },
-                new[] { "Ctrl+1 – 5", "Open a page from the sidebar" }, new[] { "Ctrl+Tab", "Next tab or page (add Shift for the previous one)" }, new[] { "Alt+Left", "Back from a match" }, new[] { "PgUp / PgDn", "Scroll the page (also Home, End and the arrow keys)" },
+                new[] { "Ctrl+1 – " + nav.Length, "Open a page from the sidebar" }, new[] { "Ctrl+Tab", "Next tab or page (add Shift for the previous one)" }, new[] { "Alt+Left", "Back from a match" }, new[] { "PgUp / PgDn", "Scroll the page (also Home, End and the arrow keys)" },
                 new[] { "F5", "Check for new matches" }, new[] { "Ctrl+Z", "Undo a change while Customize is open" }, new[] { "Esc", "Clear the search or close Customize" }
             });
         }
@@ -711,32 +739,84 @@ namespace DeadlockReport
                     try { using (var b = Share()) b.Save(d.FileName, ImageFormat.Png); Say("Saved"); }
                     catch (ExternalException) { Say("Could not save there"); }
         }
+        /// <summary>The Discord settings. True when there is a webhook afterwards.</summary>
         bool EditWebhook()
         {
-            string s = Sheet.Ask(this, "Discord webhook", "In Discord, open your channel's settings > Integrations > Webhooks > New Webhook > Copy Webhook URL, then paste it here. Leave it empty to remove it. It's stored encrypted on this PC.", set.Webhook, true, "Save");
-            if (s == null) return false;
-            s = s.Trim();
-            if (s != "" && !Discord.IsWebhook(s)) { Sheet.Tell(this, "That isn't a Discord webhook", "It should start with https://discord.com/api/webhooks/"); return false; }
-            set.Webhook = s; set.Save(); Say(s == "" ? "Webhook removed" : "Webhook saved");
-            return s != "";
+            var on = new[] { auto.Matches, auto.Weeks, set.OnlineOk }; var was = (bool[])on.Clone(); string had = set.Webhook;
+            string s = Sheet.Channel(this, had, on, (url, done) => ThreadPool.QueueUserWorkItem(_ => { int again; string err = Discord.Send(url, "Deadlock Match Report can post to this channel.", null, out again); OnUi(() => done(err == null ? null : "Not sent: " + err)); }));
+            if (s == null) return false; set.Webhook = s; set.OnlineOk = on[2]; auto.SetMatches(on[0], steam); auto.SetWeeks(on[1], steam, DateTime.Now); quiet = default(DateTime); slow = 0; SaveAuto();
+            Say(s == "" ? (had == "" ? "No webhook set" : "Webhook removed") : on[0] && !was[0] ? "From now on, new matches are posted to Discord while the app is open." : on[1] && !was[1] ? "The recap of this week is posted to Discord when the next one begins." : was[0] && !on[0] || was[1] && !on[1] ? "Saved. That is no longer posted by itself." : "Saved"); return s != "";
         }
         void PostDiscord()
         {
             if (!Ready || busy || (set.Webhook == "" && !EditWebhook())) return;
-            byte[] png; using (var b = Share()) png = Discord.Png(b);
-            string msg = showTrends ? Discord.OverviewSummary(steam, ov) : Discord.Summary(steam, cur, sel), url = set.Webhook;
-            busy = true; post.Enabled = false; Say("Posting…");
+            byte[] png; using (var b = Share()) png = Discord.Png(b); long id = showTrends || sel != steam.Me(cur) ? 0 : cur.Id; var weeks = showTrends && ov.Page == Canvas.WeekPageIndex ? Week.All(steam) : new List<DateTime>(); var week = weeks.Count == 0 ? default(DateTime) : weeks[Math.Min(weeks.Count - 1, ov.Week)];
+            Say("Posting…"); Send(showTrends ? Discord.OverviewSummary(steam, ov) : Discord.Summary(steam, cur, sel), png, (err, again) =>
+            {
+                if (err == null && auto.On) { if (id != 0) auto.Done(id); if (auto.Weeks && week > auto.Week && week < Week.Monday(DateTime.Now)) auto.Week = week; SaveAuto(); }     // no need to post it a second time
+                Say(err == null ? "Posted to Discord" : "Not posted: " + err);
+            });
+        }
+        void Send(string msg, byte[] png, Action<string, int> done)
+        {
+            string url = set.Webhook; busy = true; post.Enabled = false;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                string err = null;
-                try { Discord.Post(url, msg, png); }
-                catch (WebException e)
+                int again; string err; try { err = Discord.Send(url, msg, png, out again); } catch (Exception e) { err = e.Message; again = Discord.Never; ErrorLog.Add(e); }
+                OnUi(() => { busy = false; post.Enabled = Ready; done(err, again); });
+            });
+        }
+
+        // ---- posting by itself ----
+        readonly Autopost auto = new Autopost(); DateTime quiet; int slow; bool fetching; readonly Dictionary<long, byte[]> arrived = new Dictionary<long, byte[]>(); readonly Dictionary<long, KeyValuePair<int, DateTime>> tries = new Dictionary<long, KeyValuePair<int, DateTime>>();
+        readonly System.Windows.Forms.Timer lookTimer = new System.Windows.Forms.Timer { Interval = 120000 }, nextTimer = new System.Windows.Forms.Timer { Interval = 4000 };
+        void SaveAuto() { if (Program.Demo) return; set.Auto = auto.Encode(); set.Save(); lookTimer.Enabled = auto.On; }
+
+        /// <summary>Gets one new match from the match site, if the player allowed that. The site may need a while to have it, so it is asked again later, less and less often, and never sooner than the site says.</summary>
+        void GetNew()
+        {
+            if (!auto.On || !set.OnlineOk || fetching || busy || Program.Demo) return; KeyValuePair<int, DateTime> t; var now = DateTime.UtcNow;
+            long id = steam.Missing().Where(x => x > auto.Above && (!tries.TryGetValue(x, out t) || t.Key < 12 && t.Value < now)).DefaultIfEmpty(0).Min(); if (id == 0) return; fetching = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                byte[] got = null; int wait = 0, sec;
+                try { got = SteamData.Download(id); }
+                catch (WebException e) { var r = e.Response as HttpWebResponse; if (r != null && (int)r.StatusCode == 429 && int.TryParse(r.Headers["Retry-After"], out sec)) wait = Math.Max(60, Math.Min(3600, sec)); }
+                catch (IOException) { }
+                catch (Exception e) { ErrorLog.Add(e); }
+                OnUi(() =>
                 {
-                    var r = e.Response as HttpWebResponse; int c = r == null ? 0 : (int)r.StatusCode;
-                    err = c == 401 || c == 404 ? "that webhook no longer exists" : c == 429 ? "Discord asked to slow down, try again shortly" : e.Message;
-                }
-                catch (Exception e) { err = e.Message; }
-                OnUi(() => { busy = false; post.Enabled = true; Say(err == null ? "Posted to Discord" : "Not posted: " + err); });
+                    fetching = false; KeyValuePair<int, DateTime> was; int n = tries.TryGetValue(id, out was) ? was.Key + 1 : 1; tries[id] = new KeyValuePair<int, DateTime>(n, DateTime.UtcNow.AddSeconds(Math.Max(wait, 120 * n)));
+                    if (got == null) { PostNext(); return; } arrived[id] = got; if (loading) return; if (TakeArrived() > 0) { Fill(null); UpdateMissing(); } GetNew(); PostNext();
+                });
+            });
+        }
+        /// <summary>Adds what was fetched, on the window's thread and never during a scan, because both use the same list.</summary>
+        int TakeArrived()
+        {
+            int n = 0; foreach (var q in arrived) try { if (steam.Add(q.Value, true, q.Key)) n++; } catch (Exception e) { ErrorLog.Add(e); } arrived.Clear(); return n;
+        }
+
+        /// <summary>Posts the next thing that is due: a new match, or last week's recap. One at a time, with a few seconds between them.</summary>
+        void PostNext()
+        {
+            if (!auto.On || busy || loading || fetching || set.Webhook == "" || DateTime.UtcNow < quiet || Program.Demo) return;
+            var m = auto.Waiting(steam, DateTime.UtcNow).FirstOrDefault(); var week = m == null ? auto.Recap(steam, DateTime.Now, steam.Missing()) : default(DateTime); if (m == null && week == default(DateTime)) return; string msg, what; byte[] png;
+            if (m != null)
+            {
+                var me = steam.Me(m); if (Everyone.State == 1 && Everyone.Has(m) && Everyone.For(me.Hero, m.Brawl) == null && Everyone.Want != null) { AskSite(); return; }      // the picture has the comparison on it, so that comes first
+                msg = Discord.Summary(steam, m, me); what = "your " + Assets.Hero(me.Hero) + " match"; using (var b = Canvas.ToBitmap(1.6f, c => c.Report(steam, m, me, null), null)) png = Discord.Png(b);
+            }
+            else
+            {
+                msg = Discord.WeekSummary(steam, Week.For(steam, week)); what = "last week's recap"; int at = Week.All(steam).IndexOf(week); using (var b = Canvas.ToBitmap(1.6f, c => c.Overview(steam, new OverviewState { Page = Canvas.WeekPageIndex, Week = at }, null, null), null)) png = Discord.Png(b);
+            }
+            Send(msg, png, (err, again) =>
+            {
+                if (err == null || again == Discord.Never) { if (m != null) auto.Done(m.Id); else if (auto.Weeks) auto.Week = week; }
+                if (again == Discord.Gone) { auto.SetMatches(false, steam); auto.SetWeeks(false, steam, DateTime.Now); SaveAuto(); Say("Discord doesn't know your webhook any more, so nothing is posted by itself now. More > Discord sets a new one."); return; }
+                if (err != null && slow == 0) Say("Could not post " + what + ": " + err); SaveAuto(); if (err == null) { slow = 0; quiet = DateTime.UtcNow.AddSeconds(3.5); Say("Posted " + what + " to Discord"); nextTimer.Start(); return; }      // a scan that ends in between doesn't shorten the pause
+                quiet = DateTime.UtcNow.AddSeconds(Math.Min(3600, Math.Max(60, again) * Math.Pow(2, Math.Min(6, slow++))));      // a while, and longer each time
             });
         }
 

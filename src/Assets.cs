@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace DeadlockReport
 {
@@ -63,8 +64,8 @@ namespace DeadlockReport
                     if (c[0] == "h") { heroes[id] = c[2]; Color q; if (c.Length > 3 && Look.TryHex(c[3], out q)) hues[id] = q; }
                     else
                     {
-                        items[id] = c[2]; slots[id] = c.Length > 3 ? c[3] : ""; if (c.Length > 4 && c[4] == "antiheal") antiHeal.Add(id);
-                        var x = new ItemInfo { Id = id, Name = c[2], Slot = slots[id], AntiHeal = antiHeal.Contains(id) };
+                        items[id] = Readable(c[2]); slots[id] = c.Length > 3 ? c[3] : ""; if (c.Length > 4 && c[4] == "antiheal") antiHeal.Add(id);
+                        var x = new ItemInfo { Id = id, Name = items[id], Slot = slots[id], AntiHeal = antiHeal.Contains(id) };
                         int n;
                         if (c.Length > 5 && int.TryParse(c[5], out n)) x.Cost = n;
                         if (c.Length > 6 && int.TryParse(c[6], out n)) x.Tier = n;
@@ -80,10 +81,26 @@ namespace DeadlockReport
                         if (c.Length > 11) x.Parts.AddRange(c[11].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
                         info[id] = x;
                         if (!string.IsNullOrEmpty(x.Class)) byClass[x.Class] = x;
-                        if (!x.Special && !byName.ContainsKey(x.Name)) byName[x.Name] = x;
+                        if (!x.Special && !byName.ContainsKey(c[2])) byName[c[2]] = x;          // by the name in the list, so a made-up one never stands in for a real item
                     }
                 }
             }
+        }
+        /// <summary>
+        /// The game's own name for an item, or words made from its code when the list has no name for it yet. That happens to items of an
+        /// event: "upgrade_yule_log" becomes "Yule Log".
+        /// </summary>
+        public static string Readable(string name)
+        {
+            if (name == null || !name.StartsWith("upgrade_", StringComparison.Ordinal)) return name;
+            var b = new StringBuilder();
+            foreach (var w in name.Substring(8).Split(new[] { '_' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string s = b.Length > 0 && Array.IndexOf(new[] { "a", "and", "at", "for", "in", "of", "on", "the", "to" }, w) >= 0 ? w : char.ToUpperInvariant(w[0]) + w.Substring(1);
+                if (Array.IndexOf(new[] { "santas", "scrooges", "winters", "years" }, w) >= 0) s = s.Substring(0, s.Length - 1) + "'s";
+                b.Append(b.Length > 0 ? " " : "").Append(s);
+            }
+            return b.Length == 0 ? name : b.ToString();
         }
         static readonly Dictionary<int, ItemInfo> info = new Dictionary<int, ItemInfo>();
         static readonly Dictionary<string, ItemInfo> byClass = new Dictionary<string, ItemInfo>(), byName = new Dictionary<string, ItemInfo>();

@@ -333,7 +333,7 @@ namespace DeadlockReport
             foreach (long a in MyAccounts) { var p = m.Players.FirstOrDefault(x => x.Account == a); if (p != null) return p; }
             return null;
         }
-        /// <summary>True if every word typed in the search box starts a word of the match: hero, mode, won or lost, grade, month, friends or match number.</summary>
+        /// <summary>True if every word typed in the search box starts a word of the match: hero, mode, won or lost, grade, month, friends, match number, or "left" when someone did.</summary>
         public bool Fits(Match m, string search)
         {
             var want = (search ?? "").ToLowerInvariant().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
@@ -345,6 +345,7 @@ namespace DeadlockReport
                 bool? w = m.Won(p.Team);
                 have.Add(Assets.Hero(p.Hero)); have.Add(Analysis.Grade(p.Score)); if (w != null) have.Add(w.Value ? "won win victory" : "lost loss defeat");
             }
+            if (m.Leavers.Count > 0) have.Add("left early leaver"); if (p != null) have.AddRange(Highlights.Of(m, p).Select(h => h.Title));
             foreach (var q in m.Players) if (q != p) { string n = NameOf(q); if (n != null) have.Add(n); }
             var words = string.Join(" ", have.ToArray()).ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             return want.All(t => words.Any(x => x.StartsWith(t, StringComparison.Ordinal)));

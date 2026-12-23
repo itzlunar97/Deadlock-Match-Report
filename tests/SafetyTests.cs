@@ -162,7 +162,7 @@ namespace DeadlockReport
             {
                 while (true)
                 {
-                    HttpListenerContext c; try { c = l.GetContext(); } catch (HttpListenerException) { return; } catch (ObjectDisposedException) { return; }
+                    HttpListenerContext c; try { c = l.GetContext(); } catch (HttpListenerException) { return; } catch (InvalidOperationException) { return; }     // stopped, before or while waiting
                     string p = c.Request.Url.AbsolutePath; asked.Add(p); if (p == "/ok") headers = string.Join("; ", c.Request.Headers.AllKeys.OrderBy(k => k).Select(k => k + "=" + c.Request.Headers[k]).ToArray()); new StreamReader(c.Request.InputStream).ReadToEnd();
                     try { if (p == "/go") { c.Response.StatusCode = 302; c.Response.RedirectLocation = at + "target"; } else { var b = new byte[p == "/big" ? 3 << 20 : 10]; c.Response.OutputStream.Write(b, 0, b.Length); } c.Response.Close(); } catch (HttpListenerException) { }
                 }
@@ -170,7 +170,7 @@ namespace DeadlockReport
             try
             {
                 Ok(Net.Read(at + "ok", 5000, 10).Length == 10, "an answer that is just small enough"); Ok(Refuses(() => Net.Read(at + "ok", 5000, 9)) && Refuses(() => Net.Read(at + "big", 5000, 1 << 20)), "one that is too large is cut off"); Ok(Refuses(() => Net.Read(at + "go", 5000, 100)), "a redirect to an address without encryption is refused");
-                bool stopped = false; try { Discord.Post(at + "go", "text", new byte[4]); } catch (WebException) { stopped = true; } Ok(stopped && !asked.Contains("/target"), "a report is never passed on to another address"); Ok(ServicePointManager.SecurityProtocol == (SecurityProtocolType)3072, "TLS 1.2 and nothing older");
+                int again; Ok(Discord.Send(at + "go", "text", new byte[4], out again) != null && !asked.Contains("/target"), "a report is never passed on to another address"); Ok(ServicePointManager.SecurityProtocol == (SecurityProtocolType)3072, "TLS 1.2 and nothing older");
                 Ok(headers == "Host=localhost:48124; User-Agent=DeadlockMatchReport" || headers == "Connection=Keep-Alive; Host=localhost:48124; User-Agent=DeadlockMatchReport", "a website learns nothing but the app's name: " + headers);
             }
             finally { l.Stop(); }

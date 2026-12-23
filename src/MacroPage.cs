@@ -9,10 +9,10 @@ namespace DeadlockReport
     /// <summary>What the Macro tab has open: the part of the match, the chosen moment, and the second its map stands at.</summary>
     class MacroView
     {
-        public long Id; public int Slot, Part, Pick = -1, Ask = -1; public double At; public bool Playing; public float MapY;     // Ask: the time of a moment to open; MapY: where the map is on the page
+        public long Id; public int Slot, Part, Pick = -1, Ask = -1; public bool AskTop; public double At; public bool Playing; public float MapY;     // Ask: the time of a moment to open, AskTop: a highlight instead of a death or a chance; MapY: where the map is on the page
         /// <summary>Starts over when another match or another player is on the page.</summary>
         public MacroView For(Match m, Player p) { if (Id != m.Id || Slot != p.Slot) { Id = m.Id; Slot = p.Slot; Part = 0; Pick = Ask = -1; At = 0; Playing = false; } return this; }
-        public void Open(List<Moment> all, int i) { Pick = i; At = all[i].Death ? all[i].To : all[i].From; }
+        public void Open(List<Moment> all, int i) { Pick = i; At = all[i].Death || all[i].Top != null ? all[i].To : all[i].From; }
     }
 
     /// <summary>The one part of a page that can move: the map, while a moment plays. The window redraws just this area.</summary>
@@ -45,8 +45,8 @@ namespace DeadlockReport
         {
             if (p.Macro == null) { Card(y, 92); Header(Pad, y, W - 2 * Pad, "Macro"); Text(Macro.Teams(m) ? "This match file has no record of where everyone was, so there is nothing to coach from." : "Macro is about playing around your team, so there is nothing to coach in a match without teammates.", Pad + 16, y + 62, 13.5f, false, Theme.Dim, -1, W - 2 * Pad - 32); return y + 92; }
             var tracks = s.Movement(m); if (!m.Players.All(q => tracks.ContainsKey(q.Slot))) tracks = new Dictionary<int, Track>();
-            var all = Coach.Moments(m, p, tracks); var v = Replay.For(m, p); if (v.Pick >= all.Count) v.Pick = -1;
-            if (v.Ask >= 0) { int k = all.FindIndex(q => q.T == v.Ask); v.Ask = -1; if (k >= 0) { v.Open(all, k); if (v.Part > 0 && PartOf(m, all[k].T) != v.Part) v.Part = 0; } }
+            var all = Highlights.With(Coach.Moments(m, p, tracks), m, p); var v = Replay.For(m, p); if (v.Pick >= all.Count) v.Pick = -1;
+            if (v.Ask >= 0) { int k = all.FindIndex(q => q.T == v.Ask && (q.Top != null) == v.AskTop); if (k < 0) k = all.FindIndex(q => q.T == v.Ask); v.Ask = -1; if (k >= 0) { v.Open(all, k); if (v.Part > 0 && PartOf(m, all[k].T) != v.Part) v.Part = 0; } }
             y = MacroGrade(s, m, p, y) + Theme.Gap;
             y = CoachCard(m, p, all, y, Watcher(m, p, redraw == null ? (Action<int>)null : t => redraw())) + Theme.Gap;
             v.MapY = y; y = MapCard(m, p, tracks, all, v, y, redraw) + Theme.Gap;
@@ -54,13 +54,18 @@ namespace DeadlockReport
             if (tracks.Count > 0) y = (m.Brawl ? RoundRows(s, m, p, tracks, y) : PlayersUp(m, p, tracks, y)) + Theme.Gap;
             if (m.Mode == 1 && p.Income.Sum() > 0) y = Income(m, p, y) + Theme.Gap;
             y = MacroBoard(s, m, p, y, pick) + 12;
-            return y + Wrapped(Macro.ScoreHelp + " Positions are recorded once a second, so a number can be a second or two off.", Pad + 4, y, W - 2 * Pad - 8, 12, Theme.Dim);
+            var gone = Uneven.Gone(m, p); string note = gone == null ? "" : " " + (s.NameOf(gone) ?? Assets.Hero(gone.Hero)) + " left at " + Analysis.Clock(gone.Left) + ", so your team was a player short from then on. The tips don't blame you for that, but the numbers and the grade include it.";
+            return y + Wrapped(Macro.ScoreHelp + " Positions are recorded once a second, so a number can be a second or two off." + note, Pad + 4, y, W - 2 * Pad - 8, 12, Theme.Dim);
         }
 
         /// <summary>Opens a moment on the Macro tab and scrolls to its map. go switches tabs; null in a picture.</summary>
         Action<int> Watcher(Match m, Player p, Action<int> go)
         {
-            if (go == null) return null; return t => { var v = Replay.For(m, p); v.Ask = t; go(MacroTab); if (ScrollTo != null) ScrollTo(v.MapY - 10); };
+            if (go == null) return null; return t => { var v = Replay.For(m, p); v.Ask = t; v.AskTop = false; go(MacroTab); if (ScrollTo != null) ScrollTo(v.MapY - 10); };
+        }
+        Action<Highlight> TopWatcher(Match m, Player p, Action<int> go)
+        {
+            if (go == null) return null; return h => { var v = Replay.For(m, p); v.Ask = h.T; v.AskTop = true; go(MacroTab); if (ScrollTo != null) ScrollTo(v.MapY - 10); };
         }
         /// <summary>Moments to look at again, each a button that opens it on the map. Returns the height they take.</summary>
         float Again(List<int> ts, float x, float y, float w, Action<int> watch, bool draw)
@@ -157,7 +162,7 @@ namespace DeadlockReport
         /// <summary>The stretches the moments can be narrowed to, after "Whole match": each round, or early, middle and late.</summary>
         static List<Span> Stretches(Match m) { return m.Brawl ? m.Bouts.Select(b => b.S).ToList() : new[] { 0, 600, 1500 }.Where(t => t < m.Dur).Select(t => new Span { A = t, B = t == 0 ? 600 : t == 600 ? 1500 : m.Dur + 1 }).ToList(); }
         static int PartOf(Match m, int t) { var l = Stretches(m); return Math.Max(1, 1 + l.FindLastIndex(q => q.A <= t)); }
-        static Color MomentColor(Moment q) { return !q.Death ? q.Good ? Theme.Win : Theme.Award : q.F.Macro ? Theme.Loss : Theme.Dim; }
+        static Color MomentColor(Moment q) { return q.Top != null ? Theme.Accent : !q.Death ? q.Good ? Theme.Win : Theme.Award : q.F.Macro ? Theme.Loss : Theme.Dim; }
 
         float MapCard(Match m, Player p, Dictionary<int, Track> tracks, List<Moment> all, MacroView v, float y, Action redraw)
         {
@@ -166,7 +171,7 @@ namespace DeadlockReport
             var cur = v.Pick >= 0 && v.Pick < all.Count && tracks.Count > 0 ? all[v.Pick] : null; if (cur != null) v.At = Math.Max(cur.From, Math.Min(cur.To, v.At));
 
             // what the chosen moment says, under the map
-            string hint = all.Count == 0 ? "You didn't die, and your team never had two players more than theirs for long. There's nothing to replay." : redraw == null ? "Numbers match the list. Red: a death that came down to position or timing. Grey: a fair fight. " + (all.Any(q => !q.Death) ? "Yellow: an advantage your team didn't use." : "") : "Pick a moment, on the map or in the list, to see where everyone was in the seconds before it.";
+            string hint = all.Count == 0 ? "You didn't die, and your team never had two players more than theirs for long. There's nothing to replay." : redraw == null ? "Numbers match the list. Red: a death that came down to position or timing. Grey: a fair fight. " + (all.Any(q => q.E != null && !q.Good) ? "Yellow: an advantage your team didn't use. " : "") + (all.Any(q => q.Top != null || q.Good) ? "The rest went your way." : "") : "Pick a moment, on the map or in the list, to see where everyone was in the seconds before it.";
             hint += all.Count == 0 ? "" : m.Brawl ? " Diamonds are the objectives of each round." : " Diamonds are objectives; the dark ones had fallen by the end.";
             const string key = "Round faces are your team, square ones the enemy, and the ring marks you. The dashed circle is 45 m, the distance that counts as near you. A cross is where someone just fell.";
             float dw = W - 2 * Pad - 64, dh = cur == null ? Tall(hint, dw, 13) + 24 : 40 + Tall(cur.What, dw, 13) + (cur.Do == "" ? 0 : 5 + Tall("Try: " + cur.Do, dw, 13)) + 8 + Tall(key, dw, 12) + 12, H = 50 + MS + 46 + dh + 16; Card(y, H);
@@ -181,7 +186,7 @@ namespace DeadlockReport
                     Hot(x, my + MS + 8, 34, 34, "Play or stop these seconds", PlayMoment, 17); float bx = x + 48, bw = MS - 48 - 8; int steps = Math.Min(30, cur.To - cur.From);
                     for (int i = 0; i <= steps; i++) { double at = cur.From + (cur.To - cur.From) * i / (double)Math.Max(1, steps); Hot(bx + bw * (i - .5f) / Math.Max(1, steps), my + MS + 8, bw / Math.Max(1, steps), 34, Ahead(cur, at), () => { v.At = at; if (SeekMoment != null) SeekMoment(at); else redraw(); }, 0); }
                 }
-                else Key(x, my + MS + 24, m);                               // nothing to play in a picture, so the colors of the list go there
+                else Key(x, my + MS + 24, all);                             // nothing to play in a picture, so the colors of the list go there
             }
             else
             {
@@ -192,9 +197,9 @@ namespace DeadlockReport
                 for (int k = 0; k < shown.Count; k++)
                 {
                     int i = shown[k]; var q = all[i]; var from = Within(lens.At(q.X, q.Y), area, 4); if (q.X == 0 && q.Y == 0) continue; if (Math.Abs(from.X - at[k].X) + Math.Abs(from.Y - at[k].Y) > 14) using (var pen = new Pen(Theme.Soft, 1)) g.DrawLine(pen, from, at[k]);
-                    Badge(k + 1, at[k].X, at[k].Y, MomentColor(q)); if (redraw != null) Hot(at[k].X - 12, at[k].Y - 12, 24, 24, q.Title + ", " + Analysis.Clock(q.T) + "\n" + q.Sub, Chosen(v, all, i, redraw), 12); else if (!Still) Hot(at[k].X - 12, at[k].Y - 12, 24, 24, q.Title + "\n" + q.Sub, null);
+                    Badge(k + 1, at[k].X, at[k].Y, MomentColor(q), q.Top != null); if (redraw != null) Hot(at[k].X - 12, at[k].Y - 12, 24, 24, q.Title + ", " + Analysis.Clock(q.T) + "\n" + q.Sub, Chosen(v, all, i, redraw), 12); else if (!Still) Hot(at[k].X - 12, at[k].Y - 12, 24, 24, q.Title + "\n" + q.Sub, null);
                 }
-                Key(x, my + MS + 24, m);
+                Key(x, my + MS + 24, all);
             }
 
             // the list
@@ -208,7 +213,7 @@ namespace DeadlockReport
             for (int k = 0; k < shown.Count; k++, ry += RowH)
             {
                 int i = shown[k]; var q = all[i]; bool on = cur == q; if (on) Box(lx - 6, ry, lw + 12, RowH - 1, Math.Min(9, R), Theme.Selected);
-                Badge(k + 1, lx + 12, ry + RowH / 2, MomentColor(q)); Text(Analysis.Clock(q.T), lx + 34, ry + RowH / 2, Fit(Analysis.Clock(q.T), 13, true, 42), true, Theme.Soft); float tx = lx + 82, tw = lw - 82; Text(q.Title, tx, ry + 12, 13.5f, true, Theme.Ink, -1, tw); Text(q.Sub, tx, ry + 28, Fit(q.Sub, 11.5f, false, tw), false, Theme.Dim, -1, tw);
+                Badge(k + 1, lx + 12, ry + RowH / 2, MomentColor(q), q.Top != null); Text(Analysis.Clock(q.T), lx + 34, ry + RowH / 2, Fit(Analysis.Clock(q.T), 13, true, 42), true, Theme.Soft); float tx = lx + 82, tw = lw - 82; Text(q.Title, tx, ry + 12, 13.5f, true, Theme.Ink, -1, tw); Text(q.Sub, tx, ry + 28, Fit(q.Sub, 11.5f, false, tw), false, Theme.Dim, -1, tw);
                 if (redraw != null && tracks.Count > 0) Hot(lx - 6, ry, lw + 12, RowH - 1, null, on ? () => { v.Pick = -1; redraw(); } : Chosen(v, all, i, redraw));
             }
             if (inPart.Count > shown.Count) Text("+" + (inPart.Count - shown.Count) + (inPart.Count - shown.Count == 1 ? " smaller one" : " smaller ones") + (redraw == null || v.Part > 0 ? "" : ". Pick a part of the match to see them."), lx, ry + 13, 12, false, Theme.Dim, -1, lw);
@@ -225,12 +230,19 @@ namespace DeadlockReport
         static Action Chosen(MacroView v, List<Moment> all, int i, Action redraw) { return () => { v.Open(all, i); redraw(); }; }
         static string Ahead(Moment q, double t) { int d = (int)Math.Round(q.To - t); return !q.Death ? Analysis.Clock((int)t) : d == 0 ? "When you died" : d + (d == 1 ? " second" : " seconds") + " before you died"; }
 
-        void Badge(int n, float cx, float cy, Color c) { Box(cx - 12, cy - 12, 24, 24, 12, Theme.Card); Box(cx - 10.5f, cy - 10.5f, 21, 21, 10.5f, c); Text(n.ToString(), cx, cy, 11.5f, true, Theme.On(c), 0); }
-        /// <summary>What the marks on the map mean.</summary>
-        void Key(float x, float y, Match m)
+        /// <summary>A numbered mark. Highlights have a ring around theirs, so they stand out without their color too.</summary>
+        void Badge(int n, float cx, float cy, Color c, bool ring = false)
         {
-            var l = new[] { new { T = "Bad position or timing", C = Theme.Loss }, new { T = "Fair fight", C = Theme.Dim }, new { T = "Chance missed", C = Theme.Award }, new { T = "Chance used", C = Theme.Win } }; float px = 11.5f; while (px > 8 && l.Sum(q => Width(q.T, px, false) + 14) + 3 * 14 > 440) px -= .25f;
-            foreach (var q in l) { Box(x, y - 4.5f, 9, 9, 4.5f, q.C); Text(q.T, x + 14, y, px, false, Theme.Dim); x += 14 + Width(q.T, px, false) + 14; }
+            Box(cx - 12, cy - 12, 24, 24, 12, Theme.Card); if (ring) using (var pen = new Pen(c, 1.6f)) g.DrawEllipse(pen, cx - 11.4f, cy - 11.4f, 22.8f, 22.8f);
+            float r = ring ? 9 : 10.5f; Box(cx - r, cy - r, 2 * r, 2 * r, r, c); Text(n.ToString(), cx, cy, ring ? 11 : 11.5f, true, Theme.On(c), 0);
+        }
+        /// <summary>What the marks on the map mean.</summary>
+        void Key(float x, float y, List<Moment> all)
+        {
+            // deaths on the first line, what the team made of its chances on the second
+            var l = new[] { new { T = "Bad position or timing", C = Theme.Loss, Row = 0 }, new { T = "Fair fight", C = Theme.Dim, Row = 0 }, new { T = "Chance missed", C = Theme.Award, Row = 1 }, new { T = "Chance used", C = Theme.Win, Row = 1 }, new { T = "Highlight", C = Theme.Accent, Row = 1 } }.Where(q => q.C != Theme.Accent || q.T != "Highlight" || all.Any(z => z.Top != null)).ToList();
+            float px = 11.5f; while (px > 8 && l.Where(q => q.Row == 1).Sum(q => Width(q.T, px, false) + 14) + 2 * 14 > 440) px -= .25f; float cx = x; int row = 0;
+            foreach (var q in l) { if (q.Row != row) { cx = x; row = q.Row; } float cy = y - 9 + 19 * row; if (q.T != "Highlight") Box(cx, cy - 4.5f, 9, 9, 4.5f, q.C); else { using (var pen = new Pen(q.C, 1.4f)) g.DrawEllipse(pen, cx - .3f, cy - 4.8f, 9.6f, 9.6f); Box(cx + 2, cy - 2.5f, 5, 5, 2.5f, q.C); } Text(q.T, cx + 14, cy, px, false, Theme.Dim); cx += 14 + Width(q.T, px, false) + 14; }
         }
         /// <summary>The point itself, or the nearest one on the map for something that lies outside it.</summary>
         static PointF Within(PointF q, RectangleF r, float edge) { return new PointF(Math.Max(r.X + edge, Math.Min(r.Right - edge, q.X)), Math.Max(r.Y + edge, Math.Min(r.Bottom - edge, q.Y))); }
@@ -303,13 +315,13 @@ namespace DeadlockReport
         /// <summary>One second of a moment: the map around you, everyone on it, the numbers near you, and the bar to move through it.</summary>
         void MomentMap(Match m, Player p, Dictionary<int, Track> tracks, Moment q, RectangleF area, MapPic land, double t)
         {
-            int s = Math.Max(0, Math.Min(m.Dur, (int)Math.Floor(t + 1e-6))); var mine = tracks[p.Slot]; var bout = m.Brawl ? m.Bouts.LastOrDefault(b => b.S.A <= q.T) : null; int face = Math.Max(0, Math.Min(m.Dur, q.Death ? q.T - 1 : q.From));
-            double cx = q.X, cy = q.Y; if (q.Death && mine.Up(face)) { cx = mine.X[face]; cy = mine.Y[face]; }
-            Lens whole = Lens.Of(area, p.Team, 0, 0, Ground.Half), lens = q.Death ? Lens.Of(area, p.Team, cx, cy, 3300) : bout != null ? LaneLens(area, p.Team, bout) : whole; if (!q.Death && !area.Contains(lens.At(q.X, q.Y))) lens = whole;     // so that you are in the picture
+            int s = Math.Max(0, Math.Min(m.Dur, (int)Math.Floor(t + 1e-6))); var mine = tracks[p.Slot]; var bout = m.Brawl ? m.Bouts.LastOrDefault(b => b.S.A <= q.T) : null; int face = Math.Max(0, Math.Min(m.Dur, q.Death ? q.T - 1 : q.Top != null ? q.T : q.From));
+            double cx = q.X, cy = q.Y; if (q.Death && mine.Up(face)) { cx = mine.X[face]; cy = mine.Y[face]; } else if (q.Top != null && mine.Up(face)) { cx = (cx + mine.X[face]) / 2; cy = (cy + mine.Y[face]) / 2; }     // a kill: halfway to where it landed
+            Lens whole = Lens.Of(area, p.Team, 0, 0, Ground.Half), lens = q.Death || q.Top != null ? Lens.Of(area, p.Team, cx, cy, 3300) : bout != null ? LaneLens(area, p.Team, bout) : whole; if (!q.Death && !area.Contains(lens.At(q.X, q.Y))) lens = whole;     // so that you are in the picture
             Box(area.X - 2, area.Y - 2, area.Width + 4, area.Height + 44, 0, Theme.Card); Floor(lens, land, 90); Posts(m, p.Team, lens, s, bout);
             var st = g.Save(); using (var clip = Ui.Round(area, Math.Min(12, R))) g.SetClip(clip, CombineMode.Intersect);
             // where people fell in the seconds before
-            foreach (var o in m.Players) foreach (var d in o.Deaths.Where(z => z.T <= s && z.T >= s - 12)) { var c = lens.At(d.X, d.Y); Color col = o == p ? Theme.Ink : o.Team == p.Team ? Theme.Win : Theme.Loss; using (var pen = new Pen(col, 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { g.DrawLine(pen, c.X - 6, c.Y - 6, c.X + 6, c.Y + 6); g.DrawLine(pen, c.X - 6, c.Y + 6, c.X + 6, c.Y - 6); } }
+            foreach (var o in m.Players) foreach (var d in o.Deaths.Where(z => z.T <= s && z.T >= (q.Top != null ? q.From : s - 12))) { var c = lens.At(d.X, d.Y); Color col = o == p ? Theme.Ink : o.Team == p.Team ? Theme.Win : Theme.Loss; using (var pen = new Pen(col, 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { g.DrawLine(pen, c.X - 6, c.Y - 6, c.X + 6, c.Y + 6); g.DrawLine(pen, c.X - 6, c.Y + 6, c.X + 6, c.Y - 6); } }
             int last = Enumerable.Range(0, 13).Select(i => s - i).FirstOrDefault(mine.Up); bool up = mine.Up(s); PointF me = up ? Place(mine, t, lens) : lens.At(mine.X[Math.Max(0, last)], mine.Y[Math.Max(0, last)]);
             if (up || q.Death) using (var pen = new Pen(Color.FromArgb(150, Theme.Ink), 1.2f) { DashStyle = DashStyle.Dash }) { float rr = lens.Metres(Macro.Reach); g.DrawEllipse(pen, me.X - rr, me.Y - rr, 2 * rr, 2 * rr); }
             foreach (var o in m.Players.OrderBy(z => z == p ? 1 : 0))
@@ -323,7 +335,7 @@ namespace DeadlockReport
 
             // time and numbers
             int us = 0, them = 0, ua = 0, ta = 0; foreach (var o in m.Players) { var k = tracks[o.Slot]; if (!k.Up(s)) continue; bool ours = o.Team == p.Team; if (ours) ua++; else ta++; if (up && k.Far(s, mine) <= Macro.Reach) { if (ours) us++; else them++; } }
-            string clock = Analysis.Clock(s), note = !q.Death ? "" : s >= q.To ? "you died" : (q.To - s) + " s before"; float cw = Width(clock, 19, true), nw = note == "" ? 0 : Width(note, 12, false) + 10; Chip(area.X + 10, area.Y + 10, cw + nw + 22, 32); Text(clock, area.X + 21, area.Y + 26, 19, true, Theme.Ink); if (note != "") Text(note, area.X + 31 + cw, area.Y + 27, 12, false, Theme.Soft);
+            int got = q.Top == null ? 0 : Highlights.Count(m, p, q.Top.Since, s); string clock = Analysis.Clock(s), note = !q.Death ? got == 0 ? "" : got + (got == 1 ? " kill" : " kills") : s >= q.To ? "you died" : (q.To - s) + " s before"; float cw = Width(clock, 19, true), nw = note == "" ? 0 : Width(note, 12, false) + 10; Chip(area.X + 10, area.Y + 10, cw + nw + 22, 32); Text(clock, area.X + 21, area.Y + 26, 19, true, Theme.Ink); if (note != "") Text(note, area.X + 31 + cw, area.Y + 27, 12, false, Theme.Soft);
             string near = up ? us + " v " + them : "out", alive = ua + " v " + ta; float w1 = Math.Max(Width(near, 15, true), Width("near you", 11, false)), w2 = Math.Max(Width(alive, 15, true), Width("alive", 11, false)), bx = area.Right - 10 - w1 - w2 - 40; Chip(bx, area.Y + 10, w1 + w2 + 40, 44);
             Text(near, bx + 12 + w1 / 2, area.Y + 25, 15, true, !up || us == them ? Theme.Ink : us > them ? Theme.Win : Theme.Loss, 0); Text("near you", bx + 12 + w1 / 2, area.Y + 42, 11, false, Theme.Soft, 0); Text(alive, bx + 28 + w1 + w2 / 2, area.Y + 25, 15, true, Theme.Ink, 0); Text("alive", bx + 28 + w1 + w2 / 2, area.Y + 42, 11, false, Theme.Soft, 0);
 

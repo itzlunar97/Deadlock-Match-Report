@@ -101,7 +101,7 @@ namespace DeadlockReport
         public int Seen, Near;                                                      // other players' kills and deaths while alive, and how many within 50 m
         public int Took, TookAt, Lost, LostAt, LostDead;                            // objectives
         public int Unspent = -1;                                                    // souls carried on average, or -1 when the file doesn't say (and in Street Brawl)
-        public List<Fall> Falls = new List<Fall>();
+        public List<Fall> Falls = new List<Fall>(); public List<Feat> Feats = new List<Feat>();
         public double[] Parts; public double Score;
         public int Alive { get { return Math.Max(1, Play - Did[Dead]); } }
         public double ShortShare { get { return Fought == 0 ? 0 : Short / (double)Fought; } }
@@ -283,12 +283,16 @@ namespace DeadlockReport
             {
                 if (!on[s] || !war[s]) continue;
                 int a = s, b = s; while (s < t.Len && on[s] && t.Up(s) && s - b <= 4) { if (war[s]) b = s; s++; } s--;
-                var fall = falls.FirstOrDefault(f => f.T >= a && f.T <= b + 3); falls.Remove(fall);
+                var fall = falls.FirstOrDefault(f => f.T >= a && f.T <= b + 3); falls.Remove(fall); bool lived = fall == null;
                 for (int stop = fall == null ? b : Math.Max(b, fall.T), late = b + 3; ;)
                 {
                     int from = Math.Max(a, stop - Stretch - 1), at = Math.Min(stop, from + 1), got = kills.RemoveAll(k => k >= from && k <= Math.Max(stop, late));
                     if (fall != null) { int c = side(fall.Us, fall.Them); l.Began[c]++; l.Died[c]++; l.Kills[c] += got; }
-                    else if (got > 0 || stop - from >= 4 && them[at] > 0) { int c = side(us[at] + 1, them[at]); l.Began[c]++; l.Kills[c] += got; }
+                    else if (got > 0 || stop - from >= 4 && them[at] > 0)
+                    {
+                        int c = side(us[at] + 1, them[at]), low = 100; l.Began[c]++; l.Kills[c] += got;
+                        if (got > 0 && lived) { for (int z = from; z <= stop; z++) if (t.Up(z)) low = Math.Min(low, t.Hp[z]); if (c == 2 || low <= 10) l.Feats.Add(new Feat { A = from, B = Math.Max(stop, late), Us = us[at] + 1, Them = them[at], Low = low }); }
+                    }
                     if (from == a) break; stop = from - 1; late = 0; fall = null;
                 }
             }

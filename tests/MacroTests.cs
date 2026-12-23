@@ -181,7 +181,7 @@ namespace DeadlockReport
                     Func<Hit, bool> row = h => h.Click != null && h.Tip == null && h.R.Height == 38 && h.R.X > 490 && h.R.X < 505;       // a line of the list of moments
                     Func<int, Bitmap> page = t => Canvas.ToBitmap(1, c => { c.PlayMoment = () => plays++; c.SeekMoment = q => sought = q; var h = c.Report(s, m, me, q => picked = q, t, q => { tab = q; redraws++; }); film = c.Film; return h; }, hits);
                     v.Id = 0; using (var b = page(Canvas.MacroTab)) Ok(b.Height > 1500 && film == null, n + "the page opens on the whole match"); if (pictures != null) using (var b = page(Canvas.MacroTab)) b.Save(Path.Combine(pictures, "macro-" + m.Id + ".png"));
-                    var all = Coach.Moments(m, me, s.Movement(m)); var first = all[0]; string at = Analysis.Clock(first.T); hits.First(h => h.Click != null && h.Tip != null && h.Tip.StartsWith(first.Title + ", " + at)).Click(); Ok(redraws == 1, n + "a moment's time can be clicked");
+                    var all = Highlights.With(Coach.Moments(m, me, s.Movement(m)), m, me); var first = all[0]; string at = Analysis.Clock(first.T); hits.First(h => h.Click != null && h.Tip != null && h.Tip.StartsWith(first.Title + ", " + at)).Click(); Ok(redraws == 1, n + "a moment's time can be clicked");
                     using (var b = page(Canvas.MacroTab)) { Ok(v.Pick == 0 && film != null && film.From == first.From && film.To == first.To && film.Area.Width > 400, n + "its replay covers the seconds before"); if (pictures != null) b.Save(Path.Combine(pictures, "macro-" + m.Id + "-moment.png")); }
                     if (film != null) using (var b = new Bitmap(1000, 1400)) using (var g = Graphics.FromImage(b)) for (double t = film.From; t <= film.To; t += .75) film.Draw(new Canvas(g), t);
                     hits.First(h => h.Tip == "Play or stop these seconds").Click(); string end = first.Death ? "When you died" : Analysis.Clock(first.To); hits.Last(h => h.Tip == end).Click(); Ok(plays == 1 && sought == first.To, n + "play and the time bar are connected");
@@ -204,14 +204,14 @@ namespace DeadlockReport
                 {
                     var x = Script.Small(mode, side); var m = Match.Load(x.File()); string n = m.ModeName + " " + side + " v " + side + ": "; File.WriteAllBytes(Path.Combine(dir, m.Id + ".meta"), x.File()); Ok(m.Players.Count == 2 * side && m.Players.All(p => Analysis.For(m, p).Count > 0), n + "everyone gets tips"); Ok(m.Players.All(p => p.Macro != null == side > 1), n + "macro needs teammates"); if (side > 1) Ok(m.Players[0].Macro.Falls.Count == 3 && m.Players[0].Macro.Falls[0].Why == "even" && m.Players[0].Macro.Falls[0].Gap >= 0, n + "deaths");
                     for (int t = 0; t < Canvas.TabNames.Length; t++) { int tb = t; foreach (var p in new[] { m.Players[0], m.Players.Last() }) { var who = p; using (var b = Canvas.ToBitmap(1, c => c.Report(s, m, who, q => { }, tb, q => { }), null)) Ok(b.Height > 200, n + "tab " + t); } }
-                    var all = Coach.Moments(m, m.Players[0], s.Movement(m)); v.For(m, m.Players[0]); for (int i = 0; i < all.Count; i++) { v.Pick = i; using (Canvas.ToBitmap(1, c => c.Report(s, m, m.Players[0], q => { }, Canvas.MacroTab, q => { }), null)) { } } v.Id = 0;
+                    var all = Highlights.With(Coach.Moments(m, m.Players[0], s.Movement(m)), m, m.Players[0]); v.For(m, m.Players[0]); for (int i = 0; i < all.Count; i++) { v.Pick = i; using (Canvas.ToBitmap(1, c => c.Report(s, m, m.Players[0], q => { }, Canvas.MacroTab, q => { }), null)) { } } v.Id = 0;
                 }
 
                 // a chance that began while you were still at your base, outside the lane a round's map shows
                 foreach (bool home in new[] { false, true })
                 {
                     var x = Script.Brawl(); x.Id = 7400; if (home) x.Stand(1, 55, 75, 1200, -9300); File.WriteAllBytes(Path.Combine(dir, "7400.meta"), x.File()); var fresh = new SteamData(null, dir) { MyAccounts = s.MyAccounts }; fresh.Scan(); var m = fresh.Matches[7400]; var me = m.Players[0]; string n = home ? "from the base: " : "from the lane: ";
-                    var all = Coach.Moments(m, me, fresh.Movement(m)); int k = all.FindIndex(q => !q.Death && q.T == 61); Ok(k >= 0 && (all[k].Y < -9000) == home, n + "a chance in the first round"); if (k < 0) continue; v.Id = 0; v.For(m, me); v.Part = 1; Film film = null; Func<Bitmap> page = () => Canvas.ToBitmap(1, c => { var h = c.Report(fresh, m, me, q => { }, Canvas.MacroTab, q => { }); film = c.Film; return h; }, null);
+                    var all = Highlights.With(Coach.Moments(m, me, fresh.Movement(m)), m, me); int k = all.FindIndex(q => q.E != null && q.T == 61); Ok(k >= 0 && (all[k].Y < -9000) == home, n + "a chance in the first round"); if (k < 0) continue; v.Id = 0; v.For(m, me); v.Part = 1; Film film = null; Func<Bitmap> page = () => Canvas.ToBitmap(1, c => { var h = c.Report(fresh, m, me, q => { }, Canvas.MacroTab, q => { }); film = c.Film; return h; }, null);
                     using (var b = page()) { int row = (int)v.MapY + 50 + 440 + 6; Ok(Enumerable.Range(40, 440).All(q => b.GetPixel(q, row) == b.GetPixel(40, row)), n + "nothing sticks out under the map"); }
                     v.Pick = k; v.At = all[k].From; using (var b = page())
                     {
@@ -224,7 +224,7 @@ namespace DeadlockReport
                 foreach (double far in new[] { 1e30, -4e9, double.NaN, double.PositiveInfinity })
                 {
                     var x = Script.Standard().Where(1, far, far); x.Id = 7300; var m = Match.Load(x.File()); File.WriteAllBytes(Path.Combine(dir, "7300.meta"), x.File()); var fresh = new SteamData(null, dir) { MyAccounts = s.MyAccounts }; v.Id = 0; Ok(m.Players[0].Deaths.All(d => Math.Abs(d.X) < 32000), "a death off the map, at " + far);
-                    using (Canvas.ToBitmap(1, c => c.Report(fresh, m, m.Players[0], q => { }, Canvas.MacroTab, q => { }), null)) { } v.Pick = 7; using (Canvas.ToBitmap(1, c => c.Report(fresh, m, m.Players[0], q => { }, Canvas.MacroTab, q => { }), null)) Ok(v.Pick == 7, "and its replay"); File.Delete(Path.Combine(dir, "7300.meta"));
+                    using (Canvas.ToBitmap(1, c => c.Report(fresh, m, m.Players[0], q => { }, Canvas.MacroTab, q => { }), null)) { } int gone = Highlights.With(Coach.Moments(m, m.Players[0], new Dictionary<int, Track>()), m, m.Players[0]).FindLastIndex(q => q.Death); v.Pick = gone; using (Canvas.ToBitmap(1, c => c.Report(fresh, m, m.Players[0], q => { }, Canvas.MacroTab, q => { }), null)) Ok(gone >= 7 && v.Pick == gone, "and its replay"); File.Delete(Path.Combine(dir, "7300.meta"));
                 }
 
                 int bad = 0; string such = ""; var was = Theme.Look;

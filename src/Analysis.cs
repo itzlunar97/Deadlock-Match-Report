@@ -173,6 +173,14 @@ namespace DeadlockReport
             if (sup > 3000 && mates.All(x => x == p || Support(x) < sup))
                 add(true, "support", 2, "Kept the team alive", N(sup) + " healing and barriers on allies, the most on your team.");
 
+            // parries: the same skill on every hero, unlike anything that depends on the gun
+            if (p.Aim != null)
+            {
+                int hit = (int)p.Aim.V[Aim.Parried], tries = Aim.Tries(p);
+                if (hit >= 3 && hit * 2 >= tries) add(true, "parry", 1.6 + hit * .1, "Well-timed parries", hit + " of " + tries + " landed. Each one stops a melee attack and stuns whoever threw it.");
+                else if (tries >= 6 && hit * 5 <= tries) add(false, "parry", 1.5, "Parries that missed", (hit == 0 ? "None" : "Only " + hit) + " of " + tries + " landed. After a miss you can't parry for a few seconds, so wait until you see the attack coming.");
+            }
+
             // healing reduction
             var healer = foes.OrderByDescending(x => x.Cur(St.Healing)).First();
             double mh = Med(m.Players.Select(x => (double)x.Cur(St.Healing)));

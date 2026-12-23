@@ -13,11 +13,11 @@ namespace DeadlockReport
         static readonly string[] standard = { "lane", "creeps", "camps", "souls", "deathloss", "unspent" }, moves = { "numbers", "regroup", "lostfight", "alone", "hurt", "firstdown", "late", "advantage", "deadobj", "unspent", "clean" };
         /// <summary>
         /// Lane and farm patterns can only come up in Standard, so they are counted against those matches alone. Macro patterns need a
-        /// file that says where everyone was.
+        /// file that says where everyone was, and parries one that counts them.
         /// </summary>
         public static bool Counts(string key, Match m)
         {
-            if (standard.Contains(key) && m.Mode != 1 || key == "late" && !m.Brawl) return false;
+            if (standard.Contains(key) && m.Mode != 1 || key == "late" && !m.Brawl || key == "parry" && m.Players.All(p => p.Aim == null)) return false;
             return !moves.Contains(key) || key == "deadobj" && m.Mode == 1 || m.Players.All(p => p.Macro != null);
         }
 
@@ -64,10 +64,10 @@ namespace DeadlockReport
             if (a.Length != 2 || !long.TryParse(a[1], out k) || k <= 0 || k >= DateTime.MaxValue.Ticks || Canvas.Label(a[0], false) == a[0]) return;
             Key = a[0]; Since = new DateTime(k, DateTimeKind.Utc).ToLocalTime();
         }
-        /// <summary>How a match went for the focus, or null if it doesn't count: another mode, or played before the focus was chosen.</summary>
+        /// <summary>How a match went for the focus, or null if it doesn't count: another mode, played before the focus was chosen, or left early by someone.</summary>
         public static Result Of(SteamData s, Match m, bool before = false)
         {
-            var me = s.Me(m); if (Key == "" || me == null || !Patterns.Counts(Key, m) || m.Start >= Since == before) return null;
+            var me = s.Me(m); if (Key == "" || me == null || Uneven.Skip(m) || !Patterns.Counts(Key, m) || m.Start >= Since == before) return null;
             var f = Patterns.Flags(m, me).FirstOrDefault(z => !z.Good && z.Key == Key);
             return new Result { M = m, CameUp = f != null, Detail = f == null ? "" : f.Detail };
         }

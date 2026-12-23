@@ -10,7 +10,7 @@ namespace DeadlockReport
     {
         /// <summary>Set by the window: opens the Heroes page on a hero.</summary>
         public Action<int> OpenHero;
-        public const int GuidePageIndex = 4;
+        public const int GuidePageIndex = 5;
         static readonly string[] periods = { "all", "30", "7", "session" };
         public static string PeriodLabel(string k) { return k == "30" ? "Last 30 days" : k == "7" ? "Last 7 days" : k == "session" ? "Last session" : "All time"; }
         /// <summary>ms is newest first.</summary>
@@ -186,6 +186,30 @@ namespace DeadlockReport
                 new[] { "Died first", "The first death often decides a fight, because the rest is played a player down." },
                 new[] { "Rounds", "Street Brawl files don't say when a round started. The app works it out from when objectives fell, so it can be a few seconds off." }
             }, y) + Theme.Gap;
+            y = Terms("Highlights", new[]
+            {
+                new[] { "Double, triple kill", "Kills with no more than " + Highlights.Gap + " seconds from one to the next. Only your own count, not assists." },
+                new[] { "Kills without dying", "A streak of " + Highlights.Long + " kills or more between two of your deaths." },
+                new[] { "Beat the odds", "You got a kill and lived in a fight that began with more enemies than teammates near you." },
+                new[] { "Team wipe", "Their whole team was dead at the same time, and at least one of the kills was yours." }
+            }, y) + Theme.Gap;
+            y = Terms("Aim and range", new[]
+            {
+                new[] { "Shots that hit heroes", "Of the shots you fired at enemy heroes, the share that hit. The game counts every pellet of a shotgun on its own." },
+                new[] { "Headshots", "Of your hits on heroes, the share that were headshots." },
+                new[] { "Accuracy", "Of all your shots, the share that hit anything, troopers and objectives included." },
+                new[] { "A dash", "The game doesn't count the shots of some heroes. Distances and parries are there for everyone." },
+                new[] { "Damage by distance", "How far apart you and the enemy were when damage landed, both ways. It shows at what distance you win." },
+                new[] { "Full, reduced, least", "Inside a gun's range a hit does full damage; past it, less and less. Every gun has its own range." },
+                new[] { "Parries", "A parry stops a melee attack and stuns the attacker. After a missed one you can't parry for a few seconds." }
+            }, y) + Theme.Gap;
+            y = Terms("Averages and comparisons", new[]
+            {
+                new[] { "Against your usual", "Your other saved matches on the same hero, in the same mode." },
+                new[] { "Against everyone", "Every match of the last 30 days on the same hero, in the same mode and at any rank, from deadlock-api.com. Better than 75% means that three out of four results were below yours. Totals that grow with the length of a match, such as deaths, are left out." },
+                new[] { "Someone left early", "The rest of that match was played a player short, so it stays out of your averages and personal bests unless you count it. Its own report still shows everything." },
+                new[] { "Weekly recap", "Monday to Sunday. A match belongs to the day it began." }
+            }, y) + Theme.Gap;
             y = Terms("Items", new[]
             {
                 new[] { "Output", "Damage, healing and healing stopped that the game credits to the item. A dash means the game doesn't record its effect, not that the item is bad." },
@@ -204,7 +228,7 @@ namespace DeadlockReport
             }, y) + Theme.Gap;
             Func<string, string[]> about = k => { var a = HeroReport.Advice(k, false); return new[] { Label(k, false), a[0] + " Try: " + a[1] }; };
             y = Terms("Macro mistakes the app looks for, and what to try", new[] { "numbers", "lostfight", "regroup", "alone", "hurt", "firstdown", "late", "advantage", "deadobj" }.Select(about), y) + Theme.Gap;
-            y = Terms("Other mistakes, and what to try", new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "quiet", "lane", "creeps", "camps", "souls", "deathloss", "unspent" }.Select(about), y, "the last six only in Standard") + 12;
+            y = Terms("Other mistakes, and what to try", new[] { "damage", "kp", "deaths", "nemesis", "burst", "objectives", "antiheal", "quiet", "parry", "lane", "creeps", "camps", "souls", "deathloss", "unspent" }.Select(about), y, "the last six only in Standard") + 12;
             return y + Wrapped("The app compares numbers; it can't see why something happened. Treat every tip as a place to look, and trust the replay over the report.", Pad + 4, y, W - 2 * Pad - 8, 12.5f, Theme.Dim);
         }
     }

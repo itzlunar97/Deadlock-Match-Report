@@ -95,12 +95,14 @@ namespace DeadlockReport
     class Player
     {
         public long Account; public int Slot, Team, K, D, A, Net, Hero, LastHits, Denies, Lane, Mvp;
+        public int Left;                                        // the second this player left the match, or 0 if they stayed to the end
         public List<Death> Deaths = new List<Death>();
         public List<ItemBuy> Items = new List<ItemBuy>();
         public List<Snap> Snaps = new List<Snap>();
         public double Score;                                    // filled in by Analysis.ScoreAll
         public MacroLine Macro;                                 // filled in by Macro.Build, or null when movement wasn't recorded
         public long UnspentMinutes;                             // the game's own count: unspent souls added up once a minute
+        public Aim Aim;                                         // shots, parries and distances, or null when the file has none
         /// <summary>Souls earned by source (Standard): the numbers are the game's, see Sources.</summary>
         public readonly long[] Income = new long[16];
         public List<Insight> Tips;                              // filled in by Analysis.For
@@ -170,6 +172,8 @@ namespace DeadlockReport
         public bool? Won(int team) { return Outcome == 0 ? (bool?)(Winner == team) : null; }
         public List<Player> Team(int t) { return Players.Where(p => p.Team == t).ToList(); }
         public int RoundWins(int t) { return Rounds.Count(r => r.Winner == t); }
+        /// <summary>Players who left with a real part of the match still to go, the first one first. Leaving in the last moments changes nothing.</summary>
+        public List<Player> Leavers { get { return Players.Where(p => p.Left > 0 && Dur - p.Left > Math.Max(60, Dur / 20)).OrderBy(p => p.Left).ToList(); } }
 
         /// <summary>Reads a match file and scores its players. Anything wrong with the file comes out as InvalidDataException, so one bad file never stops a scan.</summary>
         public static Match Load(byte[] compressed)
@@ -201,13 +205,15 @@ namespace DeadlockReport
                 Dur = (int)dur, Outcome = (int)i.U(2), Winner = (int)i.U(3), Id = i.U(6), Mode = (int)i.U(9), MatchMode = (int)i.U(10),
                 Start = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(began).ToLocalTime()
             };
-            long unspent = i.Subs(15).Where(q => q.Strs(1).FirstOrDefault() == "Unspent Gold Minutes").Select(q => q.U(2)).FirstOrDefault();
+            // the file numbers its extra statistics itself, and says which is which
+            var named = new Dictionary<long, int>();
+            foreach (var q in i.Subs(15, 1000)) { int at = Array.IndexOf(Aim.Names, q.Strs(1).FirstOrDefault()); if (at >= 0 && q.U(2) > 0 && !named.ContainsValue(at)) named[q.U(2)] = at; }
             foreach (var q in i.Subs(4, 64))
             {
                 var p = new Player
                 {
                     Account = q.U(1), Slot = (int)q.U(2), Team = (int)q.U(6), K = (int)Held(q.U(8)), D = (int)Held(q.U(9)), A = (int)Held(q.U(10)), Net = (int)Held(q.U(11)),
-                    Hero = (int)q.U(12), LastHits = (int)Held(q.U(13)), Denies = (int)Held(q.U(14)), Lane = (int)q.U(17), Mvp = (int)q.U(28)
+                    Hero = (int)q.U(12), LastHits = (int)Held(q.U(13)), Denies = (int)Held(q.U(14)), Lane = (int)q.U(17), Mvp = (int)q.U(28), Left = Time(q.U(23))
                 };
                 foreach (var d in q.Subs(3, 1000))
                 {
@@ -224,11 +230,12 @@ namespace DeadlockReport
                     foreach (var kv in s.Ints()) if (kv.Key < 64) x.V[kv.Key] = Held(kv.Value);
                     p.Snaps.Add(x);
                 }
-                if (last != null && m.Mode == 1)
+                if (last != null && named.Count > 0)
                 {
-                    foreach (var s in last.Subs(40)) { long k = s.U(1); if (k > 0 && k < p.Income.Length) p.Income[k] += Held(s.U(4)) + Held(s.U(5)); }
-                    if (unspent > 0) foreach (var s in last.Subs(41)) if (s.U(3) == unspent) p.UnspentMinutes = Held(s.U(2));
+                    var a = new Aim(); int at; foreach (var s in last.Subs(41, 2000)) if (named.TryGetValue(s.U(3), out at)) a.V[at] = Held(s.U(2));
+                    if (a.V.Take(Aim.Unspent).Any(v => v > 0)) p.Aim = a; if (m.Mode == 1) p.UnspentMinutes = a.V[Aim.Unspent];
                 }
+                if (last != null && m.Mode == 1) foreach (var s in last.Subs(40)) { long k = s.U(1); if (k > 0 && k < p.Income.Length) p.Income[k] += Held(s.U(4)) + Held(s.U(5)); }
                 if (p.Team == 0 || p.Team == 1) m.Players.Add(p);          // 16 = spectator
             }
             if (m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
