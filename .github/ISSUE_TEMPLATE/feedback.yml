@@ -13,15 +13,21 @@ body:
       label: Which part of the app?
       options:
         - Macro coach (Macro tab)
+        - Aim & range tab
+        - Highlights
         - Item breakdown (Build & items tab)
         - Grades and impact
         - Tips
         - Overview / home page
         - Heroes page
+        - Comparison with everyone on a hero
+        - Weekly recap
         - Focus and last session
         - Timeline and fights
         - Players or personal bests
+        - Matches someone left early
         - Sharing to Discord
+        - Automatic Discord posts
         - Customize and themes
         - Loading or downloading matches
         - Something else
@@ -49,4 +55,4 @@ body:
     attributes:
       label: App version
       description: Filled in for you when you come from the app. Otherwise it is at the bottom of the More menu.
-      placeholder: "1.6.2"
+      placeholder: "1.7.0"

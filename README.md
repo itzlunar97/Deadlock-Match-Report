@@ -1,15 +1,20 @@
 # Deadlock Match Report
 
-A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, what went well and what to work on, a macro coach that replays your deaths on the game's own map, and a profile page across all your matches. Reports copy or post straight to Discord.
+A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, how well you aim and from how far away you fight, what went well and what to work on, and a macro coach that replays your deaths on the game's own map. Across all your matches it shows your heroes, habits, highlights and a weekly recap. Reports copy or post straight to Discord.
 
-**[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 6 MB `.exe`, nothing to install.
+It covers **Street Brawl and Standard** alike.
+
+**[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 7 MB `.exe`, nothing to install.
 
 ![A match report: grade, key stats against the lobby, top tips and both teams](docs/images/match-overview.png)
 
 ## Contents
 
 - [Getting started](#getting-started)
+- [Street Brawl and Standard](#street-brawl-and-standard)
 - [Your overview](#your-overview)
+- [Weekly recap](#weekly-recap)
+- [Against everyone on your hero](#against-everyone-on-your-hero)
 - [Pick a focus](#pick-a-focus)
 - [Finding a match](#finding-a-match)
 - [Match reports](#match-reports)
@@ -34,6 +39,19 @@ The app keeps its own copy of every match, so they stay after Steam clears its c
 
 The app is a single portable exe. Keep it in a folder of its own rather than in Downloads: Windows lets some files change how the program next to them starts, and Downloads is where stray files end up. It updates itself (see [Updates](#updates)).
 
+## Street Brawl and Standard
+
+Both modes get the full report, and most of the matches the app was tuned on are Street Brawl. Personal bests, item comparisons and your usual level on a hero are kept apart for each mode.
+
+| | Street Brawl | Standard |
+| --- | --- | --- |
+| **The match in parts** | Every round, with its winner and length | The first 10 minutes, 10 to 25, and after that |
+| **Grade** | Damage, kill participation, staying alive, objectives, ally healing | The same, plus souls |
+| **Tips** | No lane or farm advice, because everyone gets the same souls | Lane, last hits and farm as well |
+| **Macro coach** | Round by round: who had more players up, who fell first, how it ended | Players up over the whole match, where your souls came from, and how many you carried unspent |
+| **Map** | Zooms in on the lane of the round you pick | The whole map, with the objectives that had fallen by the end |
+| **Items** | Street Brawl's own numbers, for the few items that have them | The shop's numbers |
+
 ## Your overview
 
 The sidebar holds every page and every match, grouped by day. **Overview** sums up all the matches you have saved, and the switches under the banner filter it by mode and time.
@@ -45,10 +63,12 @@ The sidebar holds every page and every match, grouped by day. **Overview** sums 
 - **Wins and losses:** a running net-wins line with your best win streak and worst loss streak marked. Click any point to open that match.
 - **Activity:** one square per day with the number of games. The color says whether the day went mostly wins, mostly losses or even, and gets stronger the more you played.
 - **Heroes:** sort by net wins, win rate, grade or games played. Click a hero for the full breakdown.
+- **Highlights:** your best plays from all these matches (see [Highlights](#highlights)).
 - **Your macro** and **How you die:** where and when you fight over all your matches, and what your deaths have in common.
+- **Your aim** and **Where the damage happens:** your hit rates and parries, match by match, and the distances where you come out ahead or behind.
 
 <details>
-<summary>Further down the page: macro, stat tables, impact per match and repeated habits</summary>
+<summary>Further down the page: highlights, macro, aim, stat tables, items, impact per match and repeated habits</summary>
 
 ![The full overview page](docs/images/home-full.png)
 
@@ -63,6 +83,7 @@ Pick a hero to see how you play it, in plain words:
 - **In short:** what you're best and weakest at, what to fix first, what differs between your wins and losses, and your trend.
 - **Your numbers, and what they mean:** each stat is explained in a sentence, then compared with the lobby and with other people who played the same hero in your matches. A support's low damage is marked **Hero norm**, not a mistake.
 - **What keeps going wrong, and what to try:** mistakes that come back, what they mean, one thing to try, your record with and without them, and the latest match to look at.
+- **Your aim, and where the damage happens** on this hero. Guns differ a lot, so aim is judged next to other people on the same hero, not next to the lobby.
 - **The rest:** when in a match you deal damage and die, your usual build, enemy heroes, and the main lesson from each game.
 
 The page says how far to trust it. Under three games on a hero it shows the numbers without judging them, because one match can swing an average a lot.
@@ -76,13 +97,36 @@ The page says how far to trust it. Under three games on a hero it shows the numb
 
 ### Players and personal bests
 
-
 | Players | Personal bests |
 | --- | --- |
 | ![Players page](docs/images/players.png) | ![Personal bests page](docs/images/personal-bests.png) |
-| Your record and average grade with each Steam friend, next to your matches without one, and the enemy heroes you beat or lose to by kills and deaths. Only your Steam friends are named. | Your best numbers in each mode, what they beat, and the match behind each one. Click one to open it. |
+| Your record and average grade with each Steam friend, next to your matches without one, and the enemy heroes you beat or lose to by kills and deaths. Only your Steam friends are named. | Your best numbers in each mode, from impact and damage to kill streaks, headshots and parries. Each one shows what it beat; click it to open the match. |
 
 A match that sets a new personal best says so on its overview, in the shared image and in the Discord text, once you have six matches in that mode.
+
+### When someone leaves early
+
+A match that was played a player short says little about how you play. The app marks it with a **!** in the list, and its report says who left and when. It's left out of your averages, personal bests and comparisons. If you'd rather have these matches in, click **Count it** in the report or at the top of a page; one more click takes them out again.
+
+If a teammate left, the coach doesn't blame you for fighting with fewer players from then on.
+
+## Weekly recap
+
+![Weekly recap: a week's record, matches by day, heroes, best match, highlights, habits and new personal bests](docs/images/weekly-recap.png)
+
+Each week from Monday to Sunday on one page: your record and grade next to the week before, what you played on which day, your heroes, the best match, highlights, what went well, what to work on, and new personal bests. The buttons at the top go back through earlier weeks.
+
+**Copy image** shares it, or let the app [post it to Discord](#posts-by-itself) every week.
+
+## Against everyone on your hero
+
+![Against everyone on Solomon: better than 54%, with a bar for each of six numbers](docs/images/everyone.png)
+
+The lobby is only a handful of people. This card compares you with everyone who played the same hero in the same mode in the last 30 days: damage, K/D/A, objective damage, headshots, accuracy, healing and, in Standard, souls. 50% is the middle of everyone.
+
+You'll find it on each hero's page, for all your matches there, and in every match report, for that match. It covers all ranks, so it says how you compare with everyone, not with players of your level.
+
+These numbers come from deadlock-api.com, so the card stays off until you say yes. **More > Compare with everyone** switches it on or off, and [Privacy](#privacy) says what is sent.
 
 ## Pick a focus
 
@@ -98,23 +142,43 @@ New to the numbers? The **Guide** page explains every grade, stat and mistake in
 
 ## Finding a match
 
-Type in the search box above the match list (`Ctrl+F`). Every word has to fit: `graves won`, `standard lost`, `december`, a friend's name or a match number.
+Type in the search box above the match list (`Ctrl+F`). Every word has to fit: `graves won`, `standard lost`, `december`, a friend's name or a match number. Highlights work too, such as `triple kill` or `came back`, and `left` finds the matches someone left early.
 
 Right-click a match to open it, copy its ID, or **remove it from the list** and your totals. **More > Bring back removed matches** undoes that.
 
 ## Match reports
 
-The banner shows your hero gloating after a win and beaten after a loss. Every match has six tabs. `Ctrl+Tab` switches between them, **Alt+Left** goes back to the page you came from, and hovering over any stat, heading or chart point explains it.
+The banner shows your hero gloating after a win and beaten after a loss. Every match has seven tabs. `Ctrl+Tab` switches between them, **Alt+Left** goes back to the page you came from, and hovering over any stat, heading or chart point explains it.
 
 | Overview | Scoreboard |
 | --- | --- |
 | ![Match overview tab](docs/images/match-overview.png) | ![Scoreboard tab](docs/images/scoreboard.png) |
-| A grade from S to D, eight key stats each compared with the lobby ("44% above avg"), your macro in brief, the top tips and both teams. With three other games on the hero, it also shows the match against your usual. | Both teams with impact, K/D/A, kill participation, damage, objectives, healing and more. The best value in each column is underlined. Click any player to see the match from their side. |
+| A grade from S to D, up to eight key stats each compared with the lobby ("44% above avg"), highlights, your macro and aim in brief, the top tips and both teams. With three other games on the hero, it also shows the match against your usual. | Both teams with impact, K/D/A, kill participation, damage, objectives, healing and more. The best value in each column is underlined. Click any player to see the match from their side. |
 
 | Tips | Build & items |
 | --- | --- |
 | ![Tips tab](docs/images/tips.png) | ![Build and items tab](docs/images/build-items.png) |
-| What went well and what to work on, with the numbers behind each point: getting burst down, dying to the same enemy, no healing reduction against a big healer, quiet stretches worth rewatching, and lane and farm advice in Standard matches. **Watch again** on a macro tip replays the moment. | Hero damage over time against the lobby (souls against your lane opponents in Standard), your final build in the order you bought it, and how each item played. |
+| What went well and what to work on, with the numbers behind each point: getting burst down, dying to the same enemy, no healing reduction against a big healer, parries that miss, quiet stretches worth rewatching, and lane and farm advice in Standard matches. **Watch again** on a macro tip replays the moment. | Hero damage over time against the lobby (souls against your lane opponents in Standard), your final build in the order you bought it, and how each item played. |
+
+### Highlights
+
+![Highlights: a triple kill, runs of six and seven kills without dying, and two comebacks from 0–2](docs/images/highlights.png)
+
+A report full of things to fix can hide what you did well. The app looks for double and triple kills, runs of kills without dying, fights won against more players, escapes on a sliver of health, team wipes, the first kill of the match, and coming back from 0–2.
+
+A match shows its best ones on the overview. Click one to watch it on [the map](#the-map). They're in the shared image too, and the home page and the weekly recap collect the best of many matches.
+
+### Aim and range
+
+![Aim and range tab: six numbers next to the lobby, and damage dealt and taken at each distance](docs/images/aim-range.png)
+
+- **How well your shots land:** shots that hit heroes, headshots, accuracy against anything, and how often the enemy hit you.
+- **Where the damage happens:** what you dealt and took at each distance, with bullets or abilities, and a sentence on where you come out ahead and where you lose.
+- **Damage lost to distance:** how many of your hits were inside your gun's full range, next to your usual and to other people on the hero.
+- **Parries:** how many of your tries landed.
+- **Aim in this lobby:** everyone's numbers side by side.
+
+Guns differ a lot: every pellet of a shotgun counts as a hit of its own, and the game doesn't count the shots of some heroes at all. So aim isn't part of your grade, and it says most next to your other matches on the same hero.
 
 ### Timeline
 
@@ -135,7 +199,7 @@ The Build & items tab reads the match's own damage and healing records to show w
 - **A card for every item:**
   - **Four numbers:** total output, output per 1,000 souls (with its rank in your build), how your damage changed in the stretch after buying it, and your record in games with it.
   - **Output in each stretch** of the match, plus a comparison with the same item in your other saved matches: **Strong**, **Typical** or **Low output**.
-  - **Pros and cons:** what it measurably did (damage, killing blows, healing, regen, enemy healing stopped), whether you bought it earlier or later than usual, whether you got more from it than others who built it in the same lobby, its headline stats, its built-in drawbacks, and whether it fit how the match went.
+  - **Pros and cons:** what it measurably did (damage, killing blows, healing, regen, enemy healing stopped), whether you bought it earlier or later than usual, whether you got more from it than others who built it in the same lobby, what it gives you, what it takes from enemies, its built-in drawbacks, and whether it fit how the match went.
 
 The match Overview tab shows the build in brief: best item, biggest power spike and the main thing to fix. The home page adds **Items you build**: each item's games, record, win rate, usual buy time and output compared with everyone else's builds of it.
 
@@ -155,7 +219,7 @@ Macro is everything besides aim and abilities: where you are, who is with you, a
 
 ![A whole Standard match on the game's minimap: lanes, objectives and ten numbered moments, next to the list that explains them](docs/images/macro-map.png)
 
-This is the game's own minimap, with your base at the bottom. It marks your deaths, and the times your team had two or more players extra. The numbers match the list, and the colors say how each one went: red for a death that came down to position or timing, grey for a fair fight, yellow for an advantage your team didn't use, and green for one it did.
+This is the game's own minimap, with your base at the bottom. It marks your deaths, and the times your team had two or more players extra. The numbers match the list, and the colors say how each one went: red for a death that came down to position or timing, grey for a fair fight, yellow for an advantage your team didn't use, and green for one it did. A number in a white ring is one of your [highlights](#highlights).
 
 - **Lanes and objectives look the way you know them.** A small diamond is a Guardian, a double one a Walker or a shrine, and half a ring the Patron. In Standard, dark ones had fallen by the end.
 - **Part of the match:** the buttons above the list narrow it to the first 10 minutes, 10 to 25, or after that. In Street Brawl you pick a round, and the map zooms in on its lane.
@@ -189,12 +253,25 @@ It has limits. It sees positions and health, not what you could see, what your t
 ![The image the app shares](docs/images/discord-image.png)
 
 - **Copy image** (`Ctrl+C`), then paste into any channel or DM with `Ctrl+V`.
-- **Post to Discord** sends the image straight to a channel through a webhook. Set one up under **More > Discord webhook**: in Discord, open channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL. Anyone with that URL can post to the channel, so keep it private; the app stores it encrypted for your Windows account.
+- **Post to Discord** sends the image straight to a channel through a webhook. Set one up under **More > Discord**: in Discord, open channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL, paste it into the app and press **Send a test**. Anyone with that URL can post to the channel, so keep it private; the app stores it encrypted for your Windows account.
 - **More > Copy this page as an image** (`Ctrl+Shift+C`) copies the tab you're on, such as the full item breakdown.
 - **More > Copy as text** gives a short summary in Discord formatting, and **Save as PNG** (`Ctrl+S`) saves the image.
 - All of these work on the home page too, to share your overview.
 
-The shared image is one page with the scoreboard, tips, macro, chart, build and build verdict. Choose which sections it includes, and in what order, under Customize. Players who aren't your Steam friends are shown by hero only.
+The shared image is one page with the highlights, scoreboard, tips, macro, chart, build and build verdict. Choose which sections it includes, and in what order, under Customize. Players who aren't your Steam friends are shown by hero only.
+
+### Posts by itself
+
+<img src="docs/images/discord-settings.png" width="520" alt="The Discord window: webhook, Send a test, and switches for every new match, a weekly recap and getting new matches online">
+
+The same window has two switches. Both are off until you turn them on:
+
+- **Every new match:** the image and text of **Post to Discord**, once for each match you finish from then on.
+- **A weekly recap:** last week in one picture, the first time the app is open in a new week.
+
+The app has to be open for this, but it can be minimized. After a break it posts at most the three newest matches of the last 24 hours, so your channel is never flooded.
+
+Steam has no file of a match until you open it in Deadlock's match history. **Get new matches online for this** saves you that step: the app then gets each new match from deadlock-api.com.
 
 ## Make it yours
 
@@ -217,6 +294,7 @@ Everything is measured against the other players in the same match.
 - **Impact** is 50 for an average player in that lobby. It weighs damage, kill participation, staying alive, objective damage, ally healing and, in Standard, souls; the exact weights are printed under the scoreboard.
 - **Grades:** S is 72 and up, A 60, B 48, C 38, D below that.
 - **Macro** uses the same letters, and 50 is again this lobby's average. Fighting with numbers counts for 28%, avoiding bad deaths for 24%, and being where it happens, using an advantage and staying on the map for 16% each. In the 25 matches it was tuned on, it told winners from losers about as well as impact did.
+- **Aim** is shown and never graded, because it depends so much on the hero's gun.
 - **MVP, 2nd and 3rd** are Valve's own awards from the match file.
 - Street Brawl skips farm and lane advice, because everyone gets the same souls.
 
@@ -236,7 +314,7 @@ Version 1.1.0 and older don't have the updater, so download 1.2.0 once by hand.
 
 ## Feedback
 
-**Your feedback decides what this app becomes.** The macro coach in 1.6.0 is new, and its judgements come from rules tuned on 25 matches, most of them Street Brawl. The item ratings (Strong / Low output, power spikes, counter-item suggestions) are built the same way. They will be wrong sometimes, and the only way to find out where is for players to say so.
+**Your feedback decides what this app becomes.** Its judgements come from rules tuned on 25 matches, most of them Street Brawl: which deaths were bad, which items did well, what counts as a highlight, which distance suits you. They will be wrong sometimes, and the only way to find out where is for players to say so.
 
 Please [open an issue](https://github.com/itzlunar97/Deadlock-Match-Report/issues/new/choose) when:
 
@@ -244,6 +322,10 @@ Please [open an issue](https://github.com/itzlunar97/Deadlock-Match-Report/issue
 - a pro, con or tip doesn't match what happened in the game,
 - an item is rated Strong or Low output and that seems off,
 - a counter-item suggestion makes no sense for your hero,
+- a highlight isn't one, or a great play is missing,
+- the aim numbers look wrong for your hero's gun,
+- a match says someone left when nobody did, or the other way round,
+- an automatic Discord post is missing or comes twice,
 - something is hard to read, confusing or missing,
 - or the app crashes or a match won't load.
 
@@ -252,11 +334,12 @@ A screenshot (the app's **Copy image** works), the hero you played and the time 
 ## Privacy
 
 - The app reads Deadlock match files from Steam's cache, your Steam friends' names from Steam's own files and the minimap from the Deadlock folder, all on your PC. It never writes to the Steam or Deadlock folder.
-- **Get missing matches** and **Add match by ID** ask first, then send only the match number to deadlock-api.com, a community site not run by Valve.
+- **Get missing matches** and **Add match by ID** ask first, then send only the match number to deadlock-api.com, a community site not run by Valve. **Get new matches online for this**, in the Discord window, does the same for each new match without asking again.
+- **Compare with everyone** (only if you say yes) asks the same site how everyone did on a hero. It sends the hero and the mode, and nothing about you.
 - **Update checks** (only if you allow them, or when you choose **Check for updates**) ask GitHub for the latest release and send nothing about you. Like any website, deadlock-api.com and GitHub see your IP address.
-- **Post to Discord** sends the image and a short text to the webhook you set, and nowhere else. Both can show your Steam name and those of friends who were in the match.
-- Those three are the only connections the app makes. There is no sign-up, no advertising and no tracking, and it never asks for a password.
-- Settings, your focus, saved matches and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Close the app and delete that folder to start over (**More > Open data folder**). Saved matches are the game's own files and hold the account number of everyone who played, so think twice before you pass one on.
+- **Post to Discord** sends the image and a short text to the webhook you set, and nowhere else. Both can show your Steam name and those of friends who were in the match. Automatic posts are the same, only without asking each time, so choose the channel with that in mind.
+- deadlock-api.com, GitHub and your Discord webhook are the only places the app connects to. There is no sign-up, no advertising and no tracking, and it never asks for a password.
+- Settings, your focus, saved matches, the numbers for the comparison and the encrypted webhook live in `%LOCALAPPDATA%\DeadlockMatchReport`. Close the app and delete that folder to start over (**More > Open data folder**). Saved matches are the game's own files and hold the account number of everyone who played, so think twice before you pass one on.
 - If something goes wrong, the details are written to `errors.txt` in that folder. The app never sends it anywhere. It leaves out your Windows user name, Steam account numbers, match numbers and the webhook, so it can go with a report. Have a look at it first if your folders carry names you would rather not share.
 
 ## Building from source
