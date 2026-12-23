@@ -1,10 +1,10 @@
 # Deadlock Match Report
 
-A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, how well you aim and from how far away you fight, what went well and what to work on, and a macro coach that replays your deaths on the game's own map. Across all your matches it shows your heroes, habits, highlights and a weekly recap. Reports copy or post straight to Discord.
+A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, what each of your abilities and items did, how well you aim and from how far away you fight, what went well and what to work on, and a macro coach that replays your deaths on the game's own map. Across all your matches it shows your heroes, habits, highlights and a weekly recap. Reports copy or post straight to Discord.
 
 It covers **Street Brawl and Standard** alike.
 
-**[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 7 MB `.exe`, nothing to install.
+**[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 8 MB `.exe`, nothing to install.
 
 ![A match report: grade, key stats against the lobby, top tips and both teams](docs/images/match-overview.png)
 
@@ -49,6 +49,7 @@ Both modes get the full report, and most of the matches the app was tuned on are
 | **Grade** | Damage, kill participation, staying alive, objectives, ally healing | The same, plus souls |
 | **Tips** | No lane or farm advice, because everyone gets the same souls | Lane, last hits and farm as well |
 | **Macro coach** | Round by round: who had more players up, who fell first, how it ended | Players up over the whole match, where your souls came from, and how many you carried unspent |
+| **Abilities** | When each upgrade came, round by round | When you unlocked and upgraded each one, and points you left waiting |
 | **Map** | Zooms in on the lane of the round you pick | The whole map, with the objectives that had fallen by the end |
 | **Items** | Street Brawl's own numbers, for the few items that have them | The shop's numbers |
 
@@ -66,9 +67,10 @@ The sidebar holds every page and every match, grouped by day. **Overview** sums 
 - **Highlights:** your best plays from all these matches (see [Highlights](#highlights)).
 - **Your macro** and **How you die:** where and when you fight over all your matches, and what your deaths have in common.
 - **Your aim** and **Where the damage happens:** your hit rates and parries, match by match, and the distances where you come out ahead or behind.
+- **Your best abilities:** the ones that bring in the most kills, on any hero, with what they do in wins and in losses.
 
 <details>
-<summary>Further down the page: highlights, macro, aim, stat tables, items, impact per match and repeated habits</summary>
+<summary>Further down the page: highlights, macro, aim, abilities, stat tables, items, impact per match and repeated habits</summary>
 
 ![The full overview page](docs/images/home-full.png)
 
@@ -84,6 +86,7 @@ Pick a hero to see how you play it, in plain words:
 - **Your numbers, and what they mean:** each stat is explained in a sentence, then compared with the lobby and with other people who played the same hero in your matches. A support's low damage is marked **Hero norm**, not a mistake.
 - **What keeps going wrong, and what to try:** mistakes that come back, what they mean, one thing to try, your record with and without them, and the latest match to look at.
 - **Your aim, and where the damage happens** on this hero. Guns differ a lot, so aim is judged next to other people on the same hero, not next to the lobby.
+- **Your abilities** on this hero: damage, kills and healing a match, how much of it enemies stop, wins against losses, and when you have each one fully upgraded.
 - **The rest:** when in a match you deal damage and die, your usual build, enemy heroes, and the main lesson from each game.
 
 The page says how far to trust it. Under three games on a hero it shows the numbers without judging them, because one match can swing an average a lot.
@@ -100,7 +103,7 @@ The page says how far to trust it. Under three games on a hero it shows the numb
 | Players | Personal bests |
 | --- | --- |
 | ![Players page](docs/images/players.png) | ![Personal bests page](docs/images/personal-bests.png) |
-| Your record and average grade with each Steam friend, next to your matches without one, and the enemy heroes you beat or lose to by kills and deaths. Only your Steam friends are named. | Your best numbers in each mode, from impact and damage to kill streaks, headshots and parries. Each one shows what it beat; click it to open the match. |
+| Your record and average grade with each Steam friend, next to your matches without one, and the enemy heroes you beat or lose to by kills and deaths. Only your Steam friends are named. | Your best numbers in each mode, from impact and damage to your best single ability, kill streaks, headshots and parries. Each one shows what it beat; click it to open the match. |
 
 A match that sets a new personal best says so on its overview, in the shared image and in the Discord text, once you have six matches in that mode.
 
@@ -148,17 +151,17 @@ Right-click a match to open it, copy its ID, or **remove it from the list** and 
 
 ## Match reports
 
-The banner shows your hero gloating after a win and beaten after a loss. Every match has seven tabs. `Ctrl+Tab` switches between them, **Alt+Left** goes back to the page you came from, and hovering over any stat, heading or chart point explains it.
+The banner shows your hero gloating after a win and beaten after a loss. Every match has eight tabs. `Ctrl+Tab` switches between them, **Alt+Left** goes back to the page you came from, and hovering over any stat, heading or chart point explains it.
 
 | Overview | Scoreboard |
 | --- | --- |
 | ![Match overview tab](docs/images/match-overview.png) | ![Scoreboard tab](docs/images/scoreboard.png) |
-| A grade from S to D, up to eight key stats each compared with the lobby ("44% above avg"), highlights, your macro and aim in brief, the top tips and both teams. With three other games on the hero, it also shows the match against your usual. | Both teams with impact, K/D/A, kill participation, damage, objectives, healing and more. The best value in each column is underlined. Click any player to see the match from their side. |
+| A grade from S to D, up to eight key stats each compared with the lobby ("44% above avg"), highlights, your macro, aim and abilities in brief, the top tips and both teams. With three other games on the hero, it also shows the match against your usual. | Both teams with impact, K/D/A, kill participation, damage, objectives, healing and more. The best value in each column is underlined. Click any player to see the match from their side. |
 
 | Tips | Build & items |
 | --- | --- |
 | ![Tips tab](docs/images/tips.png) | ![Build and items tab](docs/images/build-items.png) |
-| What went well and what to work on, with the numbers behind each point: getting burst down, dying to the same enemy, no healing reduction against a big healer, parries that miss, quiet stretches worth rewatching, and lane and farm advice in Standard matches. **Watch again** on a macro tip replays the moment. | Hero damage over time against the lobby (souls against your lane opponents in Standard), your final build in the order you bought it, and how each item played. |
+| What went well and what to work on, with the numbers behind each point: an ability that decided fights, getting burst down, dying to the same enemy, abilities that run into spirit resist, no healing reduction against a big healer, parries that miss, quiet stretches worth rewatching, and lane and farm advice in Standard matches. **Watch again** on a macro tip replays the moment. | Hero damage over time against the lobby (souls against your lane opponents in Standard), your final build in the order you bought it, and how each item played. |
 
 ### Highlights
 
@@ -179,6 +182,34 @@ A match shows its best ones on the overview. Click one to watch it on [the map](
 - **Aim in this lobby:** everyone's numbers side by side.
 
 Guns differ a lot: every pellet of a shotgun counts as a hit of its own, and the game doesn't count the shots of some heroes at all. So aim isn't part of your grade, and it says most next to your other matches on the same hero.
+
+### Abilities
+
+![Abilities tab: six numbers next to the lobby, then what your abilities did in a few sentences](docs/images/abilities.png)
+
+This tab shows what your four abilities did, and what that was worth to your team.
+
+- **Worth in kills:** every enemy death is shared out by who did the damage in the fight that ended it. An ability that did a quarter of that damage gets a quarter of the kill, whoever had the last hit.
+- **Your team's total:** your abilities' part in its damage, kills and healing, and both teams' abilities side by side.
+- **Ability by ability:** a card for each one, with its damage, what it was worth, what it healed or absorbed and how it did over the match. It's compared with the same ability in your other saved matches, whoever played it: **Strong**, **Typical** or **Low output**.
+
+![Four ability cards for Graves: Borrowed Decree did 53% more than usual. Below them, where the damage to heroes came from](docs/images/ability-cards.png)
+
+- **Where your damage came from:** each ability next to your gun, melee and items, and how that changed over the match.
+- **Against each enemy:** who each ability hit, who stopped the most of it with spirit resist and barriers, and whose deaths it led to.
+- **When you upgraded them:** every upgrade on the match's clock, next to when the hero usually has them all.
+- **Enemy abilities that hurt you most:** the top five, what each one does, and how many of your deaths it was worth.
+- **Control, both ways:** the seconds you kept enemies stunned, rooted, asleep, silenced and so on, and the seconds they did it to you.
+- **Abilities in this lobby:** everyone's numbers side by side. Click a player to see theirs.
+
+<details>
+<summary>The full Abilities tab</summary>
+
+![The full Abilities tab](docs/images/abilities-full.png)
+
+</details>
+
+It has limits. Match files don't count casts or hits, so nobody can say how many of an ability's shots landed. An ability that only sets up others gets less credit than it deserves. And some, such as teleports, walls and most buffs, leave no trace in the file at all. Their cards say **Not recorded**, which says nothing about how well you used them.
 
 ### Timeline
 
@@ -258,7 +289,7 @@ It has limits. It sees positions and health, not what you could see, what your t
 - **More > Copy as text** gives a short summary in Discord formatting, and **Save as PNG** (`Ctrl+S`) saves the image.
 - All of these work on the home page too, to share your overview.
 
-The shared image is one page with the highlights, scoreboard, tips, macro, chart, build and build verdict. Choose which sections it includes, and in what order, under Customize. Players who aren't your Steam friends are shown by hero only.
+The shared image is one page with the highlights, scoreboard, tips, macro, chart, abilities, build and build verdict. Choose which sections it includes, and in what order, under Customize. Players who aren't your Steam friends are shown by hero only.
 
 ### Posts by itself
 
@@ -295,6 +326,7 @@ Everything is measured against the other players in the same match.
 - **Grades:** S is 72 and up, A 60, B 48, C 38, D below that.
 - **Macro** uses the same letters, and 50 is again this lobby's average. Fighting with numbers counts for 28%, avoiding bad deaths for 24%, and being where it happens, using an advantage and staying on the map for 16% each. In the 25 matches it was tuned on, it told winners from losers about as well as impact did.
 - **Aim** is shown and never graded, because it depends so much on the hero's gun.
+- **Abilities** aren't graded either. Each one is only compared with itself in your other saved matches, and only if it does enough to say something.
 - **MVP, 2nd and 3rd** are Valve's own awards from the match file.
 - Street Brawl skips farm and lane advice, because everyone gets the same souls.
 
@@ -320,7 +352,8 @@ Please [open an issue](https://github.com/itzlunar97/Deadlock-Match-Report/issue
 
 - the coach calls a death bad and you know it was worth it, or misses one that wasn't,
 - a pro, con or tip doesn't match what happened in the game,
-- an item is rated Strong or Low output and that seems off,
+- an item or ability is rated Strong or Low output and that seems off,
+- an ability gets more or less credit for kills than it deserves,
 - a counter-item suggestion makes no sense for your hero,
 - a highlight isn't one, or a great play is missing,
 - the aim numbers look wrong for your hero's gun,
@@ -346,7 +379,7 @@ A screenshot (the app's **Copy image** works), the hero you played and the time 
 
 `build.ps1` compiles the app with the C# compiler that ships with Windows; there is nothing to install. `build.ps1 -Test` also builds and runs the tests.
 
-The first build downloads hero and item names, icons and portraits from deadlock-api.com into `assets\pack.zip`. After a patch adds heroes or items, run `tools\update-assets.ps1` and build again.
+The first build downloads the names, descriptions and pictures of heroes, abilities and items from deadlock-api.com into `assets\pack.zip`. After a patch changes them, run `tools\update-assets.ps1` and build again.
 
 The map on the Macro tab comes from each player's own Deadlock folder (`src/GameMap.cs`), so it always matches the version of the game they play. Without the game, or for a match that doesn't fit its map, the app shows `assets\map.png` instead. That one holds no game art: `tools\make-map.ps1` draws it from where players walked in the matches saved on your PC, all added together. When Valve moves lanes or objectives, correct them in `Ground` (`src/Macro.cs`) and run it again.
 

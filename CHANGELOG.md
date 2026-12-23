@@ -1,11 +1,17 @@
 # Changelog
 
-## 1.7.0 (2026-12-22)
+## 1.7.0 (2026-12-23)
 
-**Feedback wanted.** The app now looks at your aim, picks out your best plays and, if you like, compares you with everyone on your hero. What counts as a highlight and which distance suits you come from new rules, and they will miss sometimes. When they do, tell us with **More > Send feedback**, with the hero and the time in the match.
+**Feedback wanted.** The app now looks at your abilities and your aim, picks out your best plays and, if you like, compares you with everyone on your hero. What an ability was worth, what counts as a highlight and which distance suits you come from new rules, and they will miss sometimes. When they do, tell us with **More > Send feedback**, with the hero and the time in the match.
 
 New:
 
+- **Abilities tab on every match.** What your four abilities did, and what that was worth to your team.
+  - **Worth in kills:** every enemy death is shared out by who did the damage in the fight that ended it. You see which ability decided fights, not just which one had the last hit.
+  - **A card for each ability** with its damage, healing and how it did over the match, and whether that was **Strong**, **Typical** or **Low output** next to your other matches.
+  - **Against each enemy:** who each ability hit, and who stopped the most of it.
+  - **Also there:** your part in your team's total, both teams' abilities, when you upgraded them, the enemy abilities that hurt you most, stuns and other control both ways, and everyone in the lobby side by side.
+  - Your abilities are in brief on the match overview and in the shared image, and over many matches on the home page and each hero's page. There are new tips about them.
 - **Aim & range tab on every match.**
   - **How well your shots land:** shots that hit heroes, headshots, accuracy, and how often the enemy hit you, next to the lobby.
   - **Where the damage happens:** what you dealt and took at each distance, so you can see where you come out ahead and where you lose.
@@ -19,7 +25,7 @@ New:
 
 Better:
 
-- Four more personal bests: longest kill streak, most kills at once, best headshot rate and most parries landed.
+- Six more personal bests: longest kill streak, most kills at once, most damage with one ability, longest hold on enemies, best headshot rate and most parries landed.
 - Search finds highlights, such as `triple kill` or `came back`, and `left` finds matches someone left early.
 - Item cards show what an item takes from enemies, and use Street Brawl's own numbers for the few items that have them.
 - The Guide explains the new pages and numbers, and the [README](https://github.com/itzlunar97/Deadlock-Match-Report#street-brawl-and-standard) says what the app does for Street Brawl and for Standard. Both are fully covered.
