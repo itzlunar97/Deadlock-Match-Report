@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.7.0 (2026-12-22)
+
+**Feedback wanted.** The app now looks at your aim, picks out your best plays and, if you like, compares you with everyone on your hero. What counts as a highlight and which distance suits you come from new rules, and they will miss sometimes. When they do, tell us with **More > Send feedback**, with the hero and the time in the match.
+
+New:
+
+- **Aim & range tab on every match.**
+  - **How well your shots land:** shots that hit heroes, headshots, accuracy, and how often the enemy hit you, next to the lobby.
+  - **Where the damage happens:** what you dealt and took at each distance, so you can see where you come out ahead and where you lose.
+  - **Damage lost to distance**, your **parries**, and everyone in the lobby side by side.
+  - The home page and each hero's page show the same over many matches, and there are tips about parries. Aim isn't part of your grade, because guns differ too much.
+- **Highlights:** double and triple kills, runs of kills without dying, fights won against more players, narrow escapes, team wipes, and coming back from 0–2. Click one in a match to watch it on the map. The best ones are on the home page, in the shared image and in the Discord text.
+- **You against everyone.** Each hero's page and every match can show how you compare with everyone who played that hero in the same mode in the last 30 days. It's off until you say yes, because the numbers come from deadlock-api.com. The app sends the hero and the mode, and nothing about you.
+- **Weekly recap:** a new page with your week from Monday to Sunday. Record, days, heroes, best match, highlights, habits and new personal bests, next to the week before.
+- **Discord posts by themselves.** Under **More > Discord**, the app can post every new match, and a recap once a week. Both are off until you turn them on, and the app has to be open for it. **Send a test** shows whether your webhook works.
+- **Matches someone left early are marked** and no longer count in your averages, personal bests and comparisons, because they say little about how you play. **Count it** brings them back with one click. The coach no longer blames you for fighting a player short after a teammate has left.
+
+Better:
+
+- Four more personal bests: longest kill streak, most kills at once, best headshot rate and most parries landed.
+- Search finds highlights, such as `triple kill` or `came back`, and `left` finds matches someone left early.
+- Item cards show what an item takes from enemies, and use Street Brawl's own numbers for the few items that have them.
+- The Guide explains the new pages and numbers, and the [README](https://github.com/itzlunar97/Deadlock-Match-Report#street-brawl-and-standard) says what the app does for Street Brawl and for Standard. Both are fully covered.
+
+Fixed:
+
+- **Item cards mixed up you and the enemy.** Mystic Slow said "+24% Move Speed" as if it made you faster, and Inhibitor's cut to the enemy's damage was listed as your own drawback. They now say "Enemies: -24% Move Speed" and "Enemies: -30% Damage". More than 40 items were affected.
+- Items of the holiday event have readable names. Before, some were shown as a code such as `upgrade_yule_log`.
+- Distances and speeds on item cards had their unit twice, as in "+2mm Sprint Speed".
+
 ## 1.6.2 (2026-12-22)
 
 **Feedback wanted.** This version is about safety. We tested every part of the app again, tried to break it, and closed the gaps we found. We don't know of anyone who ran into them. If a match no longer opens, a message looks odd, or the app does something you didn't ask for, tell us with **More > Send feedback**.
