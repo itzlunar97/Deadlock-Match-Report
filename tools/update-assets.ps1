@@ -59,8 +59,8 @@ foreach ($i in (Get-Json "$api/items")) {
     if ($p -and $p.ContainsKey('HealAmpReceivePenaltyPercent') -and $i['name'] -ne 'Cheat Death') {
         $v = 0.0; if ([double]::TryParse([string]$p['HealAmpReceivePenaltyPercent']['value'], [ref]$v) -and $v -ne 0) { $anti = 'antiheal' }
     }
-    # stat lines for the build report: flat bonuses (innate) plus each section's headline numbers;
-    # 'neg' marks the item's own drawbacks, such as Glass Cannon's max health loss
+    # stat lines for the build report: flat bonuses (innate) plus each section's headline numbers, as label~amount~whose~amount in Street Brawl.
+    # Whose is 1 for a drawback of the item's buyer, such as Glass Cannon's max health loss, and 2 for what it takes from enemies
     $stats = New-Object Collections.Generic.List[string]; $seen = @{}
     foreach ($s in @($i['tooltip_sections'])) {
         if (-not $s) { continue }
@@ -74,8 +74,15 @@ foreach ($i in (Get-Json "$api/items")) {
                 $num = 0.0
                 if (-not $l -or -not $v -or ([double]::TryParse($v, [ref]$num) -and $num -eq 0)) { continue }
                 $seen[$k] = 1
-                $neg = if ($q['negative_attribute'] -or ($num -lt 0 -and $l -notmatch 'Cooldown|Healing|Resist')) { '1' } else { '' }
-                $stats.Add((($l, ($v + $q['postfix']).Trim(), $neg) -join '~').Replace('|', '/').Replace("`t", ' '))
+                # the sign is separate: a slow is listed as 24, with a minus in front of it
+                $pre = [string]$q['prefix']; $sign = if ($v.StartsWith('-')) { '' } elseif ($pre -eq '-') { '-' } elseif ($pre -eq '+' -or $pre -eq '{s:sign}') { '+' } else { '' }
+                $less = ($sign + $v).StartsWith('-')
+                $whose = if ($q['negative_attribute'] -or ($less -and $i['name'] -eq 'Cheat Death')) { '1' }
+                    elseif ($less -and ($q['css_class'] -match 'slow|_down$' -or $q['provided_property_type'] -match 'SLOW|REDUCTION$|REDUCTION_PERCENT$|HEAL_AMP|DAMAGE_MULTIPLIER$|TECH_POWER$')) { '2' } else { '' }
+                # "within Range" and the like; bonuses against NPCs say so already
+                if ($q['conditional'] -and $l -notmatch 'NPC') { $l += ' ' + ([string]$q['conditional']).ToLower().Replace('after proc', 'once triggered') }
+                $brawl = [string]$q['street_brawl_value']; if ($brawl) { $brawl = ($sign + $brawl + $q['postfix']).Trim() }
+                $stats.Add((($l, ($sign + $v + $q['postfix']).Trim(), $whose, $brawl) -join '~').Replace('|', '/').Replace("`t", ' '))
             }
         }
     }

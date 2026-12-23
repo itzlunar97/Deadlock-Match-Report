@@ -7,7 +7,7 @@ namespace DeadlockReport
     /// <summary>One item in a player's final build, what it measurably did, and its pros and cons in this match.</summary>
     class ItemLine
     {
-        public ItemBuy Buy; public ItemInfo Info;
+        public ItemBuy Buy; public ItemInfo Info; public bool Brawl;
         public int From, Held;                                  // when the item (or the part it grew from) was bought, seconds held
         public List<ItemInfo> Grew = new List<ItemInfo>();      // parts it was upgraded from, oldest first
         public long Dmg, Heal, Prevent, Regen, Lethal;
@@ -87,7 +87,7 @@ namespace DeadlockReport
             var r = new List<ItemLine>();
             foreach (var b in buys.Where(i => i.Sold == 0))
             {
-                var l = new ItemLine { Buy = b, Info = Assets.Info(b.Id), From = b.T };
+                var l = new ItemLine { Buy = b, Info = Assets.Info(b.Id), From = b.T, Brawl = m.Brawl };
                 // walk back through parts that were "sold" the moment this item was bought: that is an upgrade
                 var cur = l.Info; int at = b.T;
                 for (int depth = 0; depth < 4; depth++)
@@ -349,9 +349,10 @@ namespace DeadlockReport
                     else if (l.Spike <= -.25) l.Cons.Add("Your damage fell from " + X(l.Before) + " to " + X(l.After) + " the lobby average after buying it" + with);
                 }
 
-                // stat lines from the shop: headline bonuses as pros, built-in drawbacks as cons
-                foreach (var st in x.Stats.Where(z => !z.Neg).Take(2)) l.Pros.Add((st.Value.StartsWith("-") ? "" : "+") + st.Value + " " + st.Label);
-                foreach (var st in x.Stats.Where(z => z.Neg)) l.Cons.Add(st.Value + " " + st.Label + " (built-in drawback)");
+                // from the shop: two bonuses and what it does to enemies as pros, built-in drawbacks as cons. How long something lasts says little on its own
+                var own = x.Stats.Where(z => !z.Neg && !z.Enemy && z.Label != "Duration").Take(2).ToList();
+                foreach (var st in own.Concat(x.Stats.Where(z => z.Enemy).Take(3 - own.Count))) l.Pros.Add(st.Say(m.Brawl));
+                foreach (var st in x.Stats.Where(z => z.Neg)) l.Cons.Add(st.Say(m.Brawl) + " (built-in drawback)");
 
                 // does the item fit how this match went?
                 bool ownSource = l.Output > 0;
@@ -489,7 +490,7 @@ namespace DeadlockReport
         {
             var x = l.Info; var t = new List<string> { x.Name + "  ·  " + (x.SlotIndex >= 0 ? SlotNames[x.SlotIndex] : "Item") + ", tier " + x.Tier + (x.Special ? "" : ", " + N(x.Cost) + " souls") };
             if (x.Desc.Length > 0) t.Add(x.Desc);
-            if (x.Stats.Count > 0) t.Add(string.Join("\n", x.Stats.Select(z => (z.Value.StartsWith("-") ? "" : "+") + z.Value + " " + z.Label).ToArray()));
+            if (x.Stats.Count > 0) t.Add(string.Join("\n", x.Stats.Select(z => z.Say(l.Brawl)).ToArray()));
             if (l.UsualN > 0) t.Add("Measured: " + N(l.PerMin) + " a minute while held, against " + N(l.Usual) + " for the same item in " + l.UsualN + " other builds in your saved matches.");
             else if (l.Output > 0) t.Add("Measured: " + N(l.PerMin) + " a minute while held. Not enough other builds with this item to compare yet.");
             else t.Add("This item's effect isn't recorded on its own, so it's judged by how the match went.");

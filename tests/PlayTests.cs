@@ -9,19 +9,42 @@ namespace DeadlockReport
     /// <summary>What a report says beyond the scoreboard, on made-up matches: aim and range, matches someone left, highlights, the comparison with everyone, and what is posted by itself.</summary>
     static partial class Tests
     {
-        static void Play() { AimNumbers(); AimPages(); Leavers(); HighRules(); HighPages(); CrowdRules(); CrowdStore(); CrowdPages(); PostRules(); PostSends(); WeekPages(); ItemNames(); }
+        static void Play() { AimNumbers(); AimPages(); Leavers(); HighRules(); HighPages(); CrowdRules(); CrowdStore(); CrowdPages(); PostRules(); PostSends(); WeekPages(); ItemTexts(); }
 
-        /// <summary>Items of an event have no name in the shop list yet, only a code.</summary>
-        static void ItemNames()
+        /// <summary>Items of an event have no name in the shop list yet, only a code. Some of the list's amounts have their unit twice, and some are about the enemy.</summary>
+        static void ItemTexts()
         {
             Same(new[] { string.Join("|", new[] { "upgrade_yule_log", "upgrade_ghost_of_christmas_yet_to_come", "upgrade_to_all_a_good_night", "upgrade_santas_suit", "upgrade_attack_speed_1", "upgrade_x", "upgrade_", "Siphon Bullets", "" }.Select(Assets.Readable)) },
                 "Yule Log|Ghost of Christmas Yet to Come|To All a Good Night|Santa's Suit|Attack Speed 1|X|upgrade_|Siphon Bullets|", "an item's code turned into its name");
             Ok(Assets.Readable(null) == null);
+            Same(new[] { string.Join("|", new[] { "2mm", "-0.7m m", "4m m/s", "0.75mm", "12mm", "8%", "13s", "10 s", "1.9% DPS", "300", "-12%", "0m m", "0%", "0.0", "-0m", "0.15mm", "+2mm", "+.5", "asdasd", "", null }.Select(ItemStat.Amount)) }, "2m|-0.7m|4m/s|0.75m|12m|8%|13s|10 s|1.9% DPS|300|-12%|||||0.15m|+2m|+.5|||", "an item's amounts with one unit, and none of nothing");
+            Func<string, bool, string> says = (l, b) => { var v = ItemStat.Read(l); return v == null ? "" : v.Say(b) + (v.Neg ? " (own)" : ""); };
+            Same(new[] { string.Join("|", new[] { "Spirit Resist~+8%", "Move Speed~-24%~2", "Damage Penalty~-30%~2", "Damage Penalty~-12%~1~", "Max Health~-13%~1", "Cooldown Reduction~+18%~~", "Health Drain~50/s~1", "Label!~asdasd", "Move Speed~0m m", "Only a label", "" }.Select(l => says(l, false))) },
+                "+8% Spirit Resist|Enemies: -24% Move Speed|Enemies: -30% Damage|-12% Damage (own)|-13% Max Health (own)|+18% Cooldown Reduction|50/s Health Drain (own)||||", "whose number it is, in words");
+            Ok(says("Ability Range~+30%~~+25%", true) == "+25% Ability Range" && says("Ability Range~+30%~~+25%", false) == "+30% Ability Range" && says("Ability Range~+30%~~", true) == "+30% Ability Range", "Street Brawl has its own amount for some items");
+            var hex = new ItemInfo(); hex.Stats.AddRange(new[] { "Move Speed~-0.5m~1", "Spirit Resist~-8%~2", "Bonus Health~+50", "Fire Rate~+9%" }.Select(ItemStat.Read));
+            foreach (var x in new[] { Script.Standard(), Script.Brawl() })
+            {
+                var m = Match.Load(x.File()); m.Players[0].Items.Clear(); foreach (var n in new[] { "Greater Expansion", "Mystic Slow", "Glass Cannon" }) if (Assets.ByName(n) != null) m.Players[0].Items.Add(new ItemBuy { T = 60, Id = Assets.ByName(n).Id });
+                foreach (var l in Items.For(Saves(100, m), m, m.Players[0]).Items)
+                {
+                    var two = l.Info.Stats.FirstOrDefault(z => z.Brawl.Length > 0); int price = l.Info.Stats.Count(z => z.Neg);
+                    Ok((two == null || l.Pros.Contains(two.Say(m.Brawl)) && !l.Pros.Contains(two.Say(!m.Brawl)) && Items.Tip(l).Contains(two.Say(m.Brawl))) && l.Pros.Count(q => q.StartsWith("Enemies: ")) == Math.Min(1, l.Info.Stats.Count(z => z.Enemy))
+                        && l.Cons.Count(q => q.EndsWith(" (built-in drawback)")) == price && l.Info.Stats.Where(z => z.Neg).All(z => l.Pros.All(q => !q.StartsWith(z.Value))), m.ModeName + ": the card of " + l.Info.Name + " says what is a bonus, what is a price and what enemies lose");
+                }
+            }
+            Ok(hex.Shreds("Spirit Resist") && !hex.Gives("Spirit Resist") && !hex.Shreds("Move Speed") && !hex.Gives("Move Speed") && hex.Gives("Bonus Health", 1) && !hex.Gives("Fire Rate", 1) && hex.Gives("Fire Rate", 2), "bonuses, drawbacks and what enemies lose are told apart");
             var all = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("pack.zip"); if (all == null) return;
             using (var r = new StreamReader(new System.IO.Compression.ZipArchive(all).GetEntry("names.tsv").Open()))
             {
                 var ids = r.ReadToEnd().Split('\n').Where(l => l.StartsWith("i\t")).Select(l => unchecked((int)uint.Parse(l.Split('\t')[1]))).ToList();
                 Ok(ids.Count > 100 && ids.All(i => Assets.Item(i).Length > 0 && Assets.Item(i).IndexOf('_') < 0 && Assets.Info(i).Name == Assets.Item(i)), "no item shows its code");
+                var gives = ids.SelectMany(i => Assets.Info(i).Stats).ToList(); Ok(gives.Count > 300 && gives.All(v => System.Text.RegularExpressions.Regex.IsMatch(v.Value, @"^[-+]?\d*[1-9.]") && !v.Value.Contains("mm") && !v.Value.Contains("m m")), "every amount on an item's card is something, with one unit");
+                Ok(gives.All(v => !v.Enemy || v.Value[0] == '-') && gives.Count(v => v.Enemy) > 20 && gives.Count(v => v.Neg) > 3, "what an item takes from enemies has a minus");
+                // the list as it is today, for the items that are still in it
+                Func<string, string, bool, bool> whose = (item, label, enemy) => { var x = Assets.ByName(item); var v = x == null ? null : x.Stats.FirstOrDefault(z => z.Label == label && z.Value[0] == '-'); return v == null ? x == null || x.Stats.All(z => z.Label != label) : v.Enemy == enemy && v.Neg != enemy; };
+                Ok(whose("Mystic Slow", "Move Speed", true) && whose("Mystic Slow", "Dash Distance", true) && whose("Inhibitor", "Damage Penalty", true) && whose("Spirit Sap", "Spirit Power", true) && whose("Suppressor", "Fire Rate", true) && whose("Healbane", "Incoming Healing", true)
+                    && whose("Glass Cannon", "Max Health", false) && whose("Golden Goose Egg", "Damage Penalty", false) && whose("Weighted Shots", "Stamina Recovery", false), "a slow is the enemy's, a loss of health the buyer's");
             }
         }
 

@@ -7,10 +7,34 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace DeadlockReport
 {
-    class ItemStat { public string Label, Value; public bool Neg; }
+    /// <summary>One number on an item's card. Neg: a price its buyer pays. Enemy: what it takes from them. Brawl: the amount in Street Brawl, or "" if it's the same.</summary>
+    class ItemStat
+    {
+        public string Label, Value, Brawl = ""; public bool Neg, Enemy;
+        /// <summary>From the item list: label~amount~whose~amount in Street Brawl. Null when there is nothing to show.</summary>
+        public static ItemStat Read(string line)
+        {
+            var q = line.Split('~'); string v = q.Length > 1 ? Amount(q[1]) : ""; if (v.Length == 0 || q[0].IndexOf('!') >= 0) return null;
+            return new ItemStat { Label = q[0], Value = v, Neg = q.Length > 2 && q[2] == "1", Enemy = q.Length > 2 && q[2] == "2", Brawl = q.Length > 3 ? Amount(q[3]) : "" };
+        }
+        /// <summary>
+        /// An amount as it is written on the card, or "" for nothing. The list writes some of them with their unit already, so meters are in it twice:
+        /// "2mm" is 2 m and "4m m/s" is 4 m/s. It also has bonuses of 0, and a test entry that isn't a number.
+        /// </summary>
+        public static string Amount(string value)
+        {
+            string v = Regex.Replace(value ?? "", @"^([-+]?[\d.,]+)m ?m", "$1m"); return !Regex.IsMatch(v, @"^[-+]?[\d.]*\d") || Regex.IsMatch(v, @"^[-+]?0+([.,]0+)?(?![\d.,])") ? "" : v;
+        }
+        /// <summary>As the game writes it, and whose it is: "+8% Spirit Resist", "Enemies: -24% Move Speed". "-30% Damage Penalty" would say the opposite, so that is "-30% Damage".</summary>
+        public string Say(bool brawl)
+        {
+            string v = brawl && Brawl.Length > 0 ? Brawl : Value; return (Enemy ? "Enemies: " : "") + v + " " + (v[0] == '-' ? Regex.Replace(Label, " (Penalty|Reduction)$", "") : Label);
+        }
+    }
     /// <summary>Shop data for one item: cost, slot, the stats it gives and its own drawbacks.</summary>
     class ItemInfo
     {
@@ -21,16 +45,16 @@ namespace DeadlockReport
         public int SlotIndex { get { return Slot == "weapon" ? 0 : Slot == "vitality" ? 1 : Slot == "spirit" ? 2 : -1; } }
         public bool Gives(string label) { return Gives(label, 99); }
         /// <summary>True for items that lower an enemy stat, such as Mystic Vulnerability's -8% Spirit Resist.</summary>
-        public bool Shreds(string label) { foreach (var s in Stats) if (s.Value.StartsWith("-") && s.Label.IndexOf(label, StringComparison.OrdinalIgnoreCase) >= 0) return true; return false; }
+        public bool Shreds(string label) { foreach (var s in Stats) if (s.Enemy && s.Label.IndexOf(label, StringComparison.OrdinalIgnoreCase) >= 0) return true; return false; }
         /// <summary>Items that can't be bought in the shop list a placeholder price.</summary>
         public bool Special { get { return Cost >= 9999; } }
-        /// <summary>True if one of the item's first few positive stats (its headline bonuses) matches.</summary>
+        /// <summary>True if one of the first few bonuses its buyer gets matches.</summary>
         public bool Gives(string label, int top)
         {
             int n = 0;
             foreach (var s in Stats)
             {
-                if (s.Neg) continue;
+                if (s.Neg || s.Enemy) continue;
                 if (n++ >= top) break;
                 if (!s.Value.StartsWith("-") && s.Label.IndexOf(label, StringComparison.OrdinalIgnoreCase) >= 0) return true;
             }
@@ -74,8 +98,7 @@ namespace DeadlockReport
                         if (c.Length > 9)
                             foreach (var st in c[9].Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
                             {
-                                var q = st.Split('~');
-                                if (q.Length >= 2 && q[0].IndexOf('!') < 0) x.Stats.Add(new ItemStat { Label = q[0], Value = q[1], Neg = q.Length > 2 && q[2] == "1" });
+                                var v = ItemStat.Read(st); if (v != null) x.Stats.Add(v);
                             }
                         if (c.Length > 10) x.Desc = c[10];
                         if (c.Length > 11) x.Parts.AddRange(c[11].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
