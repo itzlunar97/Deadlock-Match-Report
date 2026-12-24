@@ -2,7 +2,7 @@
 
 A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, what each of your abilities and items did, how well you aim and from how far away you fight, what went well and what to work on, and a macro coach that replays your deaths on the game's own map. Across all your matches it shows your heroes, habits, highlights and a weekly recap. Reports copy or post straight to Discord.
 
-It covers **Street Brawl and Standard** alike.
+It covers **Street Brawl and Standard** alike, and it's up to date with **Deadlock's Christmas update** of December 2026: the 67 holiday items and the longer breaks in Street Brawl. [See what's new](CHANGELOG.md).
 
 **[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 8 MB `.exe`, nothing to install.
 
@@ -238,6 +238,10 @@ The match Overview tab shows the build in brief: best item, biggest power spike 
 Comparisons get better the more matches you keep. Items whose effect isn't recorded on its own (plain stat items) are judged by how the match went.
 
 **Free items from the Broker**, such as the holiday items of December 2026, say so on their card, with a line about what they do. They don't count as souls spent, and nobody is told they got one early or late, because the game decides when they come. Every one of them has a random downside, but match files don't say which.
+
+![Cards for four free holiday items: how each one came, what it does, and how it did next to other builds with it](docs/images/holiday-items.png)
+
+This example is from a made-up match.
 
 ## The macro coach
 
