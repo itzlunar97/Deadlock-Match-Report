@@ -464,6 +464,13 @@ namespace DeadlockReport
                 Ok(full > rows.Count * 40 + days * 20, "list has a row per match and a heading per day"); l.Slim = true; Ok(l.Total < full, "slim list is shorter"); l.Slim = false; Ok(l.Total == full, "and back");
                 Match got = null; l.Picked = m => got = m; l.On = rows[3]; Ok(got == null && l.On == rows[3], "marking a match doesn't open it"); l.Rows = new List<Match>(); Ok(l.Total < 40, "empty list");
             }
+            // the sidebar in windows of every height, from the smallest one with the sidebar on the right (400)
+            foreach (bool slim in new[] { false, true })
+            {
+                bool shown; int n = Canvas.HomeNames.Length, least = int.MaxValue; Func<int, int> free = room => { int step = MainForm.Rows(room, n, slim, out shown); return step < 32 || step > 40 ? -1 : room - 68 - n * step - (slim ? 0 : shown ? 80 : 44); };
+                for (int room = 400; room < 1500; room++) { least = Math.Min(least, free(room)); if (room >= 600 && (MainForm.Rows(room, n, slim, out shown) != 40 || shown == slim)) least = -1; }
+                Ok(least >= (slim ? 2 * 56 : 28 + 66), "there is room for matches below the pages in every window, and nothing moves in a normal one: " + least + (slim ? " slim" : ""));
+            }
         }
 
         /// <summary>Posts to a throwaway local server and checks what arrives. Nothing leaves the PC.</summary>

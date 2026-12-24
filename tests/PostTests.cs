@@ -14,11 +14,14 @@ namespace DeadlockReport
         /// <summary>A match of the player that ended that many hours before now.</summary>
         static Match Ended(long id, double hours, DateTime utc) { var m = Made(id, 4, 1, 3); m.Start = utc.AddHours(-hours).AddSeconds(-m.Dur).ToLocalTime(); return m; }
         static string Ids(IEnumerable<Match> l) { return string.Join(" ", l.Select(m => m.Id.ToString()).ToArray()); }
+        /// <summary>The same with the settings of another region.</summary>
+        static T In<T>(string region, Func<T> f) { var was = Thread.CurrentThread.CurrentCulture; try { Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo(region); return f(); } finally { Thread.CurrentThread.CurrentCulture = was; } }
 
         static void PostRules()
         {
             var mon = new DateTime(2026, 12, 14); Ok(Enumerable.Range(0, 7).All(d => Week.Monday(mon.AddDays(d).AddHours(23.9)) == mon) && Week.Monday(mon.AddDays(7)) == mon.AddDays(7) && Week.Monday(new DateTime(2026, 1, 1)) == new DateTime(2025, 12, 29), "a week runs from Monday to Sunday, also over the new year");
             Same(new[] { Week.Dates(new DateTime(2020, 3, 2)), Week.Dates(new DateTime(2020, 3, 30)), Week.Dates(new DateTime(2019, 12, 30), true), Week.Name(mon, mon.AddDays(5)), Week.Name(mon, mon.AddDays(7)), Week.Name(new DateTime(2020, 3, 2), mon) }, "2 – 8 March 2020 30 March – 5 April 2020 30 Dec – 5 Jan 2020 This week Last week 2 – 8 Mar 2020", "what a week is called");
+            var end = new DateTime(2020, 3, 30); Ok(In("de-DE", () => Week.Dates(end)) == "30 März – 5 April 2020" && In("ar-SA", () => Week.Dates(end) == end.ToString("%d") + " – " + end.AddDays(6).ToString("%d MMMM yyyy")), "and in other regions, also where the month is another one: " + In("ar-SA", () => Week.Dates(end)));
 
             var now = DateTime.UtcNow; var a = new Autopost(); var s = Saves(100, Ended(1, 1, now), Ended(2, 30, now), Ended(3, 50, now)); s.Played.Add(9); Ok(!a.On && a.Waiting(s, now).Count == 0 && a.Recap(s, DateTime.Now, new List<long>()) == default(DateTime) && a.Encode() == "", "nothing is posted until it is switched on");
             a.SetMatches(true, s); now = DateTime.UtcNow; Ok(a.Matches && !a.Weeks && a.Above == 9 && a.Waiting(s, now).Count == 0, "switching it on posts nothing old"); var late = Ended(4, 0, now.AddSeconds(2)); s.Matches[4] = late; Ok(late.Start.ToUniversalTime() < a.Since && Ids(a.Waiting(s, now)) == "4", "a match that was running counts, because it ends afterwards");

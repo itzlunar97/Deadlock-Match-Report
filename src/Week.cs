@@ -31,10 +31,10 @@ namespace DeadlockReport
             w.W = w.Ms.Where((m, i) => m.Won(w.Ps[i].Team) == true).Count(); w.L = w.Ms.Where((m, i) => m.Won(w.Ps[i].Team) == false).Count(); w.Score = w.Ps.Average(p => p.Score); return w;
         }
 
-        /// <summary>"14 – 20 December", or with both months when it runs over the end of one, and with the year when that isn't this one.</summary>
+        /// <summary>"14 – 20 December", or with both months when it runs over the end of one, and with the year when that isn't this one. All of it in the calendar of the player's region.</summary>
         public static string Dates(DateTime from, bool brief = false)
         {
-            var to = from.AddDays(6); string m = brief ? "MMM" : "MMMM", year = to.Year == DateTime.Now.Year ? "" : " " + to.Year; return (from.Month == to.Month ? from.Day.ToString() : from.ToString("%d " + m)) + " – " + to.ToString("%d " + m) + year;
+            var to = from.AddDays(6); string m = brief ? "MMM" : "MMMM", year = to.ToString("yyyy"); return from.ToString(from.ToString(m) == to.ToString(m) ? "%d" : "%d " + m) + " – " + to.ToString("%d " + m) + (year == DateTime.Now.ToString("yyyy") ? "" : " " + year);
         }
         /// <summary>"This week", "Last week" or the dates.</summary>
         public static string Name(DateTime from, DateTime now) { int d = (int)Math.Round((Monday(now) - from).TotalDays); return d == 0 ? "This week" : d == 7 ? "Last week" : Dates(from, true); }

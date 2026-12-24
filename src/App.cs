@@ -229,7 +229,7 @@ namespace DeadlockReport
             sideTop.Dock = DockStyle.Top; sideFoot.Dock = DockStyle.Bottom; sideTop.Controls.Add(burger); sideTop.Controls.AddRange(nav); sideTop.Controls.Add(search);
             sideTop.Paint += (o, e) =>
             {
-                if (SlimNow) return; var g = e.Graphics; Brand(g, S(18), S(15), S(24)); Ink.Line(g, "Match Report", Ui.Font(11.5f, true), new RectangleF(S(52), 0, S(180), S(Cap)), Theme.Ink);
+                if (SlimNow) return; var g = e.Graphics; Brand(g, S(18), S(15), S(24)); Ink.Line(g, "Match Report", Ui.Font(11.5f, true), new RectangleF(S(52), 0, S(180), S(Cap)), Theme.Ink); if (!caption) return;
                 var r = new RectangleF(S(20), search.Top - S(34), side.Width - S(42), S(26)); Ink.Line(g, "Matches", Ui.Font(10.5f, true), r, Theme.Ink); Ink.Line(g, count, Ui.Font(9.5f), r, Theme.Dim, 1);
             };
             find.AccessibleName = "Search matches"; find.TextChanged += (o, e) => { if (!filling) FillList(cur); };
@@ -242,7 +242,7 @@ namespace DeadlockReport
             };
             btnTip.SetToolTip(find, "Every word has to match. Try \"graves won\", \"standard lost\", \"december\" or a friend's name. (Ctrl+F)");
             add = new Btn("Add match by ID", "\uE710", Kind.Ghost, AddById) { Leading = true }; more = new Btn("", "\uE896", Kind.Normal, FetchMissing) { Leading = true, Visible = false }; sideFoot.Controls.Add(add); sideFoot.Controls.Add(more);
-            list.Picked = Show; list.Menu = RowMenu; side.Controls.Add(list); side.Controls.Add(sideFoot); side.Controls.Add(sideTop);
+            list.Picked = Show; list.Menu = RowMenu; side.Controls.Add(list); side.Controls.Add(sideFoot); side.Controls.Add(sideTop); side.SizeChanged += (o, e) => { if (Refit()) LayoutSide(); };
 
             // the top edge: a way back on the left, actions and window buttons on the right
             bar.Dock = DockStyle.Top; bar.Height = S(Cap);
@@ -394,13 +394,27 @@ namespace DeadlockReport
         /// <summary>Too narrow for a full sidebar beside a readable page.</summary>
         bool Cramped { get { return ClientSize.Width - (custom != null && custom.Visible ? custom.Width : 0) < S(1040); } }
         bool SlimNow { get { return Cramped ? !roomy : set.Look.SideHidden; } }
+        int step = 40; bool caption = true;                     // how far apart the pages are in the sidebar, and whether "Matches" stands above the matches
+        /// <summary>
+        /// Both for a sidebar with this much room for the pages and the matches. In a low window the pages move closer together, and when
+        /// that isn't enough the caption goes too, so that there are always matches to pick.
+        /// </summary>
+        public static int Rows(int room, int pages, bool slim, out bool caption)
+        {
+            int left = room - Cap - 14 - (slim ? 0 : 80), step = Math.Max(32, Math.Min(40, (left - 170) / pages)); caption = !slim && left - pages * step >= 120; return step;
+        }
+        /// <summary>True when the height of the window asks for another layout. A minimized window has no height to go by.</summary>
+        bool Refit()
+        {
+            if (side.Height < S(200)) return false; bool shown; int n = Rows((int)((side.Height - sideFoot.Height) / Ui.Dpi), nav.Length, SlimNow, out shown); if (n == step && shown == caption) return false; step = n; caption = shown; return true;
+        }
         void LayoutSide()
         {
-            bool slim = SlimNow; int w = S(slim ? 68 : 292), y = S(Cap + 4); side.Width = w; burger.SetBounds(slim ? (w - S(36)) / 2 : w - S(48), S(9), S(36), S(36)); burger.Text = slim ? "Full sidebar" : "Slim sidebar"; btnTip.SetToolTip(burger, burger.Text);
-            foreach (var b in nav) { b.Bare = slim; b.SetBounds(slim ? (w - S(44)) / 2 : S(10), y, slim ? S(44) : w - S(20), S(38)); btnTip.SetToolTip(b, slim ? b.Text : ""); y += S(40); }
-            search.Visible = !slim; search.SetBounds(S(12), y + S(44), w - S(24), S(36)); sideTop.Height = slim ? y + S(10) : search.Bottom + S(10);
+            bool slim = SlimNow, miss = steam.Missing().Count > 0; sideFoot.Height = S(miss ? 98 : 54); Refit(); int w = S(slim ? 68 : 292), y = S(Cap + 4); side.Width = w; burger.SetBounds(slim ? (w - S(36)) / 2 : w - S(48), S(9), S(36), S(36)); burger.Text = slim ? "Full sidebar" : "Slim sidebar"; btnTip.SetToolTip(burger, burger.Text);
+            foreach (var b in nav) { b.Bare = slim; b.SetBounds(slim ? (w - S(44)) / 2 : S(10), y, slim ? S(44) : w - S(20), S(step - 2)); btnTip.SetToolTip(b, slim ? b.Text : ""); y += S(step); }
+            search.Visible = !slim; search.SetBounds(S(12), y + S(caption ? 44 : 8), w - S(24), S(36)); sideTop.Height = slim ? y + S(10) : search.Bottom + S(10);
             int fx = slim ? (w - S(44)) / 2 : S(10), fw = slim ? S(44) : w - S(20); more.Bare = add.Bare = slim; btnTip.SetToolTip(add, slim ? add.Text : "Fetch a match by its number"); btnTip.SetToolTip(more, slim ? more.Text : "Matches in your history whose stats aren't on this PC yet");
-            bool miss = steam.Missing().Count > 0; more.SetBounds(fx, S(10), fw, S(38)); add.SetBounds(fx, S(miss ? 52 : 8), fw, S(38)); sideFoot.Height = S(miss ? 98 : 54); sideTop.Invalidate();
+            more.SetBounds(fx, S(10), fw, S(38)); add.SetBounds(fx, S(miss ? 52 : 8), fw, S(38)); sideTop.Invalidate();
         }
         void LayoutBar()
         {
