@@ -340,9 +340,9 @@ namespace DeadlockReport
                         l.Others.Add(new KeyValuePair<string, double>(who(kv.Key), ol.PerMin));
                 if (l.Others.Count > 0 && l.Output > 0)
                 {
-                    string them = l.Others.Count == 1 ? l.Others[0].Key : "all " + l.Others.Count + " others";
-                    if (l.Others.All(o => l.PerMin > o.Value * 1.15)) l.Pros.Add("Got more from it than " + them + " who built it here");
-                    else if (l.Others.All(o => l.PerMin < o.Value * .85)) l.Cons.Add("Got less from it than " + them + " who built it here");
+                    string them = (l.Others.Count == 1 ? l.Others[0].Key : "all " + l.Others.Count + " others") + (l.Free ? " who got it here" : " who built it here");
+                    if (l.Others.All(o => l.PerMin > o.Value * 1.15)) l.Pros.Add("Got more from it than " + them);
+                    else if (l.Others.All(o => l.PerMin < o.Value * .85)) l.Cons.Add("Got less from it than " + them);
                 }
 
                 // timing against the usual, for what the player could time

@@ -23,12 +23,14 @@ namespace DeadlockReport
             var a = Assets.ByName("Healbane"); var b = Assets.ByName("Glass Cannon"); var c = Assets.ByName("Mystic Slow"); if (a == null || b == null || c == null) return;
             foreach (int mode in new[] { 1, 4 })
             {
-                var m = New(Script.Small(mode, 3).Buy(1, 150, a.Id).Buy(1, 160, b.Id, mark: FromBroker).Buy(1, 170, c.Id, mark: FromItem).Buy(2, 150, a.Id, mark: 3).Buy(2, 160, b.Id, mark: FromBroker));
+                var m = New(Script.Small(mode, 3).Buy(1, 150, a.Id).Buy(1, 160, b.Id, mark: FromBroker).Buy(1, 170, c.Id, mark: FromItem).Buy(2, 150, a.Id, mark: 3).Buy(2, 160, b.Id, mark: FromBroker)
+                    .Did(1, Mx.Damage, a.Class, 4, 4000, 200).Did(2, Mx.Damage, a.Class, 4, 900, 200).Did(1, Mx.Damage, b.Class, 4, 500, 200).Did(2, Mx.Damage, b.Class, 4, 3000, 200));
                 var me = m.Players[0]; var s = Saves(101, m); var r = Items.For(s, m, me); string n = m.ModeName + ": ";
                 Same(me.Items.Select(i => (i.Broker ? "broker" : i.Free ? "free" : "bought") + ":" + Items.Paid(i)), "bought:" + a.Cost + " broker:0 free:0", n + "what was paid"); Ok(!m.Players[1].Items[0].Free && Items.Paid(m.Players[1].Items[0]) == a.Cost, n + "an enhanced item was bought too");
                 Same(new[] { string.Join("|", me.Items.Select(i => Items.Got(me, i))) }, "Bought at 2:30|Free from the Broker at 2:40|Free at 2:50", n + "how each one came");
                 Ok(r.Items.Count == 3 && r.Souls.Sum() == a.Cost && r.Souls[a.SlotIndex] == a.Cost && Near(r.Lobby[a.SlotIndex], .2), n + "only souls that were spent are counted, for the lobby as well");
-                Ok(r.Items.All(l => l.PerK == 0 || !l.Free), n + "no output per soul for something free");
+                string ally = Assets.Hero(m.Players[1].Hero); Ok(r.Items.All(l => l.PerK > 0 == !l.Free), n + "no output per soul for something free");
+                Ok(r.Items[0].Pros.Contains("Got more from it than " + ally + " who built it here") && r.Items[1].Cons.Contains("Got less from it than " + ally + " who got it here"), n + "next to others with the same item");
                 var sold = New(Script.Small(mode, 3).Buy(1, 100, a.Id, sold: 300).Buy(1, 110, b.Id, sold: 300, mark: FromBroker).Buy(1, 120, c.Id)); var sr = Items.For(Saves(101, sold), sold, sold.Players[0]);
                 Ok(sr.Items.Count == 1 && sr.Sold == 1 && sr.LostToSales == a.Cost / 2, n + "a free item that made way for another one lost nothing");
 

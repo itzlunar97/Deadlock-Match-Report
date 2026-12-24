@@ -849,7 +849,7 @@ namespace DeadlockReport
             Text(it.Name, x + 72, y + 30, 15, true, Theme.Ink, -1, w - 72 - pw - 28);
             Pill(tag, x + w - 16, y + 30, tc, 11, 1);
             string sub = (si >= 0 ? Items.SlotNames[si] : "Item") + "  ·  tier " + it.Tier + (Items.Paid(l.Buy) == 0 ? "" : "  ·  " + Analysis.N(it.Cost) + " souls") + "  ·  " + (l.Free || l.Buy.Back ? char.ToLowerInvariant(l.How[0]) + l.How.Substring(1) : "bought " + Analysis.Clock(l.Buy.T)) + (it.Active ? "  ·  active" : "");
-            Text(sub, x + 72, y + 52, 12, false, Theme.Dim, -1, w - 88);
+            Text(sub, x + 72, y + 52, Fit(sub, 12, false, w - 88), false, Theme.Dim, -1, w - 88);
             Hot(x, y, w, 70, Items.Tip(l), null);
 
             // four numbers
@@ -985,7 +985,7 @@ namespace DeadlockReport
                 }
                 else Text("–", cx[5], mid, 13, false, Theme.Dim, 1);
                 Hot(x0, ry, x1 - x0, RowH, x.Info.Name + ": in your final build " + x.Games + "×, " + x.W + " won and " + x.L + " lost. " + (x.Broker ? "Free from the Broker at " : "Bought at ") + Analysis.Clock((int)x.BuyT) + " on average."
-                    + (x.Usual > 0 ? "\nOutput " + Analysis.N(x.PerMin) + " a minute against " + Analysis.N(x.Usual) + " for everyone else who built it." : x.PerMin > 0 ? "\nOutput " + Analysis.N(x.PerMin) + " a minute; not enough other builds to compare." : "\nIts effect isn't recorded on its own."), null);
+                    + (x.Usual > 0 ? "\nOutput " + Analysis.N(x.PerMin) + " a minute against " + Analysis.N(x.Usual) + " for everyone else who " + (x.Broker ? "got" : "built") + " it." : x.PerMin > 0 ? "\nOutput " + Analysis.N(x.PerMin) + " a minute; not enough other builds to compare." : "\nIts effect isn't recorded on its own."), null);
                 ry += RowH;
             }
             return y + h;
