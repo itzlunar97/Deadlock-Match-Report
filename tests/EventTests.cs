@@ -15,7 +15,7 @@ namespace DeadlockReport
         const int FromBroker = 385, FromItem = 257;      // how the game marks these two
         static long eventId = 9000;
         static Match New(Script x) { x.Id = eventId++; return Match.Load(x.File()); }
-        static void Events() { FreeItems(); FreeRecord(); Swapped(); RoundTimes(); SoulSources(); EventItems(); }
+        static void Events() { FreeItems(); FreeRecord(); Swapped(); RoundTimes(); PlayTime(); SoulSources(); EventItems(); }
 
         /// <summary>A free item cost no souls, and nobody chose when to get it, so neither counts against the player or for them.</summary>
         static void FreeItems()
@@ -41,7 +41,7 @@ namespace DeadlockReport
                     var l = Items.For(Saves(101, ms), ms[0], ms[0].Players[0]).Items.Single(); return string.Join("|", l.Pros.Concat(l.Cons).Concat(new[] { l.Tag, Items.Tip(l) }));
                 };
                 Ok(says(1, 420).Contains("Bought 6:00 later than usual (1:00)") && !says(FromBroker, 420).Contains("later than usual"), n + "the Broker decides when it comes, so it's never late");
-                Ok(says(1, 670).Contains("Bought with 0:30 left") && says(1, 670).Contains("Late buy") && !says(FromBroker, 670).Contains(" left") && says(FromBroker, 670).Contains("Came late"), n + "nor is it a bad buy at the end");
+                Ok(says(1, 670).Contains("Bought with 0:30" + (mode == 4 ? " of play" : "") + " left") && says(1, 670).Contains("Late buy") && !says(FromBroker, 670).Contains(" left") && says(FromBroker, 670).Contains("Came late"), n + "nor is it a bad buy at the end");
                 Ok(says(1, 100).Contains(Analysis.N(a.Cost) + " souls") && !says(FromBroker, 100).Contains(Analysis.N(a.Cost) + " souls") && says(FromBroker, 100).Contains("each has a random downside") && !says(1, 100).Contains("random downside"), n + "what hovering it says");
 
                 var hits = new List<Hit>(); Func<string, bool> tip = t => hits.Any(h => (h.Tip ?? "").Contains(t)); var w = Words(k => k.Report(s, m, me, q => { }, Canvas.BuildTab, q => { }), hits); string card = string.Join("\n", w), first = string.Join(" ", b.Desc.Split(' ').Take(3));
@@ -121,6 +121,35 @@ namespace DeadlockReport
                 }
                 Ok(worst <= (lost == 0 ? 0 : 3), "breaks of " + gap[0] + " to " + gap[1] + " seconds with " + lost + "% of the falls missing: " + rounds + " rounds, the worst " + worst + " s off");
             }
+        }
+
+        /// <summary>What's per minute counts the rounds only. So the same three rounds say the same with breaks of 50 seconds and with breaks of 95.</summary>
+        static void PlayTime()
+        {
+            var item = Assets.ByName("Healbane"); if (item == null) return;
+            Func<int, Match> game = gap =>
+            {
+                int a = gap, b = a + 120, c = b + gap, d = c + 90, e = d + gap, f = e + 150; var x = new Script(4, 4, f, 0).Round(120, 0).Round(90, 1).Round(150, 0).Fell(b, 1, 1).Fell(d, 1, 0).Fell(f, 1, 1).Buy(1, b + 10, item.Id).Did(1, Mx.HealPrevented, item.Class, 5, 3000, b + 10, f);
+                foreach (int foe in new[] { 5, 6 }) x.Did(1, Mx.Damage, x.Of(1, 0), foe, 1200, a, f); x.Die(5, f - 5, 1, 5).Die(1, b - 5, 5, 20); var g = New(x);
+                foreach (var p in g.Players) { var v = p.Snaps.Last().V; v[St.Damage] = 1000 * (5 + p.Slot); v[St.Boss] = 300 * p.Slot; v[St.Taken] = 9000; v[St.Healing] = 700; } return g;
+            };
+            var ms = new[] { 50, 95, 50, 60, 70, 80 }.Select(game).ToArray(); var near = ms[0]; var far = ms[1]; var s = Saves(101, ms); Player p1 = near.Players[0], p2 = far.Players[0];
+            Ok(near.Dur == 510 && far.Dur == 645 && ms.All(m => m.Play == 360 && m.Played(0, m.Dur) == 360), "360 seconds of play, whatever the breaks"); Same(new[] { far.Played(95, 215), far.Played(100, 215), far.Played(215, 310), far.Played(200, 320), far.Played(400, 300), far.Played(-50, 9999) }, "120 115 0 25 0 360", "and between two moments");
+            var std = New(Script.Small(1, 3)); Ok(std.Play == std.Dur && std.Played(100, 400) == 300, "all of it in Standard"); var odd = Made(eventId++, 4, 1, 0); odd.Rounds.Add(new Round { Dur = Match.Longest }); odd.Rounds.Add(new Round { Dur = Match.Longest }); Ok(odd.Play == odd.Dur && odd.Played(0, odd.Dur) <= odd.Dur, "never more than the match");
+
+            Func<Match, Player, ItemLine> held = (m, p) => Items.For(s, m, p).Items.Single(); ItemLine i1 = held(near, p1), i2 = held(far, p2); Ok(i1.Held == 240 && i2.Held == 240 && i1.PerMin == 750 && i2.PerMin == 750 && i2.Usual == 750 && i2.Tag == "Typical", "an item's output: " + i1.PerMin + " and " + i2.PerMin + ", usually " + i2.Usual);
+            Skill k1 = Skills.For(s, near, p1).Four[0], k2 = Skills.For(s, far, p2).Four[0]; Ok(k1.Held == 360 && k2.Held == 360 && k1.PerMin == 400 && k2.PerMin == 400 && Near(k2.Usual, 400) && k2.Tag == "Typical", "an ability's: " + k1.PerMin + " and " + k2.PerMin + ", usually " + k2.Usual); Ok(Near(Skills.Cut(far).Sum(c => c.Mins), 6), "the stretches of a match add up to its play");
+            int others; var usual = HeroReport.Against(s, far, out others); Ok(others == 5 && usual.Count > 3 && usual.All(u => u.Verdict == 0 && Near(u.Mine, u.Lobby)) && Near(usual.Single(u => u.Name == "Hero damage / min").Mine, 1000) && Near(usual.Single(u => u.Name == "Deaths / 10 min").Mine, 10 / 6.0), "the same match with longer breaks is your usual one: " + string.Join(", ", usual.Select(u => u.Name + " " + u.Fmt(u.Mine) + " / " + u.Fmt(u.Lobby))));
+            Ok(Near(Records.All(s, ms.ToList()).Single(b => b.Label == "Most damage / min").Value, 1000) && Records.All(s, ms.ToList()).Single(b => b.Label == "Most damage / min").M == ms.OrderBy(m => m.Start).First(), "and no record either");
+            // a wait of 20 seconds that began five before the end of a round
+            Ok(Analysis.DeadTime(near, p1) == 5 && Analysis.DeadTime(far, p2) == 5 && Analysis.DeadTime(far, far.Players[4]) == 5, "nobody waits to respawn in a break"); var all = Canvas.Mine(s, new OverviewState()); var hero = HeroReport.For(s, all, p1.Hero); Func<string, double> mine = name => hero.Stats.Single(u => u.Name == name).Mine;
+            Ok(all.Count == 6 && Near(mine("Time spent dead"), 5 / 360.0) && Near(mine("Hero damage / min"), 1000) && Near(mine("Objective damage / min"), 50) && hero.Stats.Where(u => u.Name.EndsWith(" min")).All(u => Near(u.Mine, u.Wins)), "the hero page: " + string.Join(", ", hero.Stats.Select(u => u.Name + " " + u.Fmt(u.Mine))));
+            // on the pages, and in the picture for Discord
+            Func<Match, Player, int, List<string>> page = (m, p, tab) => Words(c => c.Report(s, m, p, q => { }, tab, q => { })); Func<List<string>, string, int, string> by = (w, label, step) => { int at = w.IndexOf(label); return at < 0 || at + step < 0 ? "none" : w[at + step]; };
+            foreach (var g in new[] { near, far }) { var w = page(g, g.Players[0], 0); Ok(by(w, "Damage / min", 1) == Analysis.N(1000) && by(w, "Damage taken / min", 1) == Analysis.N(1500) && by(w, "Time dead", 1) == "0:05", g.Dur + " s: on the match page " + by(w, "Damage / min", 1) + ", " + by(w, "Damage taken / min", 1) + ", " + by(w, "Time dead", 1)); w = Words(c => c.Report(s, g, g.Players[0], null)); Ok(by(w, "Damage / min", -1) == Analysis.N(1000) && by(w, "Time dead", -1) == "0:05", "in the picture " + by(w, "Damage / min", -1) + ", " + by(w, "Time dead", -1)); Ok(page(g, g.Players[0], Canvas.BuildTab).Contains(Analysis.N(750) + " / min") && page(g, g.Players[0], Canvas.SkillTab).Contains(Analysis.N(400) + " / min"), "and on the cards of the item and the ability"); }
+            var home = Words(c => c.Overview(s, new OverviewState(), () => { }, q => { })); Ok(home.Any(w => w.EndsWith(Analysis.N(1000) + " damage / min")), "and on the home page"); Same(new[] { "Damage / min", "Taken / min", "Obj. damage / min", "Time dead / match" }.Select(k => by(home, k, 1)), Analysis.N(1000) + " " + Analysis.N(1500) + " " + Analysis.N(50) + " 0:05", "with your averages");
+            // the match site counts the breaks, so the comparison with everyone does too
+            Ok(Near(Everyone.All[0].V(near, p1), 6000 * 60 / 510.0) && Near(Everyone.All[0].V(far, p2), 6000 * 60 / 645.0), "next to everyone, the whole match counts");
         }
 
         /// <summary>Souls from items that came with the event, and from a source nobody has heard of yet.</summary>

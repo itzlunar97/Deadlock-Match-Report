@@ -215,6 +215,7 @@ namespace DeadlockReport
             }, y) + Theme.Gap;
             y = Terms("Averages and comparisons", new[]
             {
+                new[] { "Per minute", "Counted over the whole match, but in Street Brawl only over the rounds. Nobody can fight in the breaks between them, and updates change how long those are." },
                 new[] { "Against your usual", "Your other saved matches on the same hero, in the same mode." },
                 new[] { "Against everyone", "Every match of the last 30 days on the same hero, in the same mode and at any rank, from deadlock-api.com. Better than 75% means that three out of four results were below yours. Totals that grow with the length of a match, such as deaths, are left out." },
                 new[] { "Someone left early", "The rest of that match was played a player short, so it stays out of your averages and personal bests unless you count it. Its own report still shows everything." },

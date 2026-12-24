@@ -43,7 +43,9 @@ namespace DeadlockReport
         static readonly int[] parts = { 1, 5, 10, 25, 50, 75, 90, 95, 99 };
         static readonly Dictionary<string, Crowd> kept = new Dictionary<string, Crowd>(); static readonly Dictionary<string, DateTime> failed = new Dictionary<string, DateTime>(); static string file;
 
+        /// <summary>The whole match, because the site counts that way. Everywhere else the breaks of Street Brawl are left out, see Match.Play.</summary>
         static double Mins(Match m) { return Math.Max(1, m.Dur) / 60.0; }
+        public const string Breaks = "The site counts the breaks between rounds too, so what's per minute is lower here than elsewhere in the app.";
         static Measure M(string site, string name, string word, Func<double, string> fmt, Func<Match, Player, double> v) { return new Measure { Site = site, Name = name, Word = word, Fmt = fmt, V = v }; }
         /// <summary>
         /// The numbers in the order they matter. All are ratios or per minute: totals such as deaths and last hits grow with the length of the
@@ -179,7 +181,7 @@ namespace DeadlockReport
             if (ms.Count == 0 || !Everyone.Has(ms[0]) || Everyone.State == 2) return y; bool live = again != null && !Still && !Program.Demo; int id = ps[0].Hero; bool brawl = ms[0].Brawl;
             if (Everyone.State == 0) return live ? CrowdAsk(id, y, again) : y; string hero = Assets.Hero(id), mode = brawl ? "Street Brawl" : "Standard"; float x0 = Pad + 16, tw = W - 2 * Pad - 32;
             var c = Everyone.For(id, brawl); if (live) Everyone.Shown = Everyone.Key(id, brawl); var l = c == null ? new List<Standing>() : Everyone.Compare(c, ms, ps); double all = Everyone.Overall(l);
-            const float LW = 180, CH = 64; int cols = l.Count > 6 ? 4 : l.Count == 4 ? 2 : 3, rows = Math.Max(2, (l.Count + cols - 1) / cols); float gx = Pad + LW, cw = (W - Pad - 16 - gx) / cols, H = 50 + rows * CH + 36;
+            const float LW = 180, CH = 64; int cols = l.Count > 6 ? 4 : l.Count == 4 ? 2 : 3, rows = Math.Max(2, (l.Count + cols - 1) / cols); float gx = Pad + LW, cw = (W - Pad - 16 - gx) / cols, H = 50 + rows * CH + (brawl ? 56 : 36);
             if (all < 0 && !live) return y; bool silent = c == null && Everyone.Silent(id, brawl);
             if (all < 0 && (c != null || silent))
             {
@@ -198,7 +200,7 @@ namespace DeadlockReport
                 Hot(x - 6, cy, w + 12, CH - 6, f.Name + ": " + f.Fmt(q.Mine) + (ms.Count == 1 ? "" : " in the middle one of your matches") + "\nHalf of all " + hero + " results are between " + f.Fmt(q.Marks[3]) + " and " + f.Fmt(q.Marks[5]) + ", with " + f.Fmt(q.Marks[4]) + " in the middle." + (f.Plain ? "\nIt depends on your items, so it isn't judged." : ""), null);
             }
             var judged = l.Where(q => !q.What.Plain).OrderByDescending(q => q.Beat).ToList(); string line = "The mark in each bar is the middle of everyone." + (judged.Count < 3 ? "" : " Strongest here: " + judged[0].What.Word + ". Weakest: " + judged[judged.Count - 1].What.Word + ".");
-            Text(line, x0, y + H - 21, Fit(line, 12.5f, false, tw), false, Theme.Soft, -1, tw); return y + H;
+            Text(line, x0, y + H - (brawl ? 41 : 21), Fit(line, 12.5f, false, tw), false, Theme.Soft, -1, tw); if (brawl) Text(Everyone.Breaks, x0, y + H - 20, Fit(Everyone.Breaks, 12.5f, false, tw), false, Theme.Dim, -1, tw); return y + H;
         }
         static Color Tone(double beat) { return beat >= 60 ? Theme.Win : beat <= 40 ? Theme.Loss : Theme.Ink; }
 

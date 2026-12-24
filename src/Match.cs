@@ -187,6 +187,21 @@ namespace DeadlockReport
         public bool? Won(int team) { return Outcome == 0 ? (bool?)(Winner == team) : null; }
         public List<Player> Team(int t) { return Players.Where(p => p.Team == t).ToList(); }
         public int RoundWins(int t) { return Rounds.Count(r => r.Winner == t); }
+        /// <summary>
+        /// Seconds of play, which is what everything "a minute" is divided by. In Street Brawl that's the rounds: nobody can fight in the breaks between them, and
+        /// updates change how long those are. The one of December 2026 made them so much longer that the same play came out 10 to 15% weaker with them than before.
+        /// </summary>
+        public int Play
+        {
+            get { if (!Brawl || Rounds.Count == 0) return Math.Max(1, Dur); int n = 0; foreach (var r in Rounds) n += r.Dur; return Math.Max(1, Math.Min(Dur, n)); }
+        }
+        /// <summary>How many of those seconds lie between two moments.</summary>
+        public int Played(int from, int to)
+        {
+            if (!Brawl || Rounds.Count == 0) return Math.Max(0, to - from); if (spans == null) spans = Story.Rounds(this);
+            int n = 0; foreach (var s in spans) n += Math.Max(0, Math.Min(to, s.B) - Math.Max(from, s.A)); return n;
+        }
+        List<Span> spans;
         /// <summary>Players who left with a real part of the match still to go, the first one first. Leaving in the last moments changes nothing.</summary>
         public List<Player> Leavers { get { return Players.Where(p => p.Left > 0 && Dur - p.Left > Math.Max(60, Dur / 20)).OrderBy(p => p.Left).ToList(); } }
 

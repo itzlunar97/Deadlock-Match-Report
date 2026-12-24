@@ -141,7 +141,7 @@ namespace DeadlockReport
                 };
                 Same(short1(false).Select(q => q.Key).OrderBy(q => q), "lostfight numbers", "three deaths against more players"); Same(short1(true).Select(q => q.Key), "", "but not once a teammate has left: the coach doesn't blame you for being a player short");
                 var gone = Script.Standard().Quit(4, 205); var gm = Match.Load(gone.File()); s = Saves(101, gm); Ok(Any(Words(c => c.Report(s, gm, gm.Players[0], q => { }, Canvas.MacroTab, q => { })), "left at 3:25, so your team was a player short from then on") && !Any(Words(c => c.Report(s, gm, gm.Players[4], q => { }, Canvas.MacroTab, q => { })), "a player short from then on"), "and says so under the numbers");
-                var it = Match.Load(Script.Small(4, 3).Quit(1, 300).File()); it.Players[0].Items.Add(new ItemBuy { T = 100, Id = Assets.ByName("Healbane").Id }); var held = Items.For(Saves(101, it), it, it.Players[0]).Items; Ok(held.Count == 1 && held[0].Held == 200, "an item is only in use until its owner leaves");
+                var it = Match.Load(Script.Small(4, 3).Quit(1, 300).File()); it.Players[0].Items.Add(new ItemBuy { T = 100, Id = Assets.ByName("Healbane").Id }); var held = Items.For(Saves(101, it), it, it.Players[0]).Items; Ok(held.Count == 1 && held[0].Held == 130, "an item is only in use until its owner leaves, and not in the break from 3:20 to 4:30");
             }
             finally { Uneven.Count = count; Uneven.Changed = changed; Program.Demo = demo; Focus.Key = key; Focus.Since = since; }
         }

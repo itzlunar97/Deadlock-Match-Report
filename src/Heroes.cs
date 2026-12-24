@@ -49,7 +49,7 @@ namespace DeadlockReport
             }
         }
 
-        static double Per(double v, Match m) { return v * 60.0 / Math.Max(1, m.Dur); }
+        static double Per(double v, Match m) { return v * 60.0 / m.Play; }
         class Def { public string Name, Means, Phrase, Topic, Unit; public bool Lower, Farm, Healer, Items, Moves, Gun; public Func<double, string> Fmt; public Func<Match, Player, double> V; }
         /// <summary>A rate the game doesn't count for every hero: not a number where it is missing.</summary>
         static double Or(double v) { return v < 0 ? double.NaN : v; }
@@ -60,7 +60,7 @@ namespace DeadlockReport
             new Def { Name = "Kill participation", Phrase = "kill participation", Topic = "Kill participation", Unit = "", Means = "Share of your team's kills you got or helped with. Low means fights happen without you.", Fmt = Analysis.Pct, V = (m, p) => Analysis.KillPart(m, p) },
             new Def { Name = "Hero damage / min", Phrase = "hero damage a minute", Topic = "Hero damage", Unit = " a minute", Means = "Damage to enemy heroes each minute. Supports and tanks are often lower than the lobby.", Fmt = Analysis.N, V = (m, p) => Per(p.Cur(St.Damage), m) },
             new Def { Name = "Deaths / 10 min", Phrase = "deaths every 10 minutes", Topic = "Staying alive", Unit = " deaths every 10 minutes", Lower = true, Means = "How often you die, whatever the match length. Lower is better.", Fmt = v => v.ToString("0.0"), V = (m, p) => Per(p.D * 10, m) },
-            new Def { Name = "Time spent dead", Phrase = "time spent dead", Topic = "Time spent dead", Unit = " of each match", Lower = true, Means = "Share of the match you spent waiting to respawn. The wait grows during a match, or during a round in Street Brawl.", Fmt = Analysis.Pct, V = (m, p) => Analysis.DeadTime(m, p) / (double)Math.Max(1, m.Dur) },
+            new Def { Name = "Time spent dead", Phrase = "time spent dead", Topic = "Time spent dead", Unit = " of your playing time", Lower = true, Means = "Share of your playing time spent waiting to respawn. The wait grows during a match, or during a round in Street Brawl.", Fmt = Analysis.Pct, V = (m, p) => Analysis.DeadTime(m, p) / (double)m.Play },
             new Def { Name = "Time outnumbered", Phrase = "time outnumbered", Topic = "Time outnumbered", Unit = " of your fighting time", Lower = true, Moves = true, Means = "Share of your fighting time with more enemies than teammates near you. Low means you pick your fights.", Fmt = Analysis.Pct, V = (m, p) => p.Macro == null ? 0 : p.Macro.ShortShare },
             new Def { Name = "Objective damage / min", Phrase = "objective damage a minute", Topic = "Objective damage", Unit = " a minute", Means = "Damage to guardians, walkers and the Patron. This is what turns won fights into wins.", Fmt = Analysis.N, V = (m, p) => Per(p.Cur(St.Boss), m) },
             new Def { Name = "Healing / min", Phrase = "healing a minute", Topic = "Healing", Unit = " a minute", Items = true, Means = "Health you restored to yourself and allies. It mostly follows from your items, so low isn't bad by itself.", Fmt = Analysis.N, V = (m, p) => Per(p.Cur(St.Healing), m) },

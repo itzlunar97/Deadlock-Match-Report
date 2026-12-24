@@ -7,8 +7,9 @@ namespace DeadlockReport
     /// <summary>One item in a player's final build, what it measurably did, and its pros and cons in this match.</summary>
     class ItemLine
     {
-        public ItemBuy Buy; public ItemInfo Info; public bool Brawl; public string How;     // how and when it came into the build
-        public int From, Held;                                  // when the item (or the part it grew from) was bought, seconds held
+        public ItemBuy Buy; public ItemInfo Info; public bool Brawl; public Player By;
+        public string How { get { return Items.Got(By, Buy); } }                            // how and when it came into the build
+        public int From, Held;                                  // when the item (or the part it grew from) was bought, seconds of play it was held
         public List<ItemInfo> Grew = new List<ItemInfo>();      // parts it was upgraded from, oldest first
         public long Dmg, Heal, Prevent, Regen, Lethal;
         public double[] Curve = new double[0];                  // output in each sample window
@@ -97,7 +98,7 @@ namespace DeadlockReport
             var r = new List<ItemLine>();
             foreach (var b in buys.Where(i => i.Sold == 0))
             {
-                var l = new ItemLine { Buy = b, Info = Assets.Info(b.Id), From = b.T, Brawl = m.Brawl, How = Got(p, b) };
+                var l = new ItemLine { Buy = b, Info = Assets.Info(b.Id), From = b.T, Brawl = m.Brawl, By = p };
                 // walk back through parts that were "sold" the moment this item was bought: that is an upgrade
                 var cur = l.Info; int at = b.T;
                 for (int depth = 0; depth < 4; depth++)
@@ -107,7 +108,7 @@ namespace DeadlockReport
                     used.Add(part); cur = Assets.Info(part.Id); at = part.T;
                     l.Grew.Insert(0, cur); l.From = part.T;
                 }
-                l.Held = Math.Max(0, (p.Left > 0 ? Math.Min(p.Left, m.Dur) : m.Dur) - l.From);
+                l.Held = m.Played(l.From, p.Left > 0 ? Math.Min(p.Left, m.Dur) : m.Dur);
                 int ns = m.Samples.Count;
                 l.Curve = new double[ns];
                 foreach (var x in l.Grew.Concat(new[] { l.Info }))
@@ -126,6 +127,9 @@ namespace DeadlockReport
             }
             return r;
         }
+
+        /// <summary>How long an item has to be held before the app says how it did. A match of Street Brawl often has less than ten minutes of play.</summary>
+        static int Enough(Match m) { return m.Brawl ? 120 : 180; }
 
         // ---- the same item in other saved games ----
         struct Use { public double PerMin, T; public bool? Won; public long Match; public int Slot; public bool Broker; }
@@ -156,7 +160,7 @@ namespace DeadlockReport
                     {
                         var u = new Use { PerMin = ol.PerMin, T = ol.Buy.T, Won = om.Won(op.Team), Match = om.Id, Slot = op.Slot, Broker = ol.Buy.Broker };
                         if (op == me) { List<Use> mv; if (!mine.TryGetValue(ol.Info.Id, out mv)) mine[ol.Info.Id] = mv = new List<Use>(); mv.Add(u); }
-                        if (!om.HasMatrix || ol.Held < 180) continue;
+                        if (!om.HasMatrix || ol.Held < Enough(om)) continue;
                         string k = (om.Brawl ? "b:" : "s:") + ol.Info.Id;
                         List<Use> v;
                         if (!usual.TryGetValue(k, out v)) usual[k] = v = new List<Use>();
@@ -300,7 +304,7 @@ namespace DeadlockReport
             long foeHeal = topHealer == null ? 0 : topHealer.Cur(St.Healing);
             double medHeal = Median(m.Players.Select(q => (double)q.Cur(St.Healing)));
             double medDeaths = Median(others.Select(q => (double)q.D));
-            int late = m.Brawl ? 120 : 240;
+            int late = m.Brawl ? 90 : 240, enough = Enough(m);
 
             // rank measured items by output per soul
             var ranked = r.Items.Where(l => l.PerK > 0).OrderByDescending(l => l.PerK).ToList();
@@ -324,7 +328,7 @@ namespace DeadlockReport
                 var u = usual.TryGetValue((m.Brawl ? "b:" : "s:") + x.Id, out all) ? all.Where(z => !(z.Match == m.Id && z.Slot == p.Slot)).ToList() : new List<Use>();
                 if (u.Count >= 3) l.UsualT = u.Average(z => z.T);
                 double typical = Typical(u.Select(z => z.PerMin).ToList());
-                if (r.Matrix && l.Held >= 180 && typical > 0)
+                if (r.Matrix && l.Held >= enough && typical > 0)
                 {
                     l.Usual = typical; l.UsualN = u.Count;
                     double ratio = l.PerMin / l.Usual;
@@ -332,7 +336,7 @@ namespace DeadlockReport
                     else if (ratio < .6) { l.Verdict = -1; l.Tag = "Low output"; l.Cons.Add("Did " + Pct(1 - ratio) + " less than usual for this item (" + N(l.PerMin) + " a minute against " + N(l.Usual) + ")"); }
                     else l.Tag = "Typical";
                 }
-                else if (l.Output > 0) l.Tag = l.Held >= 180 ? "Active" : l.Free ? "Came late" : "Late buy";
+                else if (l.Output > 0) l.Tag = l.Held >= enough ? "Active" : l.Free ? "Came late" : "Late buy";
 
                 // the same item elsewhere in this lobby
                 foreach (var kv in lobbyLines)
@@ -398,7 +402,7 @@ namespace DeadlockReport
                 if (x.Shreds("Spirit Resist") && r.BlockedKinds.TryGetValue("Spirit resist", out sb)) l.Pros.Add("Cut into enemy spirit resist, which still blocked " + N(sb) + " of your damage");
                 if (x.Shreds("Bullet Resist") && r.BlockedKinds.TryGetValue("Bullet resist", out bb)) l.Pros.Add("Cut into enemy bullet resist, which still blocked " + N(bb) + " of your damage");
                 if (x.AntiHeal && l.Prevent == 0 && foeHeal < Math.Max(3000, medHeal)) l.Cons.Add("Enemies healed little, so its healing cut had less to stop");
-                if (l.Held < late && m.Dur > late * 2 && !l.Free) l.Cons.Add("Bought with " + Clock(l.Held) + " left, little time to pay off");
+                if (l.Held < late && m.Dur > late * 2 && !l.Free) l.Cons.Add("Bought with " + Clock(l.Held) + (m.Brawl ? " of play" : "") + " left, little time to pay off");
 
                 List<Use> my;
                 if (mine.TryGetValue(x.Id, out my)) { l.RecW = my.Count(z => z.Won == true); l.RecL = my.Count(z => z.Won == false); }

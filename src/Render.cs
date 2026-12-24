@@ -259,7 +259,7 @@ namespace DeadlockReport
 
         static List<Stat> Stats(Match m, Player p)
         {
-            var l = new List<Stat>(); double mins = Math.Max(1, m.Dur) / 60.0;
+            var l = new List<Stat>(); double mins = m.Play / 60.0;
             Action<string, string, int, Func<Player, double>, Func<double, string>> add = (k, lab, b, v, f) => l.Add(new Stat { Key = k, Label = lab, Better = b, V = v, Fmt = f });
             add("kda", "K / D / A", 1, q => (q.K + q.A) / (double)Math.Max(1, q.D), null);
             add("dpm", "Damage / min", 1, q => q.Cur(St.Damage) / mins, Analysis.N);
@@ -383,7 +383,7 @@ namespace DeadlockReport
             if (!m.Brawl)
             {
                 col("souls", "Souls", 62, q => Analysis.N(q.Net), q => q.Net);
-                col("spm", "/ min", 54, q => Analysis.N(q.Net * 60.0 / m.Dur), null);
+                col("spm", "/ min", 54, q => Analysis.N(q.Net * 60.0 / m.Play), null);
                 col("lh", "LH / DN", 78, q => q.LastHits + " / " + q.Denies, null);
             }
             col("damage", "Damage", 66, q => Analysis.N(q.Cur(St.Damage)), st(St.Damage));
@@ -471,7 +471,7 @@ namespace DeadlockReport
             var t = new List<string[]>();
             t.Add(new[] { Analysis.Grade(p.Score) + " " + p.Score.ToString("0"), "Grade · impact" });
             t.Add(new[] { Analysis.Ratio(p), "KDA ratio" });
-            t.Add(new[] { Analysis.N(p.Cur(St.Damage) * 60.0 / m.Dur), "Damage / min" });
+            t.Add(new[] { Analysis.N(p.Cur(St.Damage) * 60.0 / m.Play), "Damage / min" });
             t.Add(new[] { Analysis.Clock(Analysis.DeadTime(m, p)), "Time dead" });
             double acc = Analysis.Accuracy(p);
             if (acc >= 0) t.Add(new[] { Analysis.Pct(acc), "Accuracy" });
@@ -1317,7 +1317,7 @@ namespace DeadlockReport
                 {
                     Hero = q.Key, Games = q.Count(), W = wn, L = ln, Rate = wn + ln == 0 ? 0 : wn / (double)(wn + ln), Grade = q.Average(z => z.P.Score),
                     Kda = q.Average(z => z.P.K).ToString("0.0") + " / " + q.Average(z => z.P.D).ToString("0.0") + " / " + q.Average(z => z.P.A).ToString("0.0"),
-                    Dpm = q.Average(z => z.P.Cur(St.Damage) * 60.0 / z.M.Dur)
+                    Dpm = q.Average(z => z.P.Cur(St.Damage) * 60.0 / z.M.Play)
                 };
             }).ToList();
             int sort = Math.Max(0, Array.IndexOf(heroSorts, st.Sort));
@@ -1367,13 +1367,13 @@ namespace DeadlockReport
                 {
                     new[] { "Kill participation", Analysis.Pct(avg((m, p) => Analysis.KillPart(m, p))), Analysis.Help("kp") },
                     new[] { "Kills / match", avg((m, p) => p.K).ToString("0.0"), null },
-                    new[] { "Damage / min", Analysis.N(avg((m, p) => p.Cur(St.Damage) * 60.0 / m.Dur)), Analysis.Help("dpm") },
+                    new[] { "Damage / min", Analysis.N(avg((m, p) => p.Cur(St.Damage) * 60.0 / m.Play)), Analysis.Help("dpm") },
                     new[] { "Damage / life", Analysis.N(ps.Sum(p => (double)p.Cur(St.Damage)) / ps.Sum(p => p.D + 1.0)), "Hero damage dealt per life: total damage ÷ (deaths + 1)." },
-                    new[] { "Taken / min", Analysis.N(avg((m, p) => p.Cur(St.Taken) * 60.0 / m.Dur)), Analysis.Help("tpm") }
+                    new[] { "Taken / min", Analysis.N(avg((m, p) => p.Cur(St.Taken) * 60.0 / m.Play)), Analysis.Help("tpm") }
                 } },
                 new { T = "Economy", Rows = new[]
                 {
-                    new[] { "Souls / min", Analysis.N(avg((m, p) => p.Net * 60.0 / m.Dur)), Analysis.Help("spm") },
+                    new[] { "Souls / min", Analysis.N(avg((m, p) => p.Net * 60.0 / m.Play)), Analysis.Help("spm") },
                     new[] { "Last hits / match", avg((m, p) => p.LastHits).ToString("0"), Analysis.Help("lh") },
                     new[] { "Denies / match", avg((m, p) => p.Denies).ToString("0.0"), Analysis.Help("lh") },
                     new[] { "Troopers secured", std.Count == 0 ? "–" : Analysis.Pct(std.Average(i => Math.Min(1, ps[i].Cur(St.Creeps) / (double)ps[i].Cur(St.Possible)))), "Share of the troopers available to you that you killed." },
@@ -1383,7 +1383,7 @@ namespace DeadlockReport
                 {
                     new[] { "Accuracy", acc.Count == 0 ? "–" : Analysis.Pct(acc.Average()), Analysis.Help("accuracy") },
                     new[] { "Obj. damage / match", Analysis.N(avg((m, p) => p.Cur(St.Boss))), Analysis.Help("objective") },
-                    new[] { "Obj. damage / min", Analysis.N(avg((m, p) => p.Cur(St.Boss) * 60.0 / m.Dur)), Analysis.Help("objective") },
+                    new[] { "Obj. damage / min", Analysis.N(avg((m, p) => p.Cur(St.Boss) * 60.0 / m.Play)), Analysis.Help("objective") },
                     new[] { "Healing / match", Analysis.N(avg((m, p) => p.Cur(St.Healing))), Analysis.Help("healing") },
                     new[] { "Time dead / match", Analysis.Clock((int)avg((m, p) => Analysis.DeadTime(m, p))), Analysis.Help("dead") }
                 } }

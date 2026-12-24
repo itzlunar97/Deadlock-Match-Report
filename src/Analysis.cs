@@ -35,22 +35,23 @@ namespace DeadlockReport
             if (d.TotalDays < 7) return (int)d.TotalDays + "d ago";
             return t.ToString(t.Year == DateTime.Now.Year ? "d MMM" : "d MMM yy");
         }
+        const string rounds = " In Street Brawl only the rounds count, not the breaks between them.";
         /// <summary>Plain-language explanation of a stat, shown on hover.</summary>
         public static string Help(string key)
         {
             switch (key)
             {
                 case "kda": return "Kills / deaths / assists. The ratio is (kills + assists) ÷ deaths; higher is better.";
-                case "damage": case "dpm": return "Damage dealt to enemy heroes" + (key == "dpm" ? ", per minute of the match." : ".");
+                case "damage": case "dpm": return "Damage dealt to enemy heroes" + (key == "dpm" ? " per minute." + rounds : ".");
                 case "kp": return "Share of your team's kills you got or assisted on.";
                 case "objective": return "Damage to objectives: guardians, walkers, shrines, the mid boss and the Patron.";
-                case "dead": return "Total time spent waiting to respawn. Lower is better.";
+                case "dead": return "Total time spent waiting to respawn. Lower is better. In Street Brawl a wait counts up to the end of its round.";
                 case "accuracy": return "Share of your shots that hit something.";
                 case "healing": return "All healing you did, on yourself and on allies. It mostly follows from your items, so it isn't judged.";
                 case "allyheal": return "Healing and barriers given to teammates.";
                 case "selfheal": return "Healing done to yourself.";
                 case "taken": return "Damage taken from enemies.";
-                case "tpm": return "Damage taken from enemies per minute. Neither good nor bad on its own: front-liners take more.";
+                case "tpm": return "Damage taken from enemies per minute. Neither good nor bad on its own: front-liners take more." + rounds;
                 case "souls": return "Souls earned over the match.";
                 case "spm": return "Souls earned per minute.";
                 case "lh": return "LH: troopers you finished off. DN: your own troopers you denied.";
@@ -64,7 +65,8 @@ namespace DeadlockReport
             return k == 0 ? 0 : Math.Min(1, (p.K + p.A) / (double)k);
         }
         public static double Support(Player p) { return p.Cur(St.MateHeal) + p.Cur(St.MateBarrier); }
-        public static int DeadTime(Match m, Player p) { return p.Deaths.Sum(d => Math.Max(0, Math.Min(d.Dur, m.Dur - d.T))); }
+        /// <summary>Seconds of play spent waiting to respawn. In Street Brawl a wait ends with the round at the latest: everyone is back for the next one.</summary>
+        public static int DeadTime(Match m, Player p) { return p.Deaths.Sum(d => m.Played(d.T, Math.Min(m.Dur, d.T + d.Dur))); }
         /// <summary>Shots that hit, or -1 for heroes whose weapon the game does not track.</summary>
         public static double Accuracy(Player p)
         {
@@ -143,7 +145,7 @@ namespace DeadlockReport
             {
                 int bad = moves ? p.Macro.Falls.Count(f => f.Macro) : 0;
                 string how = !moves ? "Back off once your escape is on cooldown." : bad * 2 >= p.D ? (bad == p.D ? "All" : bad.ToString()) + " of them came down to where or when you fought, so start there." : "Most were fair fights, so back off once your escape is on cooldown.";
-                add(false, "deaths", 2 + Math.Min(3, (p.D - md) / Math.Max(1, md) * 1.5), "Died more than most", p.D + " deaths against a lobby midpoint of " + md.ToString("0.#") + ", costing " + Clock(dead) + " (" + Pct(dead / (double)m.Dur) + " of the match). " + how);
+                add(false, "deaths", 2 + Math.Min(3, (p.D - md) / Math.Max(1, md) * 1.5), "Died more than most", p.D + " deaths against a lobby midpoint of " + md.ToString("0.#") + ", costing " + Clock(dead) + " (" + Pct(dead / (double)m.Play) + (m.Brawl ? " of your playing time). " : " of the match). ") + how);
             }
             else if (p.D == 0)
                 add(true, "deaths", 4, "Deathless", "Not a single death in " + Clock(m.Dur) + ".");
@@ -253,8 +255,8 @@ namespace DeadlockReport
             if (m.Dur > 1200 && mc >= 15 && p.Cur(St.Camps) < mc * .5)
                 add(false, "camps", 1.8, "Few jungle camps", p.Cur(St.Camps) + " neutral kills against a lobby midpoint of " + mc.ToString("0") + ". Take a camp on the way between lanes.");
             double ms = Med(others.Select(x => (double)x.Net));
-            if (p.Net < ms * .88) add(false, "souls", 2 + (1 - p.Net / ms) * 4, "Low soul income", N(p.Net * 60.0 / m.Dur) + " souls a minute; the lobby midpoint was " + N(ms * 60 / m.Dur) + ".");
-            else if (p.Net > ms * 1.12) add(true, "souls", 2 + (p.Net / ms - 1) * 3, "Strong income", N(p.Net * 60.0 / m.Dur) + " souls a minute; the lobby midpoint was " + N(ms * 60 / m.Dur) + ".");
+            if (p.Net < ms * .88) add(false, "souls", 2 + (1 - p.Net / ms) * 4, "Low soul income", N(p.Net * 60.0 / m.Play) + " souls a minute; the lobby midpoint was " + N(ms * 60 / m.Play) + ".");
+            else if (p.Net > ms * 1.12) add(true, "souls", 2 + (p.Net / ms - 1) * 3, "Strong income", N(p.Net * 60.0 / m.Play) + " souls a minute; the lobby midpoint was " + N(ms * 60 / m.Play) + ".");
             if (p.Cur(St.DeathLoss) > 2000 && p.Cur(St.DeathLoss) > p.Net * .04)
                 add(false, "deathloss", 1.7, "Souls dropped on death", N(p.Cur(St.DeathLoss)) + " souls lost by dying. Spend before you take a risky fight.");
 

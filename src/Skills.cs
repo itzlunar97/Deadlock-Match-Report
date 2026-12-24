@@ -12,7 +12,7 @@ namespace DeadlockReport
         public double Kills;                                    // enemy deaths it gets credit for, see Skills.Worth
         public double[] Curve = new double[0];                  // damage to heroes, healing and regeneration in each stretch, per minute
         public readonly int[] At = { -1, -1, -1, -1 };          // when it was unlocked and when each upgrade came, in seconds, or -1
-        public int Held;                                        // seconds it was there to use
+        public int Held;                                        // seconds of play it was there to use
         public int Rank, Ranked;                                // by damage to heroes among everyone's abilities in the match
         public double Usual, UsualFull; public int UsualN;      // per minute in a lobby like this one, and when it was fully upgraded, for the hero in other saved matches
         public int Verdict; public string Tag = ""; public bool Little;      // Little: it does so little here that more or less than usual says nothing
@@ -29,8 +29,8 @@ namespace DeadlockReport
         public double Stopped { get { return Damage + Blocked <= 0 ? 0 : Blocked / (double)(Damage + Blocked); } }
     }
 
-    /// <summary>A stretch of the match between two of the file's samples. From and To are places in Match.Samples.</summary>
-    class Stretch { public int From, To, A, B; public double Mins { get { return Math.Max(1, B - A) / 60.0; } } }
+    /// <summary>A stretch of the match between two of the file's samples, and the minutes of play in it. From and To are places in Match.Samples.</summary>
+    class Stretch { public int From, To, A, B; public double Mins; }
 
     /// <summary>Everything the Abilities tab says about one player.</summary>
     class SkillReport
@@ -117,7 +117,7 @@ namespace DeadlockReport
                 int b = m.Samples[i]; if (b <= from) continue; var last = r.Count == 0 ? null : r[r.Count - 1];
                 if (last != null && b - from < 90 && i == m.Samples.Count - 1) { last.To = i; last.B = b; } else r.Add(new Stretch { From = last == null ? -1 : last.To, To = i, A = from, B = b }); from = b;
             }
-            return r;
+            foreach (var s in r) s.Mins = Math.Max(m.Brawl ? 30 : 1, m.Played(s.A, s.B)) / 60.0; return r;      // a few seconds of a round say nothing about a minute of it
         }
         /// <summary>How much a running total grew in a stretch.</summary>
         static double Grew(long[] a, Stretch s) { return s.To >= a.Length ? 0 : Math.Max(0, a[s.To] - (s.From < 0 ? 0 : a[s.From])); }
@@ -135,7 +135,7 @@ namespace DeadlockReport
             var f = Assets.Four(p.Hero); var a = f == null ? null : f[part]; var k = new Skill { Part = part, Info = a, Name = a == null ? Kit.Names[part] : a.Name };
             k.Damage = p.Sum(Kit.Damage, part); k.Rest = p.Rest[part]; k.Fatal = p.Sum(Kit.Fatal, part); k.Blocked = p.Sum(Kit.Blocked, part); k.Healed = p.Sum(Kit.Healed, part); k.Regen = p.Sum(Kit.Regen, part); k.Absorbed = Absorbed(p, part);
             k.Mates = k.Healed + k.Regen - p.To(Kit.Healed, part, p) - p.To(Kit.Regen, part, p); k.Kills = Worth(m, p, part); foreach (var kv in p.Src[Mx.HealPrevented]) if (Kit.Part(p.Hero, kv.Key) == part) k.Cut += kv.Value;
-            Upgrades(m, p, k); int end = p.Left > 0 ? Math.Min(p.Left, m.Dur) : m.Dur; k.Held = k.At[0] < 0 ? end : Math.Max(0, end - k.At[0]);
+            Upgrades(m, p, k); int end = p.Left > 0 ? Math.Min(p.Left, m.Dur) : m.Dur; k.Held = m.Played(Math.Max(0, k.At[0]), end);
             k.On = m.Players.Where(q => q.Team != p.Team && p.To(Kit.Damage, part, q) > 0).Select(q => new KeyValuePair<Player, long>(q, p.To(Kit.Damage, part, q))).OrderByDescending(z => z.Value).ToList();
             k.Curve = new double[cut.Count];
             foreach (int t in new[] { Mx.Damage, Mx.Healing, Mx.Regen }) foreach (var kv in p.Ser[t]) if (Kit.Part(p.Hero, kv.Key) == part) for (int i = 0; i < cut.Count; i++) k.Curve[i] += Grew(kv.Value, cut[i]) / cut[i].Mins;
@@ -157,7 +157,7 @@ namespace DeadlockReport
         /// How much the others in a lobby fought: their damage to heroes a minute. What an ability usually does is measured against this, because
         /// everybody does more a minute in a long match than in a short one.
         /// </summary>
-        static double Fighting(Match m, Player p) { var l = m.Players.Where(q => q != p).ToList(); return l.Count == 0 || m.Dur <= 0 ? 0 : l.Average(q => (double)q.Cur(St.Damage)) * 60 / m.Dur; }
+        static double Fighting(Match m, Player p) { var l = m.Players.Where(q => q != p).ToList(); return l.Count == 0 || m.Dur <= 0 ? 0 : l.Average(q => (double)q.Cur(St.Damage)) * 60 / m.Play; }
         static void Baseline(SteamData s)
         {
             string key = s.Matches.Count + ":" + s.Matches.Keys.Sum(k => k % 100000); if (key == usualKey) return; usual.Clear(); usualKey = key; var none = new List<Stretch>();
