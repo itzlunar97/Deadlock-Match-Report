@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.1 (2026-12-23)
+
+A small repair after another round of checks on 1.7.0, with updates from every older version, many window sizes and other regions. If something looks wrong on yours, **your report is what gets it fixed**: tell us with **More > Send feedback**, with the size of your screen if it's about the layout.
+
+Fixed:
+
+- **Room for your matches in a low window.** The new Weekly recap page made the sidebar longer, and in a low window, such as on a small laptop with a large display scale, there was hardly any room left for the list of matches. The pages now move closer together there. In a normal window nothing changes.
+- The two dates of a week in the weekly recap now always come from the same calendar, also in regions that use another one.
+- "worth about 1,0 kills" now says "kill" where a comma is the decimal sign.
+
 ## 1.7.0 (2026-12-23)
 
 **Feedback wanted.** The app now looks at your abilities and your aim, picks out your best plays and, if you like, compares you with everyone on your hero. What an ability was worth, what counts as a highlight and which distance suits you come from new rules, and they will miss sometimes. When they do, tell us with **More > Send feedback**, with the hero and the time in the match.
