@@ -47,6 +47,7 @@ Both modes get the full report, and most of the matches the app was tuned on are
 | --- | --- | --- |
 | **The match in parts** | Every round, with its winner and length | The first 10 minutes, 10 to 25, and after that |
 | **Grade** | Damage, kill participation, staying alive, objectives, ally healing | The same, plus souls |
+| **Per minute** | Only the rounds count, not the breaks between them | The whole match |
 | **Tips** | No lane or farm advice, because everyone gets the same souls | Lane, last hits and farm as well |
 | **Macro coach** | Round by round: who had more players up, who fell first, how it ended | Players up over the whole match, where your souls came from, and how many you carried unspent |
 | **Abilities** | When each upgrade came, round by round | When you unlocked and upgraded each one, and points you left waiting |
@@ -127,7 +128,7 @@ Each week from Monday to Sunday on one page: your record and grade next to the w
 
 The lobby is only a handful of people. This card compares you with everyone who played the same hero in the same mode in the last 30 days: damage, K/D/A, objective damage, headshots, accuracy, healing and, in Standard, souls. 50% is the middle of everyone.
 
-You'll find it on each hero's page, for all your matches there, and in every match report, for that match. It covers all ranks, so it says how you compare with everyone, not with players of your level.
+You'll find it on each hero's page, for all your matches there, and in every match report, for that match. It covers all ranks, so it says how you compare with everyone, not with players of your level. In Street Brawl the site counts the breaks between rounds too, so what's per minute is lower on this card than elsewhere in the app.
 
 These numbers come from deadlock-api.com, so the card stays off until you say yes. **More > Compare with everyone** switches it on or off, and [Privacy](#privacy) says what is sent.
 
@@ -218,7 +219,7 @@ It has limits. Match files don't count casts or hits, so nobody can say how many
 - **Kill lead** from start to finish, with objectives, your kills and deaths, and your item purchases on the same clock. Street Brawl rounds are shaded by who won them.
 - **Fights:** three or more deaths close together. Each shows who won, what you did, whether you died first and the objective it led to.
 
-Match files don't say when a Street Brawl round started, so the app works it out from when objectives fell. It can be a few seconds off.
+Match files don't say when a Street Brawl round started, so the app works it out from when objectives fell and players shopped. It can be a few seconds off.
 
 ### How your build played
 
@@ -235,6 +236,8 @@ The Build & items tab reads the match's own damage and healing records to show w
 The match Overview tab shows the build in brief: best item, biggest power spike and the main thing to fix. The home page adds **Items you build**: each item's games, record, win rate, usual buy time and output compared with everyone else's builds of it.
 
 Comparisons get better the more matches you keep. Items whose effect isn't recorded on its own (plain stat items) are judged by how the match went.
+
+**Free items from the Broker**, such as the holiday items of December 2026, say so on their card, with a line about what they do. They don't count as souls spent, and nobody is told they got one early or late, because the game decides when they come. Every one of them has a random downside, but match files don't say which.
 
 ## The macro coach
 
@@ -355,6 +358,7 @@ Please [open an issue](https://github.com/itzlunar97/Deadlock-Match-Report/issue
 - an item or ability is rated Strong or Low output and that seems off,
 - an ability gets more or less credit for kills than it deserves,
 - a counter-item suggestion makes no sense for your hero,
+- an item from an event has the wrong name or description, or looks bought when it was free,
 - a highlight isn't one, or a great play is missing,
 - the aim numbers look wrong for your hero's gun,
 - a match says someone left when nobody did, or the other way round,
@@ -379,7 +383,7 @@ A screenshot (the app's **Copy image** works), the hero you played and the time 
 
 `build.ps1` compiles the app with the C# compiler that ships with Windows; there is nothing to install. `build.ps1 -Test` also builds and runs the tests.
 
-The first build downloads the names, descriptions and pictures of heroes, abilities and items from deadlock-api.com into `assets\pack.zip`. After a patch changes them, run `tools\update-assets.ps1` and build again.
+The first build downloads the names, descriptions and pictures of heroes, abilities and items from deadlock-api.com into `assets\pack.zip`. After a patch changes them, run `tools\update-assets.ps1` and build again. The list has no texts for the items of an event, so those are in `tools\event-items.tsv`. It also names the version of the game whose list has them, because they leave the current one when the event is over and saved matches still need them.
 
 The map on the Macro tab comes from each player's own Deadlock folder (`src/GameMap.cs`), so it always matches the version of the game they play. Without the game, or for a match that doesn't fit its map, the app shows `assets\map.png` instead. That one holds no game art: `tools\make-map.ps1` draws it from where players walked in the matches saved on your PC, all added together. When Valve moves lanes or objectives, correct them in `Ground` (`src/Macro.cs`) and run it again.
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.7.2 (2026-12-23)
+
+For Deadlock's Christmas update, which brought 67 free items and longer breaks in Street Brawl. We tried this version on 76 matches played since then, but an event changes a lot at once. **If an item or a round looks wrong in one of yours, tell us** with **More > Send feedback**, with the hero and the time in the match.
+
+Fixed:
+
+- **Street Brawl rounds are back in the right place.** The break before a round used to be about 50 seconds. Since the update it can be more than a minute and a half, but the app still expected the old length. In most new matches the rounds were off, often by a minute or more. That showed on the timeline and in the macro coach, and in the round your ability upgrades were listed under. The app now works out every break from the match itself, however long it is.
+- **Longer breaks don't make you look weaker.** Nobody can fight between the rounds of Street Brawl, but the app divided by the whole match. So with the new breaks the same play came out 10 to 15% lower than before, and more items were marked **Low output**. What's per minute, the time you spent dead, and how your items and abilities did now count the rounds only. Your older Street Brawl matches are counted the same way, which makes most of these numbers about a quarter higher, so old and new ones compare fairly. Only **Against everyone** still counts the whole match, because the match site does. Most of its last 30 days are from before the update, so new Street Brawl matches come out a little low there for now.
+- **Free items don't count as bought.** The Broker's items cost nothing. The app still added their shop price to the souls in your build, judged when you "bought" them, and counted a loss when one made way for another.
+- **An item that an enemy's White Elephant took** no longer counts as sold, and it keeps its place in your build.
+- In a match that started slowly, the timeline could show objectives taken at 0:08. Those were only the ones the match didn't use, so they're gone from it.
+- **The sidebar stays open when you close Customize.** In a window of the usual size it shrank to icons and stayed that way until the next start. It also comes back in full when a window that started narrow gets wider.
+
+New:
+
+- **All 67 holiday items have their proper names, and their cards say what they do.** They also say how each one came into your build, such as "free from the Broker at 7:05", or "came from Letter to Santa at 14:12" for the item you wished for. Every Broker item has a random downside too, but match files don't say which.
+- In Standard, **Where your souls came from** includes what Scrooge's Ledger, Charity Kettle, Six Geese A-Laying and Naughty List earned.
+- The Guide explains **From the Broker**.
+
 ## 1.7.1 (2026-12-23)
 
 A small repair after another round of checks on 1.7.0, with updates from every older version, many window sizes and other regions. If something looks wrong on yours, **your report is what gets it fixed**: tell us with **More > Send feedback**, with the size of your screen if it's about the layout.

@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyProduct("Deadlock Match Report")]
 [assembly: AssemblyCompany("Lunar CS")]
 [assembly: AssemblyCopyright("Copyright © 2026 Lunar CS. MIT License.")]
-[assembly: AssemblyVersion("1.7.1.0")]
-[assembly: AssemblyFileVersion("1.7.1.0")]
-[assembly: AssemblyInformationalVersion("1.7.1")]
+[assembly: AssemblyVersion("1.7.2.0")]
+[assembly: AssemblyFileVersion("1.7.2.0")]
+[assembly: AssemblyInformationalVersion("1.7.2")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]       // see Program.Main
