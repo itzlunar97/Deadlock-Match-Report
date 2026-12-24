@@ -196,9 +196,10 @@ namespace DeadlockReport
         List<Match> order = new List<Match>(); Match cur; Player sel; bool showTrends, loading, busy; int grown, tab; bool started, queuedOpen; List<long> queued; readonly OverviewState ov = new OverviewState(); int seenPage, seenHero;
         const int Cap = 54;                                     // height of the top edge
 
-        public MainForm()
+        public MainForm() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeadlockMatchReport"), null) { }
+        /// <summary>With its files in this folder, and at "x,y,width,height,0" instead of where it was last time when that is given.</summary>
+        public MainForm(string dir, string place)
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeadlockMatchReport");
             Directory.CreateDirectory(dir);
             set = new Settings(dir); if (Program.Demo) set.Look = new Look(); Theme.Apply(set.Look);
             DeadlockReport.Focus.Decode(Program.Demo ? "" : set.Goal); DeadlockReport.Focus.Changed = () => { set.Goal = DeadlockReport.Focus.Encode(); set.Save(); };
@@ -210,7 +211,7 @@ namespace DeadlockReport
             using (var g = CreateGraphics()) Ui.Dpi = g.DpiX / 96f;
 
             Text = "Deadlock Match Report"; AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; KeyPreview = true;
-            MinimumSize = new Size(S(860), S(560)); PlaceWindow();
+            MinimumSize = new Size(S(860), S(560)); PlaceWindow(place ?? (Program.Demo ? "" : set.Window));
             try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
             iconFile = Path.Combine(dir, "icon.ico"); if (!Program.Demo) UseAvatar(); else iconFile = null;
 
@@ -329,9 +330,7 @@ namespace DeadlockReport
             return false;
         }
         [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
-        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); if (win == null || WindowState == FormWindowState.Minimized) return; win[1].Invalidate();
-            if (list != null && custom != null && Cramped != wasCramped) { wasCramped = Cramped; roomy = false; ApplyLook(); }
-        }
+        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); if (win == null || WindowState == FormWindowState.Minimized) return; win[1].Invalidate(); CheckSide(); }
         /// <summary>After a maximized or minimized window is restored, .NET sets its size again and adds the title bar this window doesn't have. Windows' own size is the right one.</summary>
         protected override void SetBoundsCore(int x, int y, int w, int h, BoundsSpecified what)
         {
@@ -341,9 +340,9 @@ namespace DeadlockReport
         bool settling, wasOff;
 
         /// <summary>Where the window was last time, as long as that is still on a screen.</summary>
-        void PlaceWindow()
+        void PlaceWindow(string saved)
         {
-            var v = (Program.Demo ? "" : set.Window).Split(','); var n = new int[5]; var wa = Screen.PrimaryScreen.WorkingArea;
+            var v = saved.Split(','); var n = new int[5]; var wa = Screen.PrimaryScreen.WorkingArea;
             if (v.Length == 5 && Enumerable.Range(0, 5).All(i => int.TryParse(v[i], out n[i])) && n[2] >= S(400) && n[3] >= S(300) && Screen.AllScreens.Any(q => { var r = Rectangle.Intersect(q.WorkingArea, new Rectangle(n[0], n[1], n[2], S(Cap))); return r.Width > S(200) && r.Height > S(30); }))
             { StartPosition = FormStartPosition.Manual; Bounds = new Rectangle(n[0], n[1], n[2], n[3]); if (n[4] == 1) WindowState = FormWindowState.Maximized; return; }
             Size = new Size(Math.Min(S(1380), wa.Width - 30), Math.Min(S(940), wa.Height - 40)); StartPosition = FormStartPosition.CenterScreen;
@@ -364,9 +363,10 @@ namespace DeadlockReport
         void Undo() { if (undo.Count == 0) return; set.Look = Look.Decode(undo.Pop()); custom.CanUndo = undo.Count > 0; LookChanged(); }
         void Replace(Look l) { Remember(false); set.Look = l; LookChanged(); }
         void LookChanged() { ApplyLook(); saveTimer.Stop(); saveTimer.Start(); }
-        void ShowCustom(bool on)
+        public void ShowCustom(bool on)
         {
-            if (on == custom.Visible) return;
+            if (on == gear.On) return;
+            moving = true;                                      // the window changes its size before the panel comes or goes, and only the end counts for the sidebar
             // make room for the panel instead of shrinking the report, as far as the screen allows
             if (WindowState == FormWindowState.Normal)
             {
@@ -374,26 +374,30 @@ namespace DeadlockReport
                 if (on) { grown = Math.Max(0, Math.Min(custom.Width, wa.Width - Width)); int w = Width + grown; SetBounds(Math.Max(wa.Left, Math.Min(Left, wa.Right - w)), Top, w, Height); }
                 else { Width -= grown; grown = 0; }
             }
-            custom.Visible = gear.On = on; if (on) custom.Sync(); else gear.Focus();
+            custom.Visible = gear.On = on; moving = false; CheckSide(); if (on) custom.Sync(); else gear.Focus();
         }
 
         void ApplyLook()
         {
-            var l = set.Look; Theme.Apply(l);
+            var l = set.Look; Theme.Apply(l); wasCramped = Cramped;
             SuspendLayout();
             side.Dock = l.SideRight ? DockStyle.Right : DockStyle.Left;
             BackColor = bar.BackColor = view.BackColor = Theme.Page; ForeColor = Theme.Ink; side.BackColor = sideTop.BackColor = sideFoot.BackColor = list.BackColor = Theme.Side;
             // a sidebar on the left runs the full height; on the right it starts under the window buttons
-            Controls.SetChildIndex(l.SideRight ? (Control)bar : side, Controls.Count - 1); search.Skin(Theme.Side); LayoutSide(); list.Slim = SlimNow; list.Arrange();
+            Controls.SetChildIndex(l.SideRight ? (Control)bar : side, Controls.Count - 1); search.Skin(Theme.Side); LayoutSide(); list.Arrange();
             LayoutBar(); ResumeLayout();
             Ui.TitleBar(this); if (custom.Visible) custom.Sync();
             foreach (Control c in new Control[] { side, bar }) c.Invalidate(true);
             drawTimer.Start();                                  // coalesces redraws while a color is being dragged
         }
-        bool roomy, wasCramped;
+        bool roomy, wasCramped, moving;
         /// <summary>Too narrow for a full sidebar beside a readable page.</summary>
-        bool Cramped { get { return ClientSize.Width - (custom != null && custom.Visible ? custom.Width : 0) < S(1040); } }
+        bool Cramped { get { return ClientSize.Width - (custom != null && gear.On ? custom.Width : 0) < S(1040); } }
         bool SlimNow { get { return Cramped ? !roomy : set.Look.SideHidden; } }
+        /// <summary>The sidebar turns slim when the window, or the panel for the look, leaves too little room for it, and full again when there is enough.</summary>
+        void CheckSide() { if (list != null && custom != null && !moving && Cramped != wasCramped) { roomy = false; ApplyLook(); } }
+        /// <summary>Whether the sidebar is slim now. Null when the matches in it are drawn for the other kind, or it isn't what the window asks for.</summary>
+        public bool? SideSlim { get { bool s = side.Width < S(100); return s == SlimNow && s == list.Slim ? s : (bool?)null; } }
         int step = 40; bool caption = true;                     // how far apart the pages are in the sidebar, and whether "Matches" stands above the matches
         /// <summary>
         /// Both for a sidebar with this much room for the pages and the matches. In a low window the pages move closer together, and when
@@ -410,7 +414,7 @@ namespace DeadlockReport
         }
         void LayoutSide()
         {
-            bool slim = SlimNow, miss = steam.Missing().Count > 0; sideFoot.Height = S(miss ? 98 : 54); Refit(); int w = S(slim ? 68 : 292), y = S(Cap + 4); side.Width = w; burger.SetBounds(slim ? (w - S(36)) / 2 : w - S(48), S(9), S(36), S(36)); burger.Text = slim ? "Full sidebar" : "Slim sidebar"; btnTip.SetToolTip(burger, burger.Text);
+            bool slim = SlimNow, miss = steam.Missing().Count > 0; sideFoot.Height = S(miss ? 98 : 54); Refit(); int w = S(slim ? 68 : 292), y = S(Cap + 4); side.Width = w; list.Slim = slim; burger.SetBounds(slim ? (w - S(36)) / 2 : w - S(48), S(9), S(36), S(36)); burger.Text = slim ? "Full sidebar" : "Slim sidebar"; btnTip.SetToolTip(burger, burger.Text);
             foreach (var b in nav) { b.Bare = slim; b.SetBounds(slim ? (w - S(44)) / 2 : S(10), y, slim ? S(44) : w - S(20), S(step - 2)); btnTip.SetToolTip(b, slim ? b.Text : ""); y += S(step); }
             search.Visible = !slim; search.SetBounds(S(12), y + S(caption ? 44 : 8), w - S(24), S(36)); sideTop.Height = slim ? y + S(10) : search.Bottom + S(10);
             int fx = slim ? (w - S(44)) / 2 : S(10), fw = slim ? S(44) : w - S(20); more.Bare = add.Bare = slim; btnTip.SetToolTip(add, slim ? add.Text : "Fetch a match by its number"); btnTip.SetToolTip(more, slim ? more.Text : "Matches in your history whose stats aren't on this PC yet");

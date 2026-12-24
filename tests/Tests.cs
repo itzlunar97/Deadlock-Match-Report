@@ -103,7 +103,7 @@ namespace DeadlockReport
             Webhook();
             Looks();
             Files();
-            Shell();
+            Shell(); Sidebar();
             Stories();
             Play();
             Events();
@@ -472,6 +472,32 @@ namespace DeadlockReport
                 for (int room = 400; room < 1500; room++) { least = Math.Min(least, free(room)); if (room >= 600 && (MainForm.Rows(room, n, slim, out shown) != 40 || shown == slim)) least = -1; }
                 Ok(least >= (slim ? 2 * 56 : 28 + 66), "there is room for matches below the pages in every window, and nothing moves in a normal one: " + least + (slim ? " slim" : ""));
             }
+        }
+
+        /// <summary>The sidebar and the matches in it turn slim and full together, however the window came to its width. The window is never shown.</summary>
+        static void Sidebar()
+        {
+            if (System.Windows.Forms.Screen.PrimaryScreen.WorkingArea.Width < 1400) return;      // Windows doesn't let a window grow past the screen
+            string dir = Path.Combine(Path.GetTempPath(), "dmr-window-" + Guid.NewGuid().ToString("N")); bool demo = Program.Demo, count = Uneven.Count; int state = Everyone.State; Action a = Uneven.Changed, b = Everyone.Changed, c = Focus.Changed; string key = Focus.Key; var since = Focus.Since; var look = Theme.Look; float dpi = Ui.Dpi; Program.Demo = true;
+            try
+            {
+                using (var f = new MainForm(dir, "0,0,900,700,0"))
+                {
+                    var saw = new List<string>(); Action note = () => saw.Add(f.SideSlim == null ? "mixed" : f.SideSlim.Value ? "slim" : "full"); Action<int, int> to = (w, h) => { f.Size = new Size(w, h); note(); };
+                    note(); to(1300, 700); to(900, 700); to(1300, 900); to(900, 600); Same(saw, "slim full slim full slim", "sidebar while the window gets wider, narrower, larger and smaller");
+                    foreach (int w in new[] { 1060, 1300, 1380 }) { saw.Clear(); to(w, 800); f.ShowCustom(true); bool agree = f.SideSlim != null; f.ShowCustom(false); note(); Same(saw, "full full", "sidebar after the panel for the look was open, in a window of " + w); Ok(agree && f.Width == w, "and while it is open"); }
+                    saw.Clear(); to(900, 700); f.ShowCustom(true); note(); f.ShowCustom(false); note(); Same(saw, "slim slim slim", "a narrow window keeps the slim one");
+                    // its button: for now in a narrow window, for good in a wide one
+                    Func<System.Windows.Forms.Control, IEnumerable<System.Windows.Forms.Control>> all = null; all = c1 => c1.Controls.Cast<System.Windows.Forms.Control>().SelectMany(q => new[] { q }.Concat(all(q)));
+                    var burger = all(f).First(q => q.Text == "Full sidebar"); Action press = () => { burger.AccessibilityObject.DoDefaultAction(); note(); };
+                    saw.Clear(); press(); f.ShowCustom(true); note(); f.ShowCustom(false); note(); to(1300, 700); to(900, 700); Same(saw, "full full full full slim", "the full one, opened by hand in a narrow window, stays while the panel comes and goes");
+                    saw.Clear(); to(1300, 700); press(); to(900, 700); to(1300, 700); press(); Same(saw, "full slim slim slim full", "and what was picked in a wide window counts there");
+                    // a maximized window can't make room for the panel
+                    saw.Clear(); f.WindowState = System.Windows.Forms.FormWindowState.Maximized; f.ShowCustom(true); note(); f.ShowCustom(false); note(); Same(saw, "slim full", "the panel takes the room of the sidebar where the window can't grow, and gives it back");
+                }
+                using (var f = new MainForm(dir, "0,0,1300,900,0")) { Ok(f.SideSlim == false, "a full sidebar in a window that starts wide"); f.Size = new Size(900, 900); Ok(f.SideSlim == true, "and a slim one once it is narrow"); }
+            }
+            finally { Program.Demo = demo; Uneven.Count = count; Everyone.State = state; Uneven.Changed = a; Everyone.Changed = b; Focus.Changed = c; Focus.Key = key; Focus.Since = since; Everyone.Load(null); Theme.Apply(look); Ui.Dpi = dpi; Disk(() => { Directory.Delete(dir, true); return 0; }); }
         }
 
         /// <summary>Posts to a throwaway local server and checks what arrives. Nothing leaves the PC.</summary>
