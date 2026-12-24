@@ -106,6 +106,7 @@ namespace DeadlockReport
             Shell();
             Stories();
             Play();
+            Events();
             Updates();
             // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
             using (var pic = new System.Drawing.Bitmap(184, 120)) using (var g = System.Drawing.Graphics.FromImage(pic))
@@ -254,7 +255,7 @@ namespace DeadlockReport
             Ok(Story.Lead(m, 0).Select(k => k.Value).SequenceEqual(new[] { 0, 1, 2, 1, 0, -1, 0 }), "kill lead");
             m.Rounds.Add(new Round { Dur = 200, Winner = 0 }); m.Rounds.Add(new Round { Dur = 150, Winner = 1 }); m.Rounds.Add(new Round { Dur = 100, Winner = 0 });
             m.Objectives.Add(new Objective { T = 460, Id = 1, Team = 0 });
-            var r = Story.Rounds(m); Ok(r.Count == 3 && r[2].A == 500 && r[2].B == 600 && r[1].B == 460 && r[1].A == 310 && r[0].B == 260 && r[0].A == 60, "rounds end when an objective falls, or after the usual break");
+            var r = Story.Rounds(m); Ok(r.Count == 3 && r[2].A == 500 && r[2].B == 600 && r[1].B == 460 && r[1].A == 310 && r[0].B == 255 && r[0].A == 55, "rounds end when an objective falls, or after a break as long as the others");
             m.Objectives.Add(new Objective { T = 463, Id = 1, Team = 1 }); marks = Story.Marks(m, 0); Ok(marks.Count(k => k.T == 460 && !k.For) == 1 && marks.All(k => k.T != 463), "the arena reset after a round is not an objective taken");
 
             string dir = Path.Combine(Path.GetTempPath(), "dmr-story-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); bool demo = Program.Demo; Program.Demo = false;

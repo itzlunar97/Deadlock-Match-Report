@@ -19,21 +19,26 @@ namespace DeadlockReport
     static class Story
     {
         /// <summary>
-        /// The file gives how long each round lasted but not when it started. A round ends when the loser's objective falls,
-        /// so working back from the end of the match and looking for that moment places each one. Without a match the usual
-        /// break between rounds is assumed.
+        /// The file gives how long each round lasted but not when it started. A round ends when the loser's objective falls, so working back from
+        /// the end of the match and looking for that moment places each one. About one fall in ten isn't in the file. Then shopping tells: people buy
+        /// from 5 seconds after a round until the next one starts, and only a free item from the Broker is ever picked later, up to 17 seconds into
+        /// the round. Nothing here knows how long a break is, because updates change that: in December 2026 it grew from 50 seconds to as many as 95.
         /// </summary>
         public static List<Span> Rounds(Match m)
         {
-            var r = new List<Span>(); int end = m.Dur;
+            var r = new List<Span>(); if (m.Rounds.Count == 0) return r; int end = m.Dur, before = m.Rounds.Sum(x => x.Dur);
+            var buys = m.Players.SelectMany(p => p.Items).Where(b => b.Points < 0 && (b.Broker || !b.Free) && !b.Back && Assets.IsItem(b.Id)).Select(b => b.T).OrderByDescending(t => t).ToList();
             for (int i = m.Rounds.Count - 1; i >= 0; i--)
             {
                 int start = Math.Max(0, end - m.Rounds[i].Dur);
                 r.Insert(0, new Span { A = start, B = end, Winner = m.Rounds[i].Winner });
                 if (i == 0) break;
-                int loser = 1 - m.Rounds[i - 1].Winner;
-                var fell = m.Objectives.Where(o => o.Team == loser && o.T > 1 && start - o.T >= 20 && start - o.T <= 75).OrderByDescending(o => o.T).FirstOrDefault();
-                end = Math.Max(0, fell != null ? fell.T : start - 50);
+                // the time that no round takes up, shared out over the breaks that are left; no break is twice as long as that
+                before -= m.Rounds[i].Dur; int loser = 1 - m.Rounds[i - 1].Winner, usual = Math.Max(20, (start - before) / (i + 1)), from = start - 2 * usual, open = -1;
+                int fell = m.Objectives.Where(o => o.Team == loser && o.T > 1 && o.T <= start - 20 && o.T >= from).Select(o => o.T).DefaultIfEmpty(-1).Max();
+                // the first purchase of this break. A gap that the round itself would nearly fill means the ones before it belong to the break before
+                int gap = Math.Min(40, Math.Max(26, m.Rounds[i - 1].Dur - 14)); foreach (int t in buys.Where(t => t <= start && t >= from)) { if (open >= 0 && open - t > gap) break; open = t; }
+                end = Math.Max(0, fell >= 0 ? fell : open >= 0 ? open - 5 : start - usual);
             }
             return r;
         }
