@@ -1,0 +1,145 @@
+# Names, descriptions and stat labels for items that the item list on deadlock-api.com has no texts for. That happens to the items of an event.
+# update-assets.ps1 only uses them where the list says nothing, so once the list has its own texts, those win.
+#
+# One line per item: its code in the game files, its name as the game writes it, and what it does, in our own words and short enough for a card.
+# The lines after it that start with a tab are stats of that item: code, sign in front of the number, unit after it, label, and 2 if an enemy pays for it.
+#
+# Items leave the list when their event is over, but saved matches still have them. The line below says which version of the game to take them from then.
+version	6953
+
+# December 2026: the Broker's holiday items
+upgrade_hand_warmers	Hand Warmers	Your fire rate climbs while you keep shooting, and nothing can slow it down.
+	WarmedUpFireRate	+	%	Fire Rate Once Warmed Up
+	FireRateWarmUpTime		s	Warm-Up Time
+upgrade_icicle_rounds	Icicle Rounds	Your next bullet is an icicle that goes through every enemy in its path, for extra spirit damage and a slow.
+upgrade_stocking_stuffer	Stocking Stuffer	Kills add bonus bullets to your next reload, heroes more than troopers. They hit harder, but reloading again loses them.
+	StuffedRoundWeaponDamage	+	%	Bonus Bullet Damage
+	MaxStuffedAmmoPercent	+	%	Bonus Bullets at Most
+upgrade_christmas_cracker	Christmas Cracker	When you and a teammate shoot the same hero, it pops: they take spirit damage, and you both get fire rate and endless ammo for a moment.
+upgrade_sleigh_bell	Sleigh Bell	A few quick headshots mark a hero. Your team sees them through walls, and every meter they move hurts them.
+	MoveDamagePerMeter			Damage per Meter Moved
+upgrade_snowblind	Snowblind	Headshots deal extra spirit damage, slow the hero and white out their screen for a moment.
+	WhiteoutDuration		s	Whiteout
+upgrade_boxing_day	Boxing Day	A heavy melee knocks a present out of a hero. Open it for stolen souls and lasting melee damage. If they parry, you drop one instead.
+	SoulsStolen			Souls per Present
+	PresentMeleeDamagePercent	+	%	Melee Damage per Present
+upgrade_yule_log	Yule Log	Throw a burning log on the ground. Near it, you and your teammates get fire rate, bullet lifesteal and slow resist.
+upgrade_snow_shovel	Snow Shovel	Your heavy melee also throws snow in front of you. It slows everyone it hits and deals part of the punch's damage.
+	SnowDamagePercent		%	of Heavy Melee Damage as Snow
+upgrade_naughty_list	Naughty List	Heroes who kill you or a teammate near you go on a list. You hit them harder, heal off them, and get souls when they die.
+	NaughtyWeaponDamage	+	%	Weapon Damage to Listed Heroes
+	NaughtyBulletLifesteal	+	%	Bullet Lifesteal from Listed Heroes
+	BonusSouls	+		Souls When One Dies
+upgrade_new_years_countdown	New Year's Countdown	A headshot starts a countdown over a hero. Each hit from your team takes some of their health, and at zero fireworks stun them.
+	CountMaxHealthDamage		%	Max Health Damage per Hit
+	FireworksMaxHealthDamage		%	Max Health Damage from Fireworks
+	CountdownStart			Hits to Zero
+upgrade_two_turtle_doves	Two Turtle Doves	Replaces your zoom or second fire with a slower, stronger shot. It also sends out two birds that hurt and slow nearby enemies.
+	DoveDamagePercent		%	of Weapon Damage per Dove
+upgrade_nutcracker	Nutcracker	The ability you put it in grows with weapon damage instead of spirit power, and also shoots everyone it hits with your gun.
+upgrade_scrooges_ledger	Scrooge's Ledger	Shoot a hero for long enough and they owe you: they lose bullet resist, and you get a share of the souls they earn.
+	IncomeStealPercent		%	of Their Souls
+upgrade_secret_santa	Secret Santa	The richest enemy has to buy you a tier 3 item you choose. Until then you hit them harder, and they can't buy anything else.
+	SecretSantaWeaponDamage	+	%	Weapon Damage to Your Secret Santa
+upgrade_deep_freeze_rounds	Deep Freeze Rounds	Your bullets build up frost on heroes. When it's full they freeze for a moment, and stay slowed while they thaw.
+upgrade_popgun	Popgun	A blast that hurts enemies in front of you and knocks them back. Fire it at the ground to launch yourself.
+	BlastDamagePercent		%	Weapon Damage Blast
+upgrade_candy_cane_hook	Candy Cane Hook	Throw a hook and get pulled to the wall or hero it catches. Everyone on the way takes heavy melee damage.
+upgrade_to_all_a_good_night	To All A Good Night	Everyone near you, enemies too, gets faster and has cooldowns cut. After that they all fall asleep, but are hard to hurt.
+	CheerCooldownReduction	-	%	Ability Cooldowns
+upgrade_snow_boots	Snow Boots	Slows work less on you, and enemies can't push, pull or lift you as far.
+	IceTractionPercent	+	%	Grip on Ice
+upgrade_charity_kettle	Charity Kettle	Sets aside part of your farm, doubles it and gives it to one of your poorest teammates. Every gift raises your max health.
+	DonationPercent		%	of Farmed Souls Set Aside
+	HealthPerDonation	+		Max Health per Gift
+upgrade_no_peeking	No Peeking	Shows a spot to hide a present. If no enemy breaks it in time, you get every permanent buff.
+	PresentClaimTime		s	Until the Present Is Yours
+upgrade_christmas_morning	Christmas Morning	Crates and statues drop something more often. When they do, you heal and move faster for a moment.
+	BreakableDropChance	+	%	Drop Chance
+upgrade_spiked_eggnog	Spiked Eggnog	Drink it for resists, regen and speed. Your aim gets worse, and you stumble once before it wears off.
+upgrade_return_to_sender	Return To Sender	Bullets bounce back at the shooter while you heavy melee or parry, and you can hold a parry for longer.
+	ReflectDamagePercent		%	of Bullet Damage Sent Back
+upgrade_warm_mittens	Warm Mittens	Melee a teammate to give them a barrier and fire rate, and to free them from slows and roots. A heavy melee gives more.
+upgrade_static_sweater	Static Sweater	A hero who deals a lot of bullet damage to you in a short time gets a shock and can't shoot for a moment.
+upgrade_christmas_miracle	Christmas Miracle	When you would die, you stay alive for a moment instead, get some health back, and one ability is ready again.
+	MaxHealthRestorePercent		%	of Max Health Restored
+upgrade_christmas_truce	Christmas Truce	For a few seconds nobody in the match can deal or take damage. Every gun shoots snowballs until it's over.
+upgrade_ghost_of_christmas_past	Ghost of Christmas Past	Takes you back to where you were a few seconds ago, with the health and stamina you had then.
+	RewindTime		s	Back in Time
+upgrade_long_winters_nap	Long Winter's Nap	Sleep and take less damage. You wake up healed and with full stamina; press it again to sleep longer and heal more.
+	HealReductionResistPercent	+	%	Anti-Heal Resist
+	WakeHealPercent		%	of Max Health Healed
+	NapCooldownReduction	-	s	Other Cooldowns
+upgrade_ugly_sweater	Ugly Sweater	Enemies near you have to look at you and shoot. Until it ends you walk slowly, but have a lot of resist.
+upgrade_dash_away_all	Dash Away All	For a short time, you and teammates near you dash faster, and jumps and dashes cost no stamina.
+	DashSpeedPercent	+	%	Dash Speed
+upgrade_home_for_christmas	Home for Christmas	Stand still for a while to teleport to your base. Damage from an enemy hero starts the wait over.
+upgrade_snow_angel	Snow Angel	When you die, you leave a snow angel behind. Teammates near it regain health.
+upgrade_santas_suit	Santa's Suit	For a few seconds spirit damage can't hurt you and you're hard to push, pull or lift. You also fall faster.
+upgrade_gingerbread_man	Gingerbread Man	When an enemy hero hurts you, you move faster and get stamina back sooner for a short time.
+upgrade_jolly_old_elf	Jolly Old Elf	Every few seconds it heals the most hurt teammate near you. The more max health you have, the more it heals.
+	HealPercent		%	of Your Max Health per Heal
+upgrade_santas_sleigh	Santa's Sleigh	Sends a sleigh ahead that picks up you and any teammate it touches, and gives everyone on board a barrier.
+upgrade_mistletoe	Mistletoe	Ties you to a teammate. While you're close, healing goes to you both, and if one of you would die, you both live on once.
+	HealSharePercent		%	of Healing Shared
+	LinkRadius			Reach
+	RescueHealthPercent		%	Health After a Rescue
+	RescueImmunityDuration		s	Without Damage After a Rescue
+upgrade_eight_maids_a_milking	Eight Maids a-Milking	Healing you get at full health turns into a barrier. Health regen doesn't count.
+	MaxOverhealBarrierPercent		%	of Max Health as Barrier
+upgrade_icicle_drop	Icicle Drop	Drops an icicle on a spot after a moment. It hurts and slows, roots whoever is in the middle, and leaves slippery ice.
+upgrade_jack_in_the_box	Jack-in-the-Box	A trap that springs when an enemy hero comes close. It hurts them, throws them up, shows them to your team and cuts their spirit resist.
+	KnockUpDuration		s	In the Air
+upgrade_santas_workshop	Santa's Workshop	Using an active item gives you spirit power for a short time. The higher the item's tier, the more you get.
+	MinBonusSpirit	+		Spirit Power from Tier 1
+	MaxBonusSpirit	+		Spirit Power from Tier 4
+upgrade_gift_exchange	Gift Exchange	Swap places with a teammate. You both get a barrier and a short burst of speed.
+upgrade_gift_of_the_magi	Gift of the Magi	Punch a teammate lightly to lend them part of your gun's bonuses. For every kill they get with it, you gain a lasting bonus.
+	GiftFireRate		%	of Your Fire Rate Lent
+	GiftWeaponDamage		%	of Your Weapon Damage Lent
+	GiftAmmo		%	of Your Max Ammo Lent
+upgrade_advent_calendar	Advent Calendar	The ability you put it in gains spirit power for good as it hits heroes, and a shorter cooldown once the calendar is full.
+	SpiritPowerPerLevel	+		Spirit Power per Door
+	CompletedCooldownReduction	+	%	Cooldown Reduction When Full
+upgrade_christmas_snare	Christmas Snare	Ties an enemy hero to the spot, or two of them to each other. They can't use anything that moves them.
+	TetherRadius			Tether Length
+upgrade_stroke_of_midnight	Stroke of Midnight	Every few minutes on the match clock, all your cooldowns reset and you heal.
+	ResetIntervalMinutes		 min	Between Chimes
+	ChimeHealPercent		%	of Max Health Healed per Chime
+upgrade_ghost_of_christmas_yet_to_come	Ghost of Christmas Yet To Come	Marks three quarters of the map for one enemy hero. If they're in one of them when the time is up, they die.
+upgrade_ghost_of_christmas_present	Ghost of Christmas Present	When you cast the ability you put it in, a ghost of you casts it a second time, with more range.
+upgrade_second_helpings	Second Helpings	Help kill two heroes soon after each other, and you heal, your ultimate is ready sooner and you gain spirit power for good.
+	UltimateCooldownCut	-	%	Ultimate Cooldown
+	SpiritPowerPerHelping	+		Spirit Power per Helping
+	HelpingHealPercent		%	of Max Health Healed
+upgrade_star_of_wonder	Star of Wonder	A pillar of light follows an enemy hero, hurts everyone in it and shows them to your team. If they die, it moves on to the next.
+upgrade_letter_to_santa	Letter to Santa	Wish for any Legendary item. After a few minutes, the letter turns into it.
+upgrade_rolling_snowball	Rolling Snowball	Rolls a snowball that grows on its way. It hurts, slows and knocks away every enemy it reaches.
+	KnockUpDuration		s	In the Air
+upgrade_north_wind	North Wind	Blows wind ahead of you. Everyone is slower against it and faster with it, and it blows some enemy bullets away.
+	HeadwindSlowPercent	-	%	Speed Against the Wind
+	TailwindSpeedPercent	+	%	Speed with the Wind
+upgrade_peppermint	Peppermint	Damaging an enemy hero with an ability takes stamina from them and gives it to you.
+	StaminaStolen			Stamina Stolen
+upgrade_wind_up_toy	Wind-Up Toy	Winds up while you don't cast. Once it's ready, your next ability has more spirit power, range and duration.
+upgrade_sugar_cookie	Sugar Cookie	Eat it for regen, spirit power and stamina. When it wears off, you lose some spirit power for a while.
+upgrade_snow_day	Snow Day	Freezes every guardian, walker and other building except the Patrons: they can't attack, and their resists change.
+upgrade_lump_of_coal	Lump of Coal	Throw it at a hero: they lose bullet resist, take weapon damage, and wait longer for one ability and one item.
+	GunDPSSeconds		s	of Your Gun's Damage
+	CooldownIncrease	+	s	Cooldown	2
+upgrade_wish_you_were_here	Wish You Were Here	Enemies who are far away take more spirit damage from you and are slowed for a moment.
+	DistantDamagePercent	+	%	Spirit Damage from Far Away
+upgrade_white_elephant	White Elephant	Swap it for an enemy's most expensive active item. After a while you both get your own back.
+	SwapDuration		s	Swap
+upgrade_white_elephant_gift	White Elephant	Stands in for an active item that an enemy's White Elephant took. Yours comes back after a while.
+upgrade_krampusnacht	Krampusnacht	Enemies near you run away in fear. For a while after, they have less resist and you get part of their healing.
+	HealStealPercent		%	of Their Healing Stolen
+upgrade_shake_the_globe	Shake The Globe	Throws every hero on the map into the air. Enemies land hurt and slowed, your team healed and faster.
+	AllyHealPercent		%	of Max Health Healed for Teammates
+upgrade_not_a_snowman	Not A Snowman	Hide in one of three snowmen. The longer you stay in, the more spirit power and spirit resist you come out with.
+	SpiritPowerPerSecond	+		Spirit Power per Second Inside
+	SpiritResistPerSecond	+	%	Spirit Resist per Second Inside
+	SnowmanHeavyMeleeHits			Heavy Melees to Break It
+upgrade_six_geese_a_laying	Six Geese A-Laying	Carries an egg for every teammate that fills with souls over time. Hatch them to hand out the souls and permanent buffs.
+	EggSoulsPerMinute			Souls per Minute in Each Egg
+upgrade_six_geese_a_laying_hatched	Six Geese A-Laying (Hatched)	What's left of Six Geese A-Laying once the eggs have hatched.

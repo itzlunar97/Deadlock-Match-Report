@@ -78,7 +78,7 @@ namespace DeadlockReport
                 using (var br = new SolidBrush(Color.FromArgb(26, c))) g.FillRectangle(br, a, py1, b - a, ph);
                 string full = "Round " + (i + 1) + (w ? " won" : " lost"), t = Width(full, 11.5f, true) + 6 < b - a ? full : (w ? "W" : "L");
                 Text(t, (a + b) / 2, py1 - 13, 11.5f, true, c, 0);
-                Hot(a, py1 - 24, b - a, 22, full + " after " + Analysis.Clock(m.Rounds[i].Dur) + ".\nRound times are worked out from when objectives fell.", null);
+                Hot(a, py1 - 24, b - a, 22, full + " after " + Analysis.Clock(m.Rounds[i].Dur) + ".\nRound times are worked out from when objectives fell and players shopped.", null);
             }
             for (int v = lo / step * step; v <= hi; v += step) { HLine(x0, x1, Y(v), v == 0 ? Theme.Axis : Theme.Line); Text((v > 0 ? "+" : "") + v, x0 - 10, Y(v), 11.5f, v == 0, Theme.Dim, 1); }
             var pts = new List<PointF>(); for (int i = 0; i < lead.Count; i++) { if (i > 0) pts.Add(new PointF(X(lead[i].Key), Y(lead[i - 1].Value))); pts.Add(new PointF(X(lead[i].Key), Y(lead[i].Value))); }
@@ -130,7 +130,7 @@ namespace DeadlockReport
             foreach (var kv in place)
             {
                 float x = X(kv.Key.T) - IS / 2, iy = ry + kv.Value * (IS + 4); string n = Assets.Item(kv.Key.Id);
-                Icon(Assets.ItemIcon(kv.Key.Id), x, iy, IS, n); Hot(x, iy, IS, IS, n + "\nBought at " + Analysis.Clock(kv.Key.T), null);
+                Icon(Assets.ItemIcon(kv.Key.Id), x, iy, IS, n); Hot(x, iy, IS, IS, n + "\n" + Items.Got(p, kv.Key), null);
             }
             // legend
             float lx = x0, ly = y + h - 18;

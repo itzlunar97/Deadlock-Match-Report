@@ -456,11 +456,11 @@ namespace DeadlockReport
 
         // ---- souls (Standard) ----
         static readonly string[] sources = { "Troopers", "Kills and assists", "Jungle camps", "Objectives and urn", "Boxes and statues", "Other" };
-        static readonly int[][] sourceIds = { new[] { 2, 7 }, new[] { 1, 6 }, new[] { 3 }, new[] { 4, 5 }, new[] { 12 }, new[] { 8, 9, 10, 11, 13, 14, 15 } };
+        static readonly int[][] sourceIds = { new[] { 2, 7 }, new[] { 1, 6 }, new[] { 3 }, new[] { 4, 5 }, new[] { 12 }, new[] { 0, 8, 9, 10, 11, 13, 14, 15, 16, 17 } };
         float Income(Match m, Player p, float y)
         {
             var rest = m.Players.Where(q => q != p && q.Income.Sum() > 0).ToList(); Func<Player, int, double> of = (q, k) => sourceIds[k].Sum(i => (double)q.Income[i]); const float RowH = 32; float H = 50 + 6 * RowH + 12, split = Pad + 590; Card(y, H); Header(Pad, y, 590, "Where your souls came from", "The mark is the lobby's average");
-            double top = Math.Max(1, Enumerable.Range(0, 6).Max(k => Math.Max(of(p, k), rest.Count == 0 ? 0 : rest.Average(q => of(q, k))))); float x0 = Pad + 16, bx = x0 + 146, x1 = split - 16, bw = x1 - 60 - bx, ry = y + 50; string[] help = { "Killing enemy troopers, collecting their orbs and denying yours.", "Killing enemy heroes or helping to.", "Neutral camps between the lanes.", "Guardians, walkers and shrines, plus souls the whole team gets, such as the urn.", "Breakable boxes and the statues on the map.", "Team bonuses and items that earn souls." };
+            double top = Math.Max(1, Enumerable.Range(0, 6).Max(k => Math.Max(of(p, k), rest.Count == 0 ? 0 : rest.Average(q => of(q, k))))); float x0 = Pad + 16, bx = x0 + 146, x1 = split - 16, bw = x1 - 60 - bx, ry = y + 50; string[] help = { "Killing enemy troopers, collecting their orbs and denying yours.", "Killing enemy heroes or helping to.", "Neutral camps between the lanes.", "Guardians, walkers and shrines, plus souls the whole team gets, such as the urn.", "Breakable boxes and the statues on the map.", "Team bonuses, and items that earn souls for you or your team." };
             for (int k = 0; k < 6; k++, ry += RowH)
             {
                 double a = of(p, k), b = rest.Count == 0 ? 0 : rest.Average(q => of(q, k)); float c = ry + RowH / 2; Text(sources[k], x0, c, Fit(sources[k], 13, false, 138), false, Theme.Ink); Box(bx, c - 4, bw, 8, 4, Theme.Raised); if (a > 0) Box(bx, c - 4, Math.Max(3, (float)(bw * a / top)), 8, 4, Theme.Accent); if (b > 0) Box(bx + (float)(bw * b / top) - 1, c - 8, 2, 16, 1, Theme.Ink);

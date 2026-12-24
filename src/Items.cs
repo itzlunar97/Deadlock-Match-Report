@@ -7,7 +7,7 @@ namespace DeadlockReport
     /// <summary>One item in a player's final build, what it measurably did, and its pros and cons in this match.</summary>
     class ItemLine
     {
-        public ItemBuy Buy; public ItemInfo Info; public bool Brawl;
+        public ItemBuy Buy; public ItemInfo Info; public bool Brawl; public string How;     // how and when it came into the build
         public int From, Held;                                  // when the item (or the part it grew from) was bought, seconds held
         public List<ItemInfo> Grew = new List<ItemInfo>();      // parts it was upgraded from, oldest first
         public long Dmg, Heal, Prevent, Regen, Lethal;
@@ -22,7 +22,8 @@ namespace DeadlockReport
         public readonly List<string> Pros = new List<string>(), Cons = new List<string>();
         public long Output { get { return Dmg + Heal + Prevent + Regen; } }
         public double PerMin { get { return Output / Math.Max(1.0, Held / 60.0); } }
-        public double PerK { get { return Info.Cost <= 0 || Info.Special ? 0 : Output * 1000.0 / Info.Cost; } }
+        public bool Free { get { return Buy.Free; } }
+        public double PerK { get { int paid = Items.Paid(Buy); return paid <= 0 ? 0 : Output * 1000.0 / paid; } }
         public bool Measured { get { return Output > 0 || UsualN > 0; } }
         public bool HasSpike { get { return Before > 0 && After >= 0; } }
         public double Spike { get { return HasSpike ? After - Before : 0; } }
@@ -65,7 +66,7 @@ namespace DeadlockReport
     /// <summary>One row of the home page's item table: an item across all your saved matches.</summary>
     class ItemRecord
     {
-        public ItemInfo Info; public int Games, W, L; public double PerMin, Usual, BuyT; public int Measured;
+        public ItemInfo Info; public int Games, W, L; public double PerMin, Usual, BuyT; public int Measured; public bool Broker;
         public double Rate { get { return W + L == 0 ? 0 : W / (double)(W + L); } }
     }
 
@@ -79,6 +80,15 @@ namespace DeadlockReport
         static string Clock(double s) { return Analysis.Clock((int)Math.Max(0, s)); }
         static string X(double r) { return r.ToString("0.0") + "×"; }
 
+        /// <summary>The souls that went into an item: none for the Broker's, for one that came out of another item, and for those the shop doesn't sell.</summary>
+        public static int Paid(ItemBuy b) { var x = Assets.Info(b.Id); return x == null || b.Free || x.Special ? 0 : x.Cost; }
+        /// <summary>How an item came into the build: "Bought at 4:10", "Free from the Broker at 7:05", "Came from Letter to Santa at 14:12".</summary>
+        public static string Got(Player p, ItemBuy b)
+        {
+            string at = (b.Back ? " before " : " at ") + Clock(b.T); if (b.Broker) return "Free from the Broker" + at; if (!b.Free) return "Bought" + at;
+            var from = p.Items.FirstOrDefault(o => o.Broker && o.Sold > 0 && Math.Abs(o.Sold - b.T) <= 1); return from == null ? "Free" + at : "Came from " + Assets.Item(from.Id) + at;
+        }
+
         /// <summary>Final items (not sold), each with the parts it was upgraded from and what all of them did.</summary>
         static List<ItemLine> Lines(Match m, Player p)
         {
@@ -87,7 +97,7 @@ namespace DeadlockReport
             var r = new List<ItemLine>();
             foreach (var b in buys.Where(i => i.Sold == 0))
             {
-                var l = new ItemLine { Buy = b, Info = Assets.Info(b.Id), From = b.T, Brawl = m.Brawl };
+                var l = new ItemLine { Buy = b, Info = Assets.Info(b.Id), From = b.T, Brawl = m.Brawl, How = Got(p, b) };
                 // walk back through parts that were "sold" the moment this item was bought: that is an upgrade
                 var cur = l.Info; int at = b.T;
                 for (int depth = 0; depth < 4; depth++)
@@ -118,7 +128,7 @@ namespace DeadlockReport
         }
 
         // ---- the same item in other saved games ----
-        struct Use { public double PerMin, T; public bool? Won; public long Match; public int Slot; }
+        struct Use { public double PerMin, T; public bool? Won; public long Match; public int Slot; public bool Broker; }
         static readonly Dictionary<string, List<Use>> usual = new Dictionary<string, List<Use>>();
         static readonly Dictionary<int, List<Use>> mine = new Dictionary<int, List<Use>>();
         static string usualKey;
@@ -144,7 +154,7 @@ namespace DeadlockReport
                 foreach (var op in om.Players)
                     foreach (var ol in Lines(om, op))
                     {
-                        var u = new Use { PerMin = ol.PerMin, T = ol.Buy.T, Won = om.Won(op.Team), Match = om.Id, Slot = op.Slot };
+                        var u = new Use { PerMin = ol.PerMin, T = ol.Buy.T, Won = om.Won(op.Team), Match = om.Id, Slot = op.Slot, Broker = ol.Buy.Broker };
                         if (op == me) { List<Use> mv; if (!mine.TryGetValue(ol.Info.Id, out mv)) mine[ol.Info.Id] = mv = new List<Use>(); mv.Add(u); }
                         if (!om.HasMatrix || ol.Held < 180) continue;
                         string k = (om.Brawl ? "b:" : "s:") + ol.Info.Id;
@@ -164,7 +174,7 @@ namespace DeadlockReport
             {
                 var uses = kv.Value.Where(u => { Match mm; return s.Matches.TryGetValue(u.Match, out mm) && keep(mm); }).ToList();
                 if (uses.Count == 0) continue;
-                var x = new ItemRecord { Info = Assets.Info(kv.Key), Games = uses.Count, W = uses.Count(u => u.Won == true), L = uses.Count(u => u.Won == false), BuyT = uses.Average(u => u.T) };
+                var x = new ItemRecord { Info = Assets.Info(kv.Key), Games = uses.Count, W = uses.Count(u => u.Won == true), L = uses.Count(u => u.Won == false), BuyT = uses.Average(u => u.T), Broker = uses.Any(u => u.Broker) };
                 var all = new List<Use>(); foreach (string mode in new[] { "b:", "s:" }) { List<Use> l; if (usual.TryGetValue(mode + kv.Key, out l)) all.AddRange(l); }
                 var own = uses.ToLookup(u => u.Match, u => u.Slot);
                 var me = all.Where(a => own[a.Match].Contains(a.Slot)).ToList();
@@ -191,6 +201,7 @@ namespace DeadlockReport
                     case "Barrier": return "Barriers";
                     case "DamageReduction": return "Damage reduction";
                     case "Immunity": return "Immunity";
+                    case "Evasion": return "Evasion";
                     default: return "Items and abilities";
                 }
             }
@@ -216,11 +227,11 @@ namespace DeadlockReport
             Func<Player, string> who = q => s.NameOf(q) ?? Assets.Hero(q.Hero);
 
             // where the souls went, against everyone else in the lobby
-            foreach (var l in r.Items) if (l.Info.SlotIndex >= 0 && !l.Info.Special) r.Souls[l.Info.SlotIndex] += l.Info.Cost;
+            foreach (var l in r.Items) if (l.Info.SlotIndex >= 0) r.Souls[l.Info.SlotIndex] += Paid(l.Buy);
             foreach (var q in others)
             {
                 var sl = new double[3];
-                foreach (var b in q.Items.Where(i => i.Sold == 0)) { var x = Assets.Info(b.Id); if (x != null && x.SlotIndex >= 0 && !x.Special) sl[x.SlotIndex] += x.Cost; }
+                foreach (var b in q.Items.Where(i => i.Sold == 0)) { var x = Assets.Info(b.Id); if (x != null && x.SlotIndex >= 0) sl[x.SlotIndex] += Paid(b); }
                 double t = sl.Sum();
                 if (t > 0) for (int i = 0; i < 3; i++) r.Lobby[i] += sl[i] / t / others.Count;
             }
@@ -257,12 +268,12 @@ namespace DeadlockReport
             }
             foreach (var w in r.Windows) foreach (var l in w.Bought) l.With = w.Bought.Where(o => o != l).Select(o => o.Info.Name).ToList();
 
-            // sold items that were not upgrades lose half their cost
-            foreach (var b in p.Items.Where(i => i.Sold > 0 && Assets.Info(i.Id) != null))
+            // sold items that were not upgrades lose half their cost; free ones that made way for others lost nothing
+            foreach (var b in p.Items.Where(i => i.Sold > 0 && Paid(i) > 0))
             {
                 var x = Assets.Info(b.Id);
                 bool upgraded = r.Items.Any(l => l.Grew.Contains(x)) || p.Items.Any(o => o != b && Math.Abs(o.T - b.Sold) <= 1 && Assets.Info(o.Id) != null && Assets.Info(o.Id).Parts.Contains(x.Class));
-                if (upgraded || x.Special) continue;
+                if (upgraded) continue;
                 r.Sold++; r.LostToSales += x.Cost / 2;
             }
 
@@ -321,7 +332,7 @@ namespace DeadlockReport
                     else if (ratio < .6) { l.Verdict = -1; l.Tag = "Low output"; l.Cons.Add("Did " + Pct(1 - ratio) + " less than usual for this item (" + N(l.PerMin) + " a minute against " + N(l.Usual) + ")"); }
                     else l.Tag = "Typical";
                 }
-                else if (l.Output > 0) l.Tag = l.Held < 180 ? "Late buy" : "Active";
+                else if (l.Output > 0) l.Tag = l.Held >= 180 ? "Active" : l.Free ? "Came late" : "Late buy";
 
                 // the same item elsewhere in this lobby
                 foreach (var kv in lobbyLines)
@@ -334,8 +345,8 @@ namespace DeadlockReport
                     else if (l.Others.All(o => l.PerMin < o.Value * .85)) l.Cons.Add("Got less from it than " + them + " who built it here");
                 }
 
-                // timing against the usual
-                if (l.UsualT > 0 && !x.Special)
+                // timing against the usual, for what the player could time
+                if (l.UsualT > 0 && !x.Special && !l.Free && !l.Buy.Back)
                 {
                     double d = l.Buy.T - l.UsualT;
                     if (d <= -120) l.Pros.Add("Bought " + Clock(-d) + " earlier than usual (" + Clock(l.UsualT) + ")");
@@ -345,9 +356,9 @@ namespace DeadlockReport
                 // the stretch after buying it
                 if (l.HasSpike && x.Cost >= 1600)
                 {
-                    string with = l.With.Count > 0 ? " (bought with " + And(l.With) + ")" : "";
-                    if (l.Spike >= .2) l.Pros.Add("Your damage rose from " + X(l.Before) + " to " + X(l.After) + " the lobby average after buying it" + with);
-                    else if (l.Spike <= -.25) l.Cons.Add("Your damage fell from " + X(l.Before) + " to " + X(l.After) + " the lobby average after buying it" + with);
+                    string with = (l.Free ? " getting it" : " buying it") + (l.With.Count > 0 ? " (along with " + And(l.With) + ")" : "");
+                    if (l.Spike >= .2) l.Pros.Add("Your damage rose from " + X(l.Before) + " to " + X(l.After) + " the lobby average after" + with);
+                    else if (l.Spike <= -.25) l.Cons.Add("Your damage fell from " + X(l.Before) + " to " + X(l.After) + " the lobby average after" + with);
                 }
 
                 // from the shop: two bonuses and what it does to enemies as pros, built-in drawbacks as cons. How long something lasts says little on its own
@@ -387,7 +398,7 @@ namespace DeadlockReport
                 if (x.Shreds("Spirit Resist") && r.BlockedKinds.TryGetValue("Spirit resist", out sb)) l.Pros.Add("Cut into enemy spirit resist, which still blocked " + N(sb) + " of your damage");
                 if (x.Shreds("Bullet Resist") && r.BlockedKinds.TryGetValue("Bullet resist", out bb)) l.Pros.Add("Cut into enemy bullet resist, which still blocked " + N(bb) + " of your damage");
                 if (x.AntiHeal && l.Prevent == 0 && foeHeal < Math.Max(3000, medHeal)) l.Cons.Add("Enemies healed little, so its healing cut had less to stop");
-                if (l.Held < late && m.Dur > late * 2) l.Cons.Add("Bought with " + Clock(l.Held) + " left, little time to pay off");
+                if (l.Held < late && m.Dur > late * 2 && !l.Free) l.Cons.Add("Bought with " + Clock(l.Held) + " left, little time to pay off");
 
                 List<Use> my;
                 if (mine.TryGetValue(x.Id, out my)) { l.RecW = my.Count(z => z.Won == true); l.RecL = my.Count(z => z.Won == false); }
@@ -489,13 +500,14 @@ namespace DeadlockReport
         /// <summary>Hover text for an item card: the shop description and every stat.</summary>
         public static string Tip(ItemLine l)
         {
-            var x = l.Info; var t = new List<string> { x.Name + "  ·  " + (x.SlotIndex >= 0 ? SlotNames[x.SlotIndex] : "Item") + ", tier " + x.Tier + (x.Special ? "" : ", " + N(x.Cost) + " souls") };
+            var x = l.Info; var t = new List<string> { x.Name + "  ·  " + (x.SlotIndex >= 0 ? SlotNames[x.SlotIndex] : "Item") + ", tier " + x.Tier + (Paid(l.Buy) == 0 ? "" : ", " + N(x.Cost) + " souls") };
             if (x.Desc.Length > 0) t.Add(x.Desc);
             if (x.Stats.Count > 0) t.Add(string.Join("\n", x.Stats.Select(z => z.Say(l.Brawl)).ToArray()));
             if (l.UsualN > 0) t.Add("Measured: " + N(l.PerMin) + " a minute while held, against " + N(l.Usual) + " for the same item in " + l.UsualN + " other builds in your saved matches.");
             else if (l.Output > 0) t.Add("Measured: " + N(l.PerMin) + " a minute while held. Not enough other builds with this item to compare yet.");
             else t.Add("This item's effect isn't recorded on its own, so it's judged by how the match went.");
             if (l.Others.Count > 0) t.Add("Also built here by " + And(l.Others.Select(o => o.Key + " (" + N(o.Value) + " a minute)")) + ".");
+            if (l.Buy.Broker) t.Add("The Broker's items cost nothing, and each has a random downside. The match file doesn't say which.");
             return string.Join("\n\n", t.ToArray());
         }
     }

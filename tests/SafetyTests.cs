@@ -108,8 +108,10 @@ namespace DeadlockReport
             {
                 var p = new Pb().U(1, 100 + s).U(2, s).U(6, s <= 6 ? 0 : 1).U(8, at(0, 3)).U(9, at(0, 2)).U(10, at(0, 4)).U(11, at(0, 9000)).U(12, s).U(13, at(0, 20)).U(14, at(0, 1)).U(17, 1);
                 p.Sub(3, new Pb().U(1, at(1, 200)).F(2, part != 1 ? 4 : v < 0 ? double.NaN : double.PositiveInfinity).U(9, s <= 6 ? 7 : 1).Sub(10, new Pb().F(1, 500).F(2, 500)).U(12, at(1, 20))).Sub(4, new Pb().U(1, at(1, 100)).U(2, 1).U(4, at(1, 0)));
+                // an item from the Broker, and one that slot 7 took from slot 1
+                var it = Assets.ByName("Healbane"); if (it != null) p.Sub(4, new Pb().U(1, at(1, 150)).U(2, (uint)it.Id).U(3, at(0, 385)).U(4, at(1, 0))).Sub(4, new Pb().U(1, at(1, 160)).U(2, (uint)it.Id).U(3, s == 7 ? 257 : 1).U(4, at(1, s == 7 ? 0 : 160)));
                 var kit = Assets.Four(s); if (kit != null) for (int k = 0; k < 4; k++) p.Sub(4, new Pb().U(1, at(1, 50 + 60 * k)).U(2, (uint)kit[k].Id).U(7, at(0, 1 << (16 + k))));
-                foreach (int t in new[] { 180, 360, 600 }) { var n = new Pb().U(1, at(2, t)); foreach (int f in new[] { 2, 11, 17, 18, 19, 21, 23, 25, 28, 32, 33, 36, 37, 45, 46 }) n.U(f, at(3, t * f)); p.Sub(5, n.Sub(40, new Pb().U(1, 1).U(4, at(3, 50)).U(5, at(3, 5)))); }
+                foreach (int t in new[] { 180, 360, 600 }) { var n = new Pb().U(1, at(2, t)); foreach (int f in new[] { 2, 11, 17, 18, 19, 21, 23, 25, 28, 32, 33, 36, 37, 45, 46 }) n.U(f, at(3, t * f)); p.Sub(5, n.Sub(40, new Pb().U(1, 1).U(4, at(3, 50)).U(5, at(3, 5))).Sub(40, new Pb().U(1, at(3, 14)).U(4, at(3, 50)))); }
                 i.Sub(4, p);
             }
             i.Sub(11, new Pb().U(2, at(1, 300)).U(9, 1)).Sub(19, new Pb().U(3, at(1, 300))); if (mode == 4) i.Sub(33, new Pb().U(1, at(1, 200)));

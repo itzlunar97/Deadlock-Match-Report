@@ -72,6 +72,15 @@ function Get-Bonus($a, $tier) {
     Get-Neat ($say -join ', ')
 }
 
+# Texts for items the list has none for, see the top of event-items.tsv
+$texts = @{}; $textsVersion = ''; $more = $null
+foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'event-items.tsv'))) {
+    $c = $line.Split("`t"); if ($c.Length -lt 2 -or $line.StartsWith('#')) { continue }
+    if ($c[0] -eq 'version') { $textsVersion = $c[1] }
+    elseif ($c[0]) { $more = $texts[$c[0]] = @{ name = $c[1]; desc = $c[2]; stats = @{} } }
+    else { $more.stats[$c[1]] = @{ prefix = $c[2]; postfix = $c[3]; label = $c[4]; whose = $(if ($c.Length -gt 5) { $c[5] } else { '' }) } }
+}
+
 $names = New-Object Collections.Generic.List[string]
 $jobs = New-Object Collections.Generic.List[object]
 $four = @{}; $codes = @{}                                      # whose ability a class name is and which of the four, and each hero's own code
@@ -90,7 +99,14 @@ foreach ($h in (Get-Json "$api/heroes")) {
         }
     }
 }
-foreach ($i in (Get-Json "$api/items")) {
+$list = New-Object Collections.Generic.List[object]; $listed = @{}
+foreach ($i in (Get-Json "$api/items")) { $list.Add($i); $listed[[string]$i['class_name']] = 1 }
+if ($texts.Keys | Where-Object { -not $listed[$_] }) {
+    try { $older = Get-Json "$api/items?client_version=$textsVersion" }
+    catch { $older = @(); Write-Warning "The item list of version $textsVersion can't be read, so matches from past events won't show all their items" }
+    foreach ($i in $older) { $c = [string]$i['class_name']; if ($texts[$c] -and -not $listed[$c]) { $list.Add($i) } }
+}
+foreach ($i in $list) {
     if ($i['type'] -eq 'ability') {
         # the four of every hero, and moves a hero only has during the ultimate (slot 0), such as Silver's as a werewolf
         $class = [string]$i['class_name']; $of = $four[$class]
@@ -107,6 +123,7 @@ foreach ($i in (Get-Json "$api/items")) {
         continue
     }
     if ($i['type'] -ne 'upgrade') { continue }
+    $more = $texts[[string]$i['class_name']]; if ($more -and $i['name'] -eq $i['class_name']) { $i['name'] = $more.name }
     # items that cut enemy healing; Cheat Death only penalises its own buyer
     $p = $i['properties']; $anti = ''
     if ($p -and $p.ContainsKey('HealAmpReceivePenaltyPercent') -and $i['name'] -ne 'Cheat Death') {
@@ -123,19 +140,20 @@ foreach ($i in (Get-Json "$api/items")) {
             if ($s['section_type'] -eq 'innate') { $keys += @($a['properties']) }
             foreach ($k in $keys) {
                 if (-not $k -or $seen[$k] -or -not $p -or -not $p.ContainsKey($k)) { continue }
-                $q = $p[$k]; $v = [string]$q['value']; $l = [string]$q['label']
+                $q = $p[$k]; $v = [string]$q['value']; $l = [string]$q['label']; $pre = [string]$q['prefix']; $post = [string]$q['postfix']
+                $own = if (-not $l -and $more) { $more.stats[$k] }; if ($own) { $l = $own.label; $pre = $own.prefix; $post = $own.postfix }
                 $num = 0.0
                 if (-not $l -or -not $v -or ([double]::TryParse($v, [ref]$num) -and $num -eq 0)) { continue }
                 $seen[$k] = 1
                 # the sign is separate: a slow is listed as 24, with a minus in front of it
-                $pre = [string]$q['prefix']; $sign = if ($v.StartsWith('-')) { '' } elseif ($pre -eq '-') { '-' } elseif ($pre -eq '+' -or $pre -eq '{s:sign}') { '+' } else { '' }
+                $sign = if ($v.StartsWith('-')) { '' } elseif ($pre -eq '-') { '-' } elseif ($pre -eq '+' -or $pre -eq '{s:sign}') { '+' } else { '' }
                 $less = ($sign + $v).StartsWith('-')
-                $whose = if ($q['negative_attribute'] -or ($less -and $i['name'] -eq 'Cheat Death')) { '1' }
+                $whose = if ($own) { $own.whose } elseif ($q['negative_attribute'] -or ($less -and $i['name'] -eq 'Cheat Death')) { '1' }
                     elseif ($less -and ($q['css_class'] -match 'slow|_down$' -or $q['provided_property_type'] -match 'SLOW|REDUCTION$|REDUCTION_PERCENT$|HEAL_AMP|DAMAGE_MULTIPLIER$|TECH_POWER$')) { '2' } else { '' }
                 # "within Range" and the like; bonuses against NPCs say so already
                 if ($q['conditional'] -and $l -notmatch 'NPC') { $l += ' ' + ([string]$q['conditional']).ToLower().Replace('after proc', 'once triggered') }
-                $brawl = [string]$q['street_brawl_value']; if ($brawl) { $brawl = ($sign + $brawl + $q['postfix']).Trim() }
-                $stats.Add((($l, ($sign + $v + $q['postfix']).Trim(), $whose, $brawl) -join '~').Replace('|', '/').Replace("`t", ' '))
+                $brawl = [string]$q['street_brawl_value']; if ($brawl) { $brawl = ($sign + $brawl + $post).Trim() }
+                $stats.Add((($l, ($sign + $v + $post).Trim(), $whose, $brawl) -join '~').Replace('|', '/').Replace("`t", ' '))
             }
         }
     }
@@ -145,6 +163,7 @@ foreach ($i in (Get-Json "$api/items")) {
         $desc = [regex]::Replace([Net.WebUtility]::HtmlDecode($desc), '\s+', ' ').Trim()
         if ($desc -match '\{') { $desc = '' }                 # unfilled template text
     }
+    if (-not $desc -and $more) { $desc = $more.desc }
     $act = if ($i['is_active_item']) { 'active' } else { '' }
     $names.Add((@('i', $i['id'], $i['name'], $i['item_slot_type'], $anti, $i['cost'], $i['item_tier'], $i['class_name'], $act, ($stats -join '|'), $desc, (@($i['component_items']) -join ',')) -join "`t"))
     $u = if ($i['shop_image']) { $i['shop_image'] } else { $i['image'] }

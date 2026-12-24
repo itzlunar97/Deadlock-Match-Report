@@ -40,7 +40,7 @@ namespace DeadlockReport
         /// <summary>True for a file without the game's own counts of shots, parries and distances.</summary>
         public bool Uncounted;
         readonly Dictionary<int, long> counts = new Dictionary<int, long>(), quits = new Dictionary<int, long>(); readonly Dictionary<int, int> heroes = new Dictionary<int, int>();
-        readonly List<Line> lines = new List<Line>(); readonly List<long[]> buys = new List<long[]>();
+        readonly List<Line> lines = new List<Line>(); readonly List<long[]> buys = new List<long[]>(), earned = new List<long[]>();
         readonly Path[] ps; readonly List<int[]> objectives = new List<int[]>(), rounds = new List<int[]>();
 
         public Script(int mode, int side, int dur, int winner)
@@ -98,8 +98,13 @@ namespace DeadlockReport
         public Script Did(int from, int type, string name, int to, long total, int start = 0, int end = 0) { lines.Add(new Line { From = from, Type = type, Name = name, To = to, Total = total, Start = start, End = end == 0 ? Dur : end }); return this; }
         /// <summary>An ability unlocked (level 0) or upgraded.</summary>
         public Script Point(int slot, int t, int part, int level) { return Buy(slot, t, Assets.Four(HeroOf(slot))[part].Id, 0, level); }
-        /// <summary>A purchase, with the ability it was put into if there is one. The game marks items like an unlocked ability.</summary>
-        public Script Buy(int slot, int t, int id, int into = 0, int level = 0, int sold = 0) { buys.Add(new long[] { slot, t, (uint)id, sold, (uint)into, 1 << (16 + level) | 5 }); return this; }
+        /// <summary>
+        /// A purchase, with the ability it was put into if there is one. The game marks items like an unlocked ability. Its other mark says how they came: 1 bought, 3 bought
+        /// and enhanced, 385 from the Broker, 257 out of another item. Its lists are in the order things were bought; first is for an item whose time was overwritten later.
+        /// </summary>
+        public Script Buy(int slot, int t, int id, int into = 0, int level = 0, int sold = 0, int mark = 1, int first = -1) { buys.Add(new long[] { slot, t, (uint)id, sold, (uint)into, 1 << (16 + level) | 5, mark, first < 0 ? t : first }); return this; }
+        /// <summary>Souls from one of the game's sources, evenly over the match. Standard only, and on top of what everyone gets from the first four.</summary>
+        public Script Earn(int slot, int source, long souls) { earned.Add(new[] { slot, source, souls }); return this; }
 
         /// <summary>
         /// Something ordinary for everybody to have done with what they have. Of the damage to each enemy, a third is from abilities (40, 30, 20 and
@@ -152,11 +157,11 @@ namespace DeadlockReport
                 long side; if (!OddTeam.TryGetValue(slot, out side)) side = Team(slot);
                 var q1 = new Pb().U(1, 100 + slot).U(2, slot).U(6, side).U(8, k).U(9, p.Outs.Count).U(10, 2 + slot % 3).U(11, net).U(12, HeroOf(slot)).U(13, 40 + slot).U(17, 1); long quit; if (quits.TryGetValue(slot, out quit)) q1.U(23, quit);
                 foreach (var o in p.Outs.OrderBy(z => z.T)) q1.Sub(3, new Pb().U(1, o.T).F(2, 4).U(9, o.Killer).Sub(10, new Pb().F(1, o.X).F(2, o.Y)).U(12, o.Dur));
-                foreach (var b in buys.Where(z => z[0] == slot).OrderBy(z => z[1])) q1.Sub(4, new Pb().U(1, b[1]).U(2, b[2]).U(4, b[3]).U(6, b[4]).U(7, b[5]));
+                foreach (var b in buys.Where(z => z[0] == slot).OrderBy(z => z[7])) q1.Sub(4, new Pb().U(1, b[1]).U(2, b[2]).U(3, b[6]).U(4, b[3]).U(6, b[4]).U(7, b[5]));
                 foreach (int t in times)
                 {
                     var s = new Pb().U(1, t).U(St.Net, net * (long)t / Dur).U(St.Creeps, t / 20).U(St.Camps, t / 90).U(St.Damage, Hits(slot, t) * Side).U(St.Boss, t * 3).U(St.Healing, t * 2).U(St.Taken, t * 20).U(St.Hit, t).U(St.Miss, t).U(St.HeroHit, t / 2).U(St.Crit, t / 9);
-                    if (Mode == 1) for (int g = 1; g <= 4; g++) s.Sub(40, new Pb().U(1, g).U(4, t * (long)g).U(5, t / 10));
+                    if (Mode == 1) { for (int g = 1; g <= 4; g++) s.Sub(40, new Pb().U(1, g).U(4, t * (long)g).U(5, t / 10)); foreach (var g in earned.Where(z => z[0] == slot)) s.Sub(40, new Pb().U(1, g[1]).U(4, g[2] * t / Dur)); }
                     for (int c = 0; c < Aim.Names.Length; c++) if (Counted(slot, c) != 0 && (c >= Aim.Unspent || !Uncounted)) s.Sub(41, new Pb().U(2, Counted(slot, c) * t / Dur).U(3, Tag(c))); s.Sub(41, new Pb().U(2, 12345).U(3, 900));
                     q1.Sub(5, s);
                 }

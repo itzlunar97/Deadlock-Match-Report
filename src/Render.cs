@@ -582,14 +582,14 @@ namespace DeadlockReport
             int per = (int)((W - 2 * Pad - 32 + gap) / (sz + gap)), rows = (l.Count + per - 1) / per;
             float h = 48 + rows * (sz + gap) + 8;
             Card(y, h);
-            Text("Final build, in the order you bought it", Pad + 16, y + 25, 15.5f, true, Theme.Ink);
-            if (live && !Still) Text("Hover an item for when it was bought", W - Pad - 16, y + 22, 11.5f, false, Theme.Dim, 1);
+            Text("Final build, in the order you got it", Pad + 16, y + 25, 15.5f, true, Theme.Ink);
+            if (live && !Still) Text("Hover an item for when you got it", W - Pad - 16, y + 22, 11.5f, false, Theme.Dim, 1);
             for (int i = 0; i < l.Count; i++)
             {
                 float x = Pad + 16 + i % per * (sz + gap), iy = y + 48 + i / per * (sz + gap);
                 string n = Assets.Item(l[i].Id);
                 Icon(Assets.ItemIcon(l[i].Id), x, iy, sz, n);
-                Hot(x, iy, sz, sz, n + "\nBought at " + Analysis.Clock(l[i].T), null);
+                Hot(x, iy, sz, sz, n + "\n" + Items.Got(p, l[i]), null);
             }
             return y + h;
         }
@@ -688,10 +688,10 @@ namespace DeadlockReport
             Header(Pad, y, W - 2 * Pad, "How your build played", r.Matrix ? "Measured from the match's damage and healing records" : null);
             float cy = y + 52;
             Text("Souls in your final build", lx, cy + 8, 12.5f, true, Theme.Ink);
-            Text(Analysis.N(r.Souls.Sum()), lx + lw, cy + 8, 12.5f, false, Theme.Dim, 1);
+            int free = r.Items.Count(l => l.Free); Text(Analysis.N(r.Souls.Sum()) + (free == 0 ? "" : "  +  " + free + " free"), lx + lw, cy + 8, 12.5f, false, Theme.Dim, 1);
             cy += 22;
             Text("You", lx, cy + 7, 11.5f, false, Theme.Dim); Split(lx + 48, cy, lw - 48, 14, r.Souls, SlotColors);
-            Hot(lx, cy - 4, lw, 22, string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.N(r.Souls[i]) + " souls").ToArray()), null);
+            Hot(lx, cy - 4, lw, 22, string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.N(r.Souls[i]) + " souls").ToArray()) + (free == 0 ? "" : "\nItems you got for free, such as the Broker's, aren't in these numbers."), null);
             cy += 22;
             Text("Lobby", lx, cy + 4, 11.5f, false, Theme.Dim); Split(lx + 48, cy, lw - 48, 8, r.Lobby, SlotColors);
             Hot(lx, cy - 4, lw, 16, "Average split of everyone else's final build in this match:\n" + string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.Pct(r.Lobby[i] / Math.Max(1e-9, r.Lobby.Sum()))).ToArray()), null);
@@ -825,13 +825,17 @@ namespace DeadlockReport
 
         float CardH(ItemLine l, float tw, Match m)
         {
-            float h = 76 + 50;
+            float h = 76 + 50 + WhatH(l, tw);
             if (l.UsualN > 0) h += 30;
             if (l.Output > 0 && l.Curve.Count(v => v > 0) >= 2) h += 44;
             h += PointsH(l.Pros, tw) + PointsH(l.Cons, tw);
             if (l.Pros.Count + l.Cons.Count == 0) h += 22;
             return h + 8;
         }
+
+        /// <summary>What a free item does, for its card. The Broker's come with an update and are gone with the next, so nobody knows them by heart.</summary>
+        string What(ItemLine l, float w) { return l.Free && l.Info.Desc.Length > 0 ? Lines(l.Info.Desc, w, 12.5f, 56) : ""; }
+        float WhatH(ItemLine l, float w) { string s = What(l, w); return s == "" ? 0 : WrapH(s, w, 12.5f) + 10; }
 
         void ItemCard(ItemLine l, Match m, float x, float y, float w, float h)
         {
@@ -844,7 +848,7 @@ namespace DeadlockReport
             float pw = Width(tag, 11, true) + 16;
             Text(it.Name, x + 72, y + 30, 15, true, Theme.Ink, -1, w - 72 - pw - 28);
             Pill(tag, x + w - 16, y + 30, tc, 11, 1);
-            string sub = (si >= 0 ? Items.SlotNames[si] : "Item") + "  ·  tier " + it.Tier + (it.Special ? "" : "  ·  " + Analysis.N(it.Cost) + " souls") + "  ·  bought " + Analysis.Clock(l.Buy.T) + (it.Active ? "  ·  active" : "");
+            string sub = (si >= 0 ? Items.SlotNames[si] : "Item") + "  ·  tier " + it.Tier + (Items.Paid(l.Buy) == 0 ? "" : "  ·  " + Analysis.N(it.Cost) + " souls") + "  ·  " + (l.Free || l.Buy.Back ? char.ToLowerInvariant(l.How[0]) + l.How.Substring(1) : "bought " + Analysis.Clock(l.Buy.T)) + (it.Active ? "  ·  active" : "");
             Text(sub, x + 72, y + 52, 12, false, Theme.Dim, -1, w - 88);
             Hot(x, y, w, 70, Items.Tip(l), null);
 
@@ -855,7 +859,7 @@ namespace DeadlockReport
             {
                 new[] { "Output", l.Output > 0 ? Analysis.N(l.Output) : "–", "Damage to heroes, healing, regen and enemy healing stopped by this item" + (l.Grew.Count > 0 ? " and the parts it grew from" : "") + "." },
                 new[] { "Per 1k souls", l.PerK > 0 ? Analysis.N(l.PerK) : "–", l.PerK > 0 ? "Output for every 1,000 souls it cost. #" + l.Rank + " of " + l.Ranked + " measured items in your build." : "Not measured or not bought with souls." },
-                new[] { "After buying", l.HasSpike ? (l.Spike >= 0 ? "+" : "") + l.Spike.ToString("0.0") + "×" : "–", l.HasSpike ? "Your hero damage against the lobby went from " + l.Before.ToString("0.00") + "× in the stretch before buying it to " + l.After.ToString("0.00") + "× in the stretch after" + (l.With.Count > 0 ? ", bought together with " + string.Join(", ", l.With.ToArray()) : "") + "." : "No full stretch before and after this purchase to compare." },
+                new[] { l.Free ? "After getting" : "After buying", l.HasSpike ? (l.Spike >= 0 ? "+" : "") + l.Spike.ToString("0.0") + "×" : "–", l.HasSpike ? "Your hero damage against the lobby went from " + l.Before.ToString("0.00") + "× in the stretch before " + (l.Free ? "getting" : "buying") + " it to " + l.After.ToString("0.00") + "× in the stretch after" + (l.With.Count > 0 ? ", along with " + string.Join(", ", l.With.ToArray()) : "") + "." : "No full stretch before and after " + (l.Free ? "getting it" : "this purchase") + " to compare." },
                 new[] { "Your record", l.RecW + l.RecL > 0 ? l.RecW + "–" + l.RecL : "–", "Your wins and losses in saved matches where this item was in your final build." }
             };
             for (int i = from; i < 4; i++)
@@ -869,7 +873,7 @@ namespace DeadlockReport
                 if (i == 1 && l.Rank > 0) Text("#" + l.Rank, ccx + cellW - 10, cy + 30, 11, true, Theme.Dim, 1);
                 Hot(ccx, cy, cellW, 42, cells[i][2], null);
             }
-            cy += 50;
+            cy += 50; if (WhatH(l, w - 32) > 0) { Wrapped(What(l, w - 32), x + 16, cy, w - 32, 12.5f, Theme.Soft); cy += WhatH(l, w - 32); }
             if (l.UsualN > 0)
             {
                 // this match's output per minute against the usual for the item; the tick marks the usual
@@ -980,7 +984,7 @@ namespace DeadlockReport
                     Text(Analysis.Pct(Math.Abs(d)), cx[5], mid, 13, true, c, 1);
                 }
                 else Text("–", cx[5], mid, 13, false, Theme.Dim, 1);
-                Hot(x0, ry, x1 - x0, RowH, x.Info.Name + ": in your final build " + x.Games + "×, " + x.W + " won and " + x.L + " lost. Bought at " + Analysis.Clock((int)x.BuyT) + " on average."
+                Hot(x0, ry, x1 - x0, RowH, x.Info.Name + ": in your final build " + x.Games + "×, " + x.W + " won and " + x.L + " lost. " + (x.Broker ? "Free from the Broker at " : "Bought at ") + Analysis.Clock((int)x.BuyT) + " on average."
                     + (x.Usual > 0 ? "\nOutput " + Analysis.N(x.PerMin) + " a minute against " + Analysis.N(x.Usual) + " for everyone else who built it." : x.PerMin > 0 ? "\nOutput " + Analysis.N(x.PerMin) + " a minute; not enough other builds to compare." : "\nIts effect isn't recorded on its own."), null);
                 ry += RowH;
             }

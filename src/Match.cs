@@ -89,8 +89,11 @@ namespace DeadlockReport
     }
 
     class Death { public int T, Killer, Dur; public float Ttk, X, Y; }
-    /// <summary>A purchase, or points spent on an ability: Points says how far it was then (0 unlocked, 1 to 3 upgrades), and is -1 for items. Into: the ability an item was put into.</summary>
-    class ItemBuy { public int T, Id, Sold, Into, Points = -1; }
+    /// <summary>
+    /// A purchase, or points spent on an ability: Points says how far it was then (0 unlocked, 1 to 3 upgrades), and is -1 for items. Into: the ability an item was put into.
+    /// Free: an item that cost nothing, from the Broker or, without Broker, out of another item. Back: an enemy took it for a while, see Match.Swaps.
+    /// </summary>
+    class ItemBuy { public int T, Id, Sold, Into, Points = -1; public bool Free, Broker, Back; }
     class Snap { public int T; public readonly long[] V = new long[64]; }
 
     class Player
@@ -105,8 +108,8 @@ namespace DeadlockReport
         public MacroLine Macro;                                 // filled in by Macro.Build, or null when movement wasn't recorded
         public long UnspentMinutes, UnspentPoints;              // the game's own counts: unspent souls and ability points, added up once a minute
         public Aim Aim;                                         // shots, parries and distances, or null when the file has none
-        /// <summary>Souls earned by source (Standard): the numbers are the game's, see Sources.</summary>
-        public readonly long[] Income = new long[16];
+        /// <summary>Souls earned by source (Standard): the numbers are the game's, see Canvas.sourceIds. The first one is for sources this version doesn't know.</summary>
+        public readonly long[] Income = new long[18];
         public List<Insight> Tips;                              // filled in by Analysis.For
         /// <summary>
         /// End-of-match totals from the damage matrix, by stat type (see Src) and source name, such as
@@ -236,7 +239,12 @@ namespace DeadlockReport
                     if (at != null && Math.Abs(at.F(1)) < 32000 && Math.Abs(at.F(2)) < 32000) { x.X = at.F(1); x.Y = at.F(2); }     // anything further out is damage
                     p.Deaths.Add(x);
                 }
-                foreach (var t in q.Subs(4, 2000)) p.Items.Add(new ItemBuy { T = Time(t.U(1)), Id = unchecked((int)t.U(2)), Sold = Time(t.U(4)), Into = unchecked((int)t.U(6)), Points = Assets.IsItem(unchecked((int)t.U(2))) ? -1 : Points(t.U(7)) });
+                foreach (var t in q.Subs(4, 2000))
+                {
+                    var b = new ItemBuy { T = Time(t.U(1)), Id = unchecked((int)t.U(2)), Sold = Time(t.U(4)), Into = unchecked((int)t.U(6)) }; p.Items.Add(b);
+                    if (!Assets.IsItem(b.Id)) b.Points = Points(t.U(7));
+                    else { b.Broker = (t.U(3) & 0x180) == 0x180; b.Free = (t.U(3) & 0x100) != 0 || Assets.Info(b.Id).Class == "upgrade_white_elephant_gift"; }          // the last one stands in for an item that was taken
+                }
                 Msg last = null;
                 foreach (var s in q.Subs(5, 2000))
                 {
@@ -249,12 +257,14 @@ namespace DeadlockReport
                     var a = new Aim(); int at; foreach (var s in last.Subs(41, 2000)) if (named.TryGetValue(s.U(3), out at)) a.V[at] = Held(s.U(2));
                     if (a.V.Take(Aim.Unspent).Any(v => v > 0)) p.Aim = a; if (m.Mode == 1) { p.UnspentMinutes = a.V[Aim.Unspent]; p.UnspentPoints = a.V[Aim.UnspentPoints]; }
                 }
-                if (last != null && m.Mode == 1) foreach (var s in last.Subs(40)) { long k = s.U(1); if (k > 0 && k < p.Income.Length) p.Income[k] += Held(s.U(4)) + Held(s.U(5)); }
+                if (last != null && m.Mode == 1) foreach (var s in last.Subs(40)) { long k = s.U(1); p.Income[k > 0 && k < p.Income.Length ? k : 0] += Held(s.U(4)) + Held(s.U(5)); }
                 if (p.Team == 0 || p.Team == 1) m.Players.Add(p);          // 16 = spectator
             }
             if (m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
             for (int k = 0; k < m.Players.Count; k++) m.Players[k].Place = k;
-            foreach (var o in i.Subs(11, 1000)) m.Objectives.Add(new Objective { T = Time(o.U(2)), Id = (int)o.U(9), Team = (int)o.U(10) });
+            Swaps(m);
+            // the ones a match doesn't use are cleared away in its first second, or a few seconds later when it starts slowly
+            foreach (var o in i.Subs(11, 1000)) { int at = Time(o.U(2)); m.Objectives.Add(new Objective { T = at > 1 && at < 30 ? 1 : at, Id = (int)o.U(9), Team = (int)o.U(10) }); }
             foreach (var o in i.Subs(19, 1000)) m.MidBosses.Add(new MidBoss { Team = (int)o.U(2), T = Time(o.U(3)) });
             foreach (var r in i.Subs(33, 100)) m.Rounds.Add(new Round { Dur = Time(r.U(1)), Winner = (int)r.U(2) });
             Matrix(m, i.Sub(13));
@@ -263,6 +273,29 @@ namespace DeadlockReport
             catch (OutOfMemoryException) { throw; }
             catch (Exception) { m.Edges.Clear(); m.Bouts.Clear(); foreach (var p in m.Players) p.Macro = null; }
             return m;
+        }
+        /// <summary>
+        /// A White Elephant swaps itself for an enemy's item and gives it back after a while. Both items then have that moment as the time they were
+        /// bought, but keep their place in the list, which is in the order things were bought. So they were bought no later than the next one in it.
+        /// An item that is still away at the end of the match wasn't sold.
+        /// </summary>
+        static void Swaps(Match m)
+        {
+            var taken = new Dictionary<long, ItemBuy>(); Func<int, int, long> key = (team, id) => ((long)(uint)id << 1) + team;
+            foreach (var p in m.Players) foreach (var b in p.Items) if (b.Free && !b.Broker) taken[key(1 - p.Team, b.Id)] = b;
+            if (taken.Count == 0) return;
+            foreach (var p in m.Players)
+            {
+                int next = int.MaxValue;
+                for (int i = p.Items.Count - 1; i >= 0; i--)
+                {
+                    var b = p.Items[i]; if (b.Points >= 0 || !Assets.IsItem(b.Id)) continue;
+                    ItemBuy away = null; int by = next; if (!b.Free && taken.TryGetValue(key(p.Team, b.Id), out away) && Math.Abs(away.Sold - b.T) <= 1) by = Math.Min(by, away.T);
+                    if (away != null && away.Sold == 0 && Math.Abs(away.T - b.Sold) <= 1) b.Sold = 0;
+                    if (by < b.T && (b.Broker || away != null)) { b.Back = true; b.T = by; }
+                    next = Math.Min(next, b.T);
+                }
+            }
         }
         /// <summary>Every player's movement, read again from the match's own file. Empty if the file is damaged or belongs to another match.</summary>
         public Dictionary<int, Track> Movement(byte[] compressed)

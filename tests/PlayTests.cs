@@ -40,7 +40,7 @@ namespace DeadlockReport
                 var ids = r.ReadToEnd().Split('\n').Where(l => l.StartsWith("i\t")).Select(l => unchecked((int)uint.Parse(l.Split('\t')[1]))).ToList();
                 Ok(ids.Count > 100 && ids.All(i => Assets.Item(i).Length > 0 && Assets.Item(i).IndexOf('_') < 0 && Assets.Info(i).Name == Assets.Item(i)), "no item shows its code");
                 var gives = ids.SelectMany(i => Assets.Info(i).Stats).ToList(); Ok(gives.Count > 300 && gives.All(v => System.Text.RegularExpressions.Regex.IsMatch(v.Value, @"^[-+]?\d*[1-9.]") && !v.Value.Contains("mm") && !v.Value.Contains("m m")), "every amount on an item's card is something, with one unit");
-                Ok(gives.All(v => !v.Enemy || v.Value[0] == '-') && gives.Count(v => v.Enemy) > 20 && gives.Count(v => v.Neg) > 3, "what an item takes from enemies has a minus");
+                Ok(gives.All(v => !v.Enemy || v.Value[0] == '-' || v.Label == "Cooldown") && gives.Count(v => v.Enemy) > 20 && gives.Count(v => v.Neg) > 3, "what an item takes from enemies has a minus, unless it makes them wait longer");
                 // the list as it is today, for the items that are still in it
                 Func<string, string, bool, bool> whose = (item, label, enemy) => { var x = Assets.ByName(item); var v = x == null ? null : x.Stats.FirstOrDefault(z => z.Label == label && z.Value[0] == '-'); return v == null ? x == null || x.Stats.All(z => z.Label != label) : v.Enemy == enemy && v.Neg != enemy; };
                 Ok(whose("Mystic Slow", "Move Speed", true) && whose("Mystic Slow", "Dash Distance", true) && whose("Inhibitor", "Damage Penalty", true) && whose("Spirit Sap", "Spirit Power", true) && whose("Suppressor", "Fire Rate", true) && whose("Healbane", "Incoming Healing", true)

@@ -184,7 +184,7 @@ namespace DeadlockReport
                 new[] { "Kill lead", "Your team's kills minus the enemy's. It shows who was winning fights, not who was winning the match." },
                 new[] { "Fight", "Three or more deaths within 15 seconds of each other, and near each other on the big map. Won means more enemies died than teammates." },
                 new[] { "Died first", "The first death often decides a fight, because the rest is played a player down." },
-                new[] { "Rounds", "Street Brawl files don't say when a round started. The app works it out from when objectives fell, so it can be a few seconds off." }
+                new[] { "Rounds", "Street Brawl files don't say when a round started. The app works it out from when objectives fell and players shopped, so it can be a few seconds off." }
             }, y) + Theme.Gap;
             y = Terms("Highlights", new[]
             {
@@ -224,7 +224,8 @@ namespace DeadlockReport
             {
                 new[] { "Output", "Damage, healing and healing stopped that the game credits to the item. A dash means the game doesn't record its effect, not that the item is bad." },
                 new[] { "Usual output", "The middle result of the same item in your other saved matches, whoever built it. Strong and Low output are judged against that." },
-                new[] { "Power spike", "Your damage against the lobby in the stretch after buying an item, next to the stretch before." }
+                new[] { "Power spike", "Your damage against the lobby in the stretch after getting an item, next to the stretch before." },
+                new[] { "From the Broker", "Free items that come with an event, such as the holiday items of December 2026. They aren't counted as souls, and their timing isn't judged, because the game decides when they come. Each one has a random downside, but the match file doesn't say which." }
             }, y) + Theme.Gap;
             y = Terms("Macro", new[]
             {

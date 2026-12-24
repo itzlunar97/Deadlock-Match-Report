@@ -220,7 +220,7 @@ namespace DeadlockReport
             {
                 float cx = Pad + 16 + slot * (i % cols), iy = y + 56 + i++ / cols * 52; Icon(Assets.ItemIcon(x.Info.Id), cx, iy + 6, 38, x.Info.Name);
                 Text(x.Info.Name, cx + 48, iy + 16, 13, true, Theme.Ink, -1, slot - 58); Text(Analysis.Clock((int)x.BuyT) + "  ·  " + x.Games + " of " + r.Games, cx + 48, iy + 35, 11.5f, false, Theme.Dim, -1, slot - 58);
-                Hot(cx, iy, slot, 50, x.Info.Name + "\nBought at " + Analysis.Clock((int)x.BuyT) + " on average, in " + x.Games + " of " + r.Games + " games", null);
+                Hot(cx, iy, slot, 50, x.Info.Name + (x.Broker ? "\nFrom the Broker at " : "\nBought at ") + Analysis.Clock((int)x.BuyT) + " on average, in " + x.Games + " of " + r.Games + " games", null);
             }
             y += h + Theme.Gap;
             y = ItemTable(s, r.Ms, y) + 10;
