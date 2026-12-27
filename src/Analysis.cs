@@ -144,7 +144,7 @@ namespace DeadlockReport
             if (p.D >= md * 1.4 && p.D - md >= 2)
             {
                 int bad = moves ? p.Macro.Falls.Count(f => f.Macro) : 0;
-                string how = !moves ? "Back off once your escape is on cooldown." : bad * 2 >= p.D ? (bad == p.D ? "All" : bad.ToString()) + " of them came down to where or when you fought, so start there." : "Most were fair fights, so back off once your escape is on cooldown.";
+                string how = !moves || bad * 2 < p.D && (p.Macro.Falls.Count - bad) * 2 < p.D ? "Back off once your escape is on cooldown." : bad * 2 >= p.D ? (bad == p.D ? "All" : bad.ToString()) + " of them came down to where or when you fought, so start there." : "Most were fair fights, so back off once your escape is on cooldown.";
                 add(false, "deaths", 2 + Math.Min(3, (p.D - md) / Math.Max(1, md) * 1.5), "Died more than most", p.D + " deaths against a lobby midpoint of " + md.ToString("0.#") + ", costing " + Clock(dead) + " (" + Pct(dead / (double)m.Play) + (m.Brawl ? " of your playing time). " : " of the match). ") + how);
             }
             else if (p.D == 0)

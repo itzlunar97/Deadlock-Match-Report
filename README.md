@@ -288,7 +288,7 @@ A **bad death** is one that came down to where or when you fought: outnumbered, 
 
 The coach also shows up elsewhere: tips get a **Watch again** button, any macro mistake can be [your focus](#pick-a-focus), and the shared image and Discord text include the grade.
 
-It has limits. It sees positions and health, not what you could see, what your team agreed on, or whether a death was worth it. Matches of one against one have no macro grade.
+It has limits. It sees positions and health, not what you could see, what your team agreed on, or whether a death was worth it. When you lose your connection, the file has nothing for that time: the tab says how long it was, and it doesn't judge a death it can't see. Matches of one against one have no macro grade.
 
 ## Sharing to Discord
 

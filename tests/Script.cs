@@ -30,7 +30,7 @@ namespace DeadlockReport
         public const int Hero = 1, Npc = 2, Jungle = 3, Zip = 6;
         class Out { public int T, Killer, Dur; public double X, Y; }
         class Line { public int From, Type, To, Start, End; public string Name; public long Total; }
-        class Path { public double[] X, Y; public int[] Hp, Fight, Move; public readonly HashSet<int> Jumps = new HashSet<int>(); public readonly List<Out> Outs = new List<Out>(); public int End; public bool Missing; }
+        class Path { public double[] X, Y; public int[] Hp, Fight, Move; public readonly HashSet<int> Jumps = new HashSet<int>(), Cut = new HashSet<int>(); public readonly List<Out> Outs = new List<Out>(); public int End; public bool Missing; }
 
         public readonly int Mode, Side, Dur, Winner; public long Id = 1;
         /// <summary>Souls carried on average, by slot. Standard only.</summary>
@@ -39,6 +39,8 @@ namespace DeadlockReport
         public readonly Dictionary<int, long> OddTeam = new Dictionary<int, long>();
         /// <summary>True for a file without the game's own counts of shots, parries and distances.</summary>
         public bool Uncounted;
+        /// <summary>Two ways an update might change how movement is written: a dead player keeps their place and health, or there are fewer samples than seconds.</summary>
+        public bool Unblanked; public int Every = 1;
         readonly Dictionary<int, long> counts = new Dictionary<int, long>(), quits = new Dictionary<int, long>(); readonly Dictionary<int, int> heroes = new Dictionary<int, int>();
         readonly List<Line> lines = new List<Line>(); readonly List<long[]> buys = new List<long[]>(), earned = new List<long[]>();
         readonly Path[] ps; readonly List<int[]> objectives = new List<int[]>(), rounds = new List<int[]>();
@@ -73,6 +75,8 @@ namespace DeadlockReport
         public Script Where(int slot, double x, double y) { var o = ps[slot].Outs.Last(); o.X = x; o.Y = y; return this; }
         /// <summary>The player's recording stops early, as it does when someone leaves.</summary>
         public Script Leave(int slot, int t) { ps[slot].End = t; return this; }
+        /// <summary>The player's connection is gone for a stretch, both ends included. The recording has nothing for it and goes straight on.</summary>
+        public Script Cut(int slot, int from, int to) { for (int t = from; t <= to; t++) ps[slot].Cut.Add(t); return this; }
         /// <summary>The player leaves the match: the recording stops, and the file says when.</summary>
         public Script Quit(int slot, long t) { quits[slot] = t; ps[slot].End = (int)Math.Max(0, Math.Min(Dur, t)); return this; }
         /// <summary>Sets one of the game's own counts for a player, by its place in Aim.V.</summary>
@@ -141,13 +145,13 @@ namespace DeadlockReport
         /// <summary>Where a player really is, to compare with what was read back.</summary>
         public double X(int slot, int s) { return ps[slot].X[s]; }
         public double Y(int slot, int s) { return ps[slot].Y[s]; }
-        public bool Up(int slot, int s) { return ps[slot].Hp[s] > 0 && s <= ps[slot].End; }
+        public bool Up(int slot, int s) { return ps[slot].Hp[s] > 0 && s <= ps[slot].End && !ps[slot].Cut.Contains(s); }
 
         Pb Samples(int slot)
         {
             const double Edge = 11000; const int Res = 16383; var p = ps[slot]; var x = new List<int>(); var y = new List<int>(); var hp = new List<int>(); var fight = new List<int>(); var move = new List<int>();
-            Action<int, int> put = (s, how) => { x.Add((int)Math.Round((p.X[s] + Edge) / (2 * Edge) * Res)); y.Add((int)Math.Round((p.Y[s] + Edge) / (2 * Edge) * Res)); hp.Add(p.Hp[s]); fight.Add(p.Fight[s]); move.Add(how); };
-            for (int s = 0; s <= p.End; s++) { if (p.Jumps.Contains(s)) { put(s - 1, Track.Ability); put(s, Track.Ability); } put(s, p.Move[s]); }
+            Action<int, int> put = (s, how) => { x.Add((int)Math.Round((p.X[s] + Edge) / (2 * Edge) * Res)); y.Add((int)Math.Round((p.Y[s] + Edge) / (2 * Edge) * Res)); hp.Add(Unblanked && p.Hp[s] == 0 ? 100 : p.Hp[s]); fight.Add(p.Fight[s]); move.Add(how); };
+            for (int s = 0; s <= p.End; s += Every) { if (p.Cut.Contains(s)) continue; if (p.Jumps.Contains(s)) { put(s - 1, Track.Ability); put(s, Track.Ability); } put(s, p.Move[s]); }
             return new Pb().U(1, slot).F(2, -Edge).F(3, -Edge).F(4, Edge).F(5, Edge).Nums(6, x).Nums(7, y).Nums(9, hp).Nums(10, fight).Nums(11, move);
         }
 

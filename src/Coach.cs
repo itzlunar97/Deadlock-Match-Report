@@ -56,7 +56,7 @@ namespace DeadlockReport
         public static List<Note> Notes(Match m, Player p)
         {
             var r = new List<Note>(); var l = p.Macro; if (l == null || !Ready(m)) return r;
-            var rest = m.Players.Where(q => q != p).Select(q => q.Macro).ToList(); var mates = m.Team(p.Team).Where(q => q != p).Select(q => q.Macro).ToList(); int n = l.Falls.Count; bool brawl = m.Brawl;
+            var rest = m.Players.Where(q => q != p).Select(q => q.Macro).ToList(); var mates = m.Team(p.Team).Where(q => q != p).Select(q => q.Macro).ToList(); int n = l.Fell; bool brawl = m.Brawl;
             Func<string, bool, double, string, string, string, Note> add = (key, good, w, title, what, tip) => { var x = new Note { Key = key, Good = good, Weight = w, Title = title, What = what, Do = tip }; r.Add(x); return x; };
             var gone = Uneven.Gone(m, p);                                           // a player short for the rest of the match: from then on, bad numbers aren't a choice
             Func<string, string, List<Fall>> by = (a, b) => l.Falls.Where(f => (f.Why == a || f.Why == b) && (gone == null || f.T < gone.Left)).ToList();
@@ -123,7 +123,7 @@ namespace DeadlockReport
             }
 
             int bad = l.Falls.Count(f => f.Macro); double bad0 = rest.Average(q => q.Falls.Count(f => f.Macro));
-            if (n >= 1 && bad <= 1 && bad0 - bad >= (brawl ? 1.5 : 2.4))
+            if (n >= 1 && l.Unseen == 0 && bad <= 1 && bad0 - bad >= (brawl ? 1.5 : 2.4))
                 add("clean", true, 2.1, "Few careless deaths", (bad == 0 ? "None of your " + (n == 1 ? "deaths" : n + " deaths") : "Only 1 of your " + n + " deaths") + " came down to where or when you fought; the lobby averaged " + bad0.ToString("0.0") + ".", "");
             return r.OrderByDescending(x => x.Weight).ToList();
         }
@@ -140,7 +140,7 @@ namespace DeadlockReport
             foreach (int i in Enumerable.Range(0, 5).OrderBy(k => parts[k].Score))
             {
                 if (r.Count >= 2 || (r.Count == 1 && parts[i].Score >= 60)) break; if (covers[i] != "" && r.Any(x => covers[i].Split(' ').Contains(x.Key))) continue;
-                if (i == 2 && l.Falls.Count(f => f.Macro) == 0 || i == 4 && l.Falls.Count == 0) continue;
+                if (i == 2 && (l.Blind || l.Falls.Count(f => f.Macro) == 0) || i == 4 && (l.Fell == 0 || l.Gone * 2 > l.Did[MacroLine.Dead])) continue;
                 var worst = l.Falls.Where(f => f.Macro).GroupBy(f => f.Why == "stayed" ? "lost" : f.Why).OrderByDescending(g => g.Count()).FirstOrDefault();
                 string tip = i == 0 ? Try("outnumbered") : i == 1 ? "Drift toward the group as soon as a fight looks likely, not once it has started." : i == 2 ? Try(worst.Key) : i == 3 ? "After a won fight, walk to the nearest objective before you do anything else."
                     : m.Brawl ? "The wait to respawn roughly doubles three minutes into a round. " + LateTip : "Late respawns are the longest, so play the last third of a match a little safer than the first.";
@@ -160,6 +160,14 @@ namespace DeadlockReport
             return b.Score < 55 ? null : new Note { Key = "best", Good = true, Title = b.Name, What = b.Say };
         }
 
+        /// <summary>Why some deaths have no explanation: "The file doesn't show what led to 2 of your 5 deaths". Empty when they all have one.</summary>
+        public static string Unseen(MacroLine l)
+        {
+            return l.Unseen == 0 ? "" : "The file doesn't show what led to " + (l.Falls.Count > 0 ? l.Unseen + " of your " + l.Fell + " deaths" : l.Unseen == 1 ? "your death" : "your " + l.Unseen + " deaths");
+        }
+        /// <summary>How long the file doesn't show the player although they weren't dead.</summary>
+        public static string Away(MacroLine l) { return "For " + Analysis.Clock(l.Gone) + " the file doesn't show you although you weren't dead, as when somebody loses the connection or leaves."; }
+
         /// <summary>The five parts of the grade with the player's own number and the lobby's.</summary>
         public static List<PartLine> Parts(Match m, Player p)
         {
@@ -172,14 +180,15 @@ namespace DeadlockReport
                     "You had the numbers for " + more + " of your fighting time and were outnumbered for " + few + ". The lobby averaged " + more0 + " and " + few0 + "."),
                 line(1, "Kills and deaths within 50 m of you", Pct(l.NearShare), near0, "Of every kill and death in the match while you were alive, how many you were close enough to join.",
                     "You were close to " + Pct(l.NearShare) + " of the match's kills and deaths; the lobby averaged " + near0 + "."),
-                line(2, "Deaths that came down to where or when you fought", l.Falls.Count == 0 ? "no deaths" : bad + " of " + l.Falls.Count, bad0 + " of " + avg(q => q.Falls.Count).ToString("0.0"), "Deaths where you were alone, outnumbered, already hurt, or still there after the numbers had turned.",
-                    l.Falls.Count == 0 ? "You didn't die at all." : bad + " of your " + (l.Falls.Count == 1 ? "1 death" : l.Falls.Count + " deaths") + " came down to where or when you fought; the lobby averaged " + bad0 + "."),
+                line(2, "Deaths that came down to where or when you fought", l.Fell == 0 ? "no deaths" : l.Blind ? "not known" : bad + " of " + l.Falls.Count, bad0 + " of " + avg(q => q.Falls.Count).ToString("0.0"), "Deaths where you were alone, outnumbered, already hurt, or still there after the numbers had turned.",
+                    l.Fell == 0 ? "You didn't die at all." : l.Blind ? Unseen(l) + ", so this part counts as average."
+                        : bad + (l.Unseen == 0 ? " of your " + (l.Fell == 1 ? "1 death" : l.Fell + " deaths") : " of the " + l.Falls.Count + " deaths that the file shows") + " came down to where or when you fought; the lobby averaged " + bad0 + "." + (l.Unseen == 0 ? "" : " " + Unseen(l) + ".")),
                 line(3, "Time at an enemy objective while your team had more players up", l.Ahead < 15 ? "no chance" : Pct(l.UseShare), use0, l.Ahead < 15 ? "Your team hardly ever had more players up, so this part counts as average." : "Your team had more players up for " + Analysis.Clock(l.Ahead) + ". This is how much of it you spent where it counts.",
                     l.Ahead < 15 ? "Your team hardly ever had more players up." : "While your team had more players up you were at an enemy objective for " + Pct(l.UseShare) + " of the time; the lobby averaged " + use0 + "."),
-                line(4, "Time spent dead", Pct(l.DeadShare), dead0, "Waiting to respawn, as a share of the match. Nobody can make a good decision from there.",
-                    l.Falls.Count == 0 ? "You didn't miss a second." : "You spent " + Pct(l.DeadShare) + " of the match waiting to respawn; the lobby averaged " + dead0 + ".")
+                line(4, l.Away ? "Time dead or gone" : "Time spent dead", Pct(l.DeadShare), dead0, "Waiting to respawn" + (l.Away ? ", or gone" : "") + ", as a share of the match. Nobody can make a good decision from there.",
+                    l.Away ? "You were dead or gone for " + Pct(l.DeadShare) + " of the match; the lobby averaged " + dead0 + ". " + Away(l) : l.Fell == 0 ? "You didn't miss a second." : "You spent " + Pct(l.DeadShare) + " of the match waiting to respawn; the lobby averaged " + dead0 + ".")
             };
-            string[] brief = { "Fighting with more / fewer", "Kills and deaths nearby", "Bad deaths", "At objectives when ahead", "Time dead" }; for (int i = 0; i < 5; i++) { r[i].Short = brief[i]; r[i].Lower = i == 2 || i == 4; }
+            string[] brief = { "Fighting with more / fewer", "Kills and deaths nearby", "Bad deaths", "At objectives when ahead", l.Away ? "Dead or gone" : "Time dead" }; for (int i = 0; i < 5; i++) { r[i].Short = brief[i]; r[i].Lower = i == 2 || i == 4; }
             return r;
         }
 
@@ -211,14 +220,14 @@ namespace DeadlockReport
                     T = f.T, From = Math.Max(0, f.T - 15), To = f.T, F = f, X = f.X, Y = f.Y, Title = Cause(f.Why), Sub = Side(f.Us, f.Them) + (f.Us != f.UsEnd || f.Them != f.ThemEnd ? ", then " + Side(f.UsEnd, f.ThemEnd) : "") + "  ·  " + Ground.Place(f.X, f.Y, p.Team),
                     What = Why(m, f), Do = Try(f.Why), Weight = (f.Macro ? 2 : 1) + Math.Min(60, f.Wait) / 60.0 + (f.Cost != null ? .8 : 0)
                 });
-            Track t; tracks.TryGetValue(p.Slot, out t); var at = t == null ? null : Macro.AtObjective(m, t, p.Team);
+            Track t; tracks.TryGetValue(p.Slot, out t); var at = t == null ? null : Macro.AtObjective(m, t, p.Team); var wait = Macro.Waits(p, m.Dur + 1);
             foreach (var e in m.Edges.Where(z => z.Team == p.Team && (z.Got == null ? Chance(m, z) : z.Best >= 2)))
             {
                 int here = at == null ? -1 : Enumerable.Range(e.A, e.Len).Count(s => s < at.Length && at[s]), alive = t == null ? 0 : Enumerable.Range(e.A, e.Len).Count(t.Up);
                 string took = e.Got == null ? "" : Name(e.Got); var x = new Moment { T = e.A, From = e.A, To = Math.Min(e.B, m.Dur), E = e, Good = e.Got != null, Weight = e.Got != null ? 1.2 : 1.6 + e.Best * .2 };
                 x.Title = e.Got != null ? "Used an advantage" : "Advantage not used"; x.Sub = Some(e.Best, "player") + " up for " + e.Len + " s  ·  " + (e.Got != null ? "took " + took : "took nothing");
                 x.What = "From " + Analysis.Clock(e.A) + " your team had up to " + e.Best + " more players alive, for " + Some(e.Len, "second") + ", and " + (e.Got != null ? "took " + took + "." : "nothing fell.")
-                    + (here < 0 || alive == 0 ? "" : alive < e.Len / 3 ? " You were dead for most of it." : here == 0 ? " You weren't at an enemy objective during it." : " You were at an enemy objective for " + (here >= e.Len - 1 ? "all" : here.ToString()) + " of them.");
+                    + (here < 0 ? "" : alive < e.Len / 3 ? (Enumerable.Range(e.A, e.Len).Count(s => s < wait.Length && wait[s]) * 2 > e.Len ? " You were dead for " : " You weren't there for ") + (alive == 0 ? "all" : "most") + " of it." : here == 0 ? " You weren't at an enemy objective during it." : " You were at an enemy objective for " + (here >= e.Len - 1 ? "all" : here.ToString()) + " of them.");
                 x.Do = e.Got != null ? "" : "With two or more enemies down, go to the objective first. " + (m.Brawl ? "The round ends when it falls." : "It stays down; the players you kill come back.");
                 if (t != null && t.Up(e.A)) { x.X = t.X[e.A]; x.Y = t.Y[e.A]; } else if (m.Brawl) { var b = m.Bouts.FirstOrDefault(z => e.A >= z.S.A && e.A <= z.S.B); if (b != null) Ground.Spot(1 - p.Team, b.Id[1 - p.Team], out x.X, out x.Y); }
                 r.Add(x);

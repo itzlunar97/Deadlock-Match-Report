@@ -59,7 +59,7 @@ namespace DeadlockReport
 
             // a file can lack a player, end early for one, belong to another match or be damaged
             var some = Match.Load(Script.Standard().Lose(3).File()); Ok(some.Players.All(p => p.Macro == null) && some.Edges.Count == 0 && Analysis.For(some, some.Players[0]).Count > 0, "without everyone's movement there is no macro, and the rest still works");
-            var left = Script.Standard().Leave(4, 600); var lm = Match.Load(left.File()); var lt = lm.Movement(left.File())[4]; Ok(lt.Up(600) && !lt.Up(601) && !lt.Up(1500) && lm.Players[3].Macro.Did[MacroLine.Dead] == 900, "someone who left counts as gone from then on");
+            var left = Script.Standard().Leave(4, 600); var lm = Match.Load(left.File()); var lt = lm.Movement(left.File())[4]; Ok(lt.Up(600) && !lt.Up(601) && !lt.Up(1500) && lm.Players[3].Macro.Did[MacroLine.Dead] == 900 && lm.Players[3].Macro.Gone == 900, "someone who left counts as gone from then on"); LostConnection();
             var std = Match.Load(Script.Standard().File()); Ok(std.Movement(Script.Brawl().File()).Count == 0 && std.Movement(new byte[] { 1, 2, 3, 4, 5, 6 }).Count == 0 && std.Movement(Script.Standard().File().Take(900).ToArray()).Count == 0, "another match's file, or half of one, gives no movement");
             foreach (long team in new[] { -1L, 2, 16, long.MaxValue }) { var x = Script.Standard(); x.OddTeam[8] = team; var m = Match.Load(x.File()); Ok(m.Players.Count == 7 && m.Players.All(p => p.Macro != null && Analysis.For(m, p).Count > 0), "a player on team " + team + " is left out"); }
             var rnd = new Random(11); int odd = 0, fine = 0;
@@ -70,18 +70,99 @@ namespace DeadlockReport
             Ok(odd == 0 && fine > 200, "damaged movement is refused cleanly (" + odd + " unexpected errors, " + fine + " of 800 still readable)");
         }
 
+        /// <summary>
+        /// Someone loses the connection and comes back, or is slow to join. The file has nothing for that time and goes straight on, so everything after it would be too
+        /// early. It has to be back in its place, and what the file doesn't show may not be made up.
+        /// </summary>
+        static void LostConnection()
+        {
+            int[] at = { 200, 600, 1100 }; double[][] place = { new[] { -4000.0, -3000 }, new[] { -3000.0, 500 }, new[] { 6000.0, -2000 } }; double[] spawn = { 200, -9900 }, other = { -9000, -6000 };
+            Action<Script, int, int, double[], double[]> walk = (x, from, to, a, b) => { for (int t = from; t <= to; t++) { double f = (t - from) / (double)Math.Max(1, to - from); x.Stand(2, t, t, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f); } };
+            // slot 2 dies at three places, alone against two or, without duo, against one
+            Func<int, int, int, bool, Script> make = (from, to, deaths, duo) =>
+            {
+                // from the spawn to where the next death will be. Whoever loses the connection on the way is somewhere else afterwards
+                var x = new Script(1, 4, 1500, 0) { Id = 7700 }; int start = 0; double[] a = place[0];
+                foreach (int i in deaths == 1 ? new[] { 1 } : new[] { 0, 1, 2 })
+                {
+                    double[] p = place[i], mid = { (a[0] + p[0]) / 2, (a[1] + p[1]) / 2 }; int stop = at[i] - 60; if (from > start && from < stop) { walk(x, start, from - 1, a, mid); walk(x, to + 1, stop, other, p); } else walk(x, start, stop, a, p);
+                    x.Stand(2, stop, at[i], p[0], p[1]).Stand(2, at[i] - 10, at[i], p[0], p[1], Script.Hero); for (int e = 5; e < (duo ? 7 : 6); e++) x.Stand(e, at[i] - 10, at[i] + 5, p[0] + 100 * (e - 4), p[1], Script.Hero); x.Die(2, at[i], 5, 12 + 10 * i); start = at[i] + 16 + 10 * i; a = spawn;
+                }
+                // a flight of six seconds, and a second 70 m away: neither is a teleport or a gap
+                for (int t = 400; t < 406; t++) x.Stand(2, t, t, x.X(2, t), x.Y(2, t), 0, 100, Track.Ability); return x.Stand(2, 480, 480, x.X(2, 480) + 2800, x.Y(2, 480)).Jump(2, 90, 100, 450, 780, 800, 900).Cut(2, from, to);
+            };
+            Func<Script, int> wrong = x => { var file = x.File(); var k = Match.Load(file).Movement(file)[2]; return Enumerable.Range(0, x.Dur + 1).Count(t => k.Up(t) != x.Up(2, t) || k.Up(t) && (Math.Abs(k.X[t] - x.X(2, t)) > 3 || Math.Abs(k.Y[t] - x.Y(2, t)) > 3)); };
+            Func<Script, string> told = x => { var m = Match.Load(x.File()); return Everything(Saves(102, m), m, m.Players[1]); }; Func<Script, MacroLine> line = x => Match.Load(x.File()).Players[1].Macro; string[] made = { "You didn't die", "No deaths", "\nno deaths", "You didn't miss a second", "None of your", "haven't died" };
+            Func<Script, int> clash = x => { string first = ""; var m = Match.Load(x.File()); int c = Clashes(q => q.Report(Saves(102, m), m, m.Players[1], z => { }, Canvas.MacroTab, z => { }), ref first); if (c > 0) Console.WriteLine(first); return c; };
+            foreach (var c in new[] { new[] { -9, -9, 0 }, new[] { 300, 340, 41 }, new[] { 0, 60, 61 }, new[] { 300, 307, 8 } })
+            {
+                var x = make(c[0], c[1], 3, true); var l = line(x); bool away = c[2] >= 10; string n = c[2] == 0 ? "the whole time: " : c[0] == 0 ? "slow to join: " : "gone for " + c[2] + " s: ", all = told(x);
+                Ok(wrong(x) == 0, n + "everything is at its own time, " + wrong(x) + " seconds are not"); Ok(l.Falls.Count == 3 && l.Unseen == 0 && !l.Blind && l.Fell == 3 && l.Gone == c[2] && l.Did[MacroLine.Dead] == 66 + c[2] && l.Falls.All(f => f.Why == "away"), n + "three deaths, and " + l.Gone + " s without the player");
+                Ok(all.Contains("You were dead or gone for ") == away && all.Contains("For " + Analysis.Clock(c[2]) + " the file doesn't show you although you weren't dead") == away && all.Split(new[] { "\nDead or gone\n" }, StringSplitOptions.None).Length == (away ? 4 : 1) && !all.Contains("doesn't show what led") && clash(x) == 0, n + "and the pages say how long"); Ok(all.Contains("3 of your 3 deaths came down to"), n + "with every death in the numbers");
+            }
+            // one of three deaths came while the connection was gone, then the only one
+            var one = make(590, 640, 3, true); var ol = line(one); string said = told(one); Ok(wrong(one) == 0 && ol.Falls.Count == 2 && ol.Unseen == 1 && ol.Fell == 3 && !ol.Blind && ol.Gone == 25, "a death the file doesn't show: " + ol.Falls.Count + " of " + ol.Fell + ", " + ol.Gone + " s");
+            Ok(said.Contains("2 of the 2 deaths that the file shows came down to where or when you fought") && said.Contains("The file doesn't show what led to 1 of your 3 deaths.") && said.Contains("1 of your 3 deaths, so it isn't here.") && said.Contains("every death that the file shows.") && said.Contains("2 of your 3 deaths happened with no teammate"), "is left open"); Ok(!made.Any(said.Contains) && clash(one) == 0, "and nothing is made of it");
+            var only = make(590, 640, 1, false); foreach (int e in new[] { 3, 7, 8 }) only.Stand(e, 880, 890, 2000 + 60 * e, 3000, Script.Hero); only.Die(3, 890, 7, 10); var om = Match.Load(only.File()); var me = om.Players[1]; string none = told(only);
+            Ok(me.Macro.Falls.Count == 0 && me.Macro.Unseen == 1 && me.Macro.Blind && me.Macro.Parts[2] == 50, "the only death isn't in the file, so that part counts as average: " + me.Macro.Parts[2]); Ok(Math.Abs(om.Players.Where(p => p != me).Average(p => p.Macro.Parts[2]) - 50) < .001 && om.Players[2].Macro.Parts[2] < 45 && om.Players.Count(p => p.Macro.Blind) == 1, "and the average is that of the others");
+            Ok(none.Contains("not known") && none.Contains("The file doesn't show what led to your death, so this part counts as average.") && none.Contains("The file doesn't show what led to your death, and your team never had two players more") && none.Contains("No missed chances."), "and that's what the pages say"); Ok(!made.Any(none.Contains) && clash(only) == 0, "instead of praise for not dying: " + made.FirstOrDefault(none.Contains));
+            Func<Match, int> dashes = m => Words(c => c.Report(Saves(105, m), m, m.Players[4], q => { }, Canvas.MacroTab, q => { })).Count(t => t == "\u2013"); var whole = make(-9, -9, 1, false); foreach (int e in new[] { 3, 7, 8 }) whole.Stand(e, 880, 890, 2000 + 60 * e, 3000, Script.Hero); whole.Die(3, 890, 7, 10); Ok(dashes(om) == dashes(Match.Load(whole.File())) + 1, "the table of everyone leaves it open");
+            Func<Script, Script, string> both = (x, z) => { x.Id = 7701; var m = Match.Load(x.File()); z.Id = 7700; var s = Saves(102, m, Match.Load(z.File())); var hits = new List<Hit>(); return string.Join("\n", Enumerable.Range(0, Canvas.HomeNames.Length).SelectMany(p => { var w = Words(c => c.Overview(s, new OverviewState { Page = p }, () => { }, q => { }), hits); return w.Concat(hits.Where(h => h.Tip != null).Select(h => h.Tip)); }).ToArray()); }; Func<Script, string> home = x => both(x, x);
+            string dead = "\nTime dead\n", off = "\nDead or gone\n"; Script always = make(-9, -9, 3, true), away41 = make(300, 340, 3, true); foreach (string h in new[] { both(always, away41), both(away41, always) }) Ok(h.Contains(off) && h.Contains("Staying on the map\nTime dead or gone: "), "the home page calls it dead or gone if they were gone in one of the matches"); Ok(!home(always).Contains(off) && home(always).Contains(dead) && home(always).Contains("Staying on the map\nTime spent dead: "), "and only then");
+            Ok(home(only).Contains("The files of these matches don't show what led to your deaths.") && !home(only).Contains("You haven't died in these matches."), "and the home page"); Ok(home(one).Contains(": 4 of the 4 deaths that the files show") && home(make(-9, -9, 3, true)).Contains(": 6 of your 6 deaths"), "which counts the deaths it knows about");
+            // health at zero for three seconds, up again, and then the death itself
+            var dip = make(-9, -9, 3, true).Stand(2, 1092, 1094, place[2][0], place[2][1], Script.Hero, 0); Ok(wrong(dip) == 0 && line(dip).Falls.Count == 3, "a blow that only just didn't kill isn't the death: " + wrong(dip) + " seconds are wrong");
+            // up again long before the list says, as when a round ends. The death still fixes the clock, or the dash at 1001 would be taken for the teleport at 450.
+            // The same in a file that doesn't say where people died: then the times do, and no blank before the time of a death is taken for it
+            foreach (bool bare in new[] { false, true })
+            {
+                var early = new Script(1, 4, 1500, 0) { Id = 7702 }; early.Stand(2, 0, 200, place[0][0], place[0][1]).Stand(2, 130, 151, place[0][0] + 1600, place[0][1]).Stand(2, 140, 151, place[0][0] + 1600, place[0][1], 0, bare ? 0 : 100).Die(2, 200, 5, 12); if (bare) early.Where(2, 0, 0); walk(early, 216, 600, spawn, place[1]); early.Die(2, 600, 5, 22).Stand(2, 611, 622, place[1][0], place[1][1]); if (bare) early.Where(2, 0, 0);
+                walk(early, 626, 998, spawn, new[] { 4800.0, -2000 }); early.Stand(2, 999, 999, 4800, -2000).Stand(2, 1000, 1000, 4800, -2000, 0, 100, Track.Ability).Stand(2, 1001, 1001, 6000, -2000, 0, 100, Track.Ability).Stand(2, 1002, 1100, 6000, -2000).Die(2, 1100, 5, 32).Jump(2, 450); if (bare) early.Where(2, 0, 0);
+                Ok(wrong(early) == 0 && line(early).Falls.Count == 3 && Match.Load(early.File()).Players[1].Deaths.All(d => Track.Apart(d.X, d.Y, early.X(2, d.T), early.Y(2, d.T)) < .5), "a wait that was cut short" + (bare ? ", without places: " : ": ") + wrong(early) + " seconds are wrong");
+            }
+            // two deaths at the same place, the first of them while the connection was gone. The second isn't taken for it, whether it came long after or right away
+            var last = place[2]; place[2] = place[1]; at[2] = 1000; var same = make(590, 640, 3, true); place[2] = last; at[2] = 1100; Ok(wrong(same) == 0 && line(same).Unseen == 1, "another death at the same place: " + wrong(same) + " seconds are wrong");
+            var soon = new Script(1, 4, 1500, 0) { Id = 7703 }; soon.Stand(2, 0, 200, place[0][0], place[0][1]).Die(2, 200, 5, 12); walk(soon, 216, 499, spawn, other); soon.Stand(2, 500, 600, place[1][0], place[1][1]).Die(2, 600, 5, 22).Stand(2, 641, 650, place[1][0], place[1][1]).Die(2, 650, 5, 40).Jump(2, 450).Cut(2, 500, 640); Ok(wrong(soon) == 0 && line(soon).Unseen == 1, "and one right after coming back: " + wrong(soon) + " seconds are wrong");
+            // a recording with many teleports is long enough although the player left. It must not be stretched to the end
+            var gone = new Script(1, 4, 1500, 0) { Id = 7704 }; gone.Stand(2, 1300, 1400, -3000, 500).Stand(5, 1390, 1410, -2900, 500, Script.Hero).Die(2, 1400, 5, 12).Stand(2, 1420, 1459, 4000, -3000).Jump(2, Enumerable.Range(0, 30).Select(k => 100 + 20 * k).ToArray()).Leave(2, 1460); Ok(wrong(gone) == 0, "someone who left stays gone: " + wrong(gone) + " seconds are wrong");
+            // an objective that falls while a player is dead is on them, one that falls while they are gone isn't
+            var lost = make(700, 760, 3, true).Fell(610, 1, 0).Fell(730, 3, 0).Fell(1110, 4, 0); var ll = line(lost); Ok(ll.Lost == 3 && ll.LostDead == 2 && wrong(lost) == 0, "objectives that fell while the player was dead: " + ll.LostDead + " of " + ll.Lost);
+            // the same for a chance the team let go
+            Func<Script, int, string> chance = (x, slot) => { var file = x.File(); var m = Match.Load(file); return string.Join(" / ", Coach.Moments(m, m.Players[slot - 1], m.Movement(file)).Where(q => q.E != null).Select(q => q.What)); }; Func<int, int, Script> open = (from, to) => make(from, to, 3, true).Die(6, 688, 1, 80).Die(7, 690, 1, 80).Die(8, 692, 1, 80);
+            foreach (bool all in new[] { false, true }) foreach (bool died in new[] { false, true })
+            {
+                string why = died ? chance(open(-9, -9).Die(3, all ? 687 : 700, 5, all ? 95 : 60), 3) : chance(open(all ? 685 : 700, all ? 775 : 760), 2); Ok(why.Contains((died ? "You were dead for " : "You weren't there for ") + (all ? "all" : "most") + " of it.") && !why.Contains(died ? "You weren't" : "You were "), "a chance missed by someone who was " + (died ? "dead" : "gone") + " for " + (all ? "all" : "most") + " of it: " + why);
+            }
+        }
+
+        /// <summary>What the coach may say about a player when the file doesn't show all of their deaths, one thing at a time.</summary>
+        static void NotShown(int mode)
+        {
+            string n = mode == 1 ? "Standard: " : "Street Brawl: "; Func<Action<Match, MacroLine>, Match> with = change => { var x = Level(mode); change(x, x.Players[0].Macro); return x; }; Func<Match, string, Note> note = (x, key) => Coach.Notes(x, x.Players[0]).Concat(Coach.Plan(x, x.Players[0])).FirstOrDefault(z => z.Key == key);
+            foreach (int hidden in new[] { 0, 1 })
+            {
+                var alone = with((x, l) => { l.Falls.Add(Lost(90, "away", 1, 2)); l.Falls.Add(Lost(290, "away", 1, 3)); l.Unseen = hidden; }); Ok(note(alone, "alone").What.StartsWith(hidden == 0 ? "Both of your deaths happened" : "2 of your 3 deaths happened"), n + "all deaths count, " + hidden + " of them unseen: " + note(alone, "alone").What);
+                var clean = with((x, l) => { l.Falls.Add(Lost(90, "even")); l.Falls.Add(Lost(190, "even")); l.Unseen = hidden; foreach (var o in x.Players.Skip(1)) for (int i = 0; i < 4; i++) o.Macro.Falls.Add(Lost(50 + 100 * i, "outnumbered", 2, 3)); }); Ok(note(clean, "clean") != null == (hidden == 0), n + "praise for careful deaths only when all are known, " + hidden + " unseen");
+                var weak = with((x, l) => { l.Falls.Add(Lost(90, "hurt")); l.Unseen = hidden; l.Parts = new double[] { 90, 90, 10, 90, 90 }; }); Ok(note(weak, "part-2") != null == (hidden == 0), n + "a next step about deaths only when most are known, " + hidden + " unseen");
+                var few = with((x, l) => { l.Unseen = hidden; l.Did[MacroLine.Dead] = 100; l.Parts = new double[] { 90, 90, 90, 90, 10 }; }); Ok(note(few, "part-4") != null == (hidden == 1), n + "a next step about respawns only for someone who died, " + hidden + " times"); few.Players[0].Macro.Gone = 60; Ok(note(few, "part-4") == null, n + "and not for someone who was mostly gone");
+                few.Players[0].Macro.Gone = 0; Ok(Coach.Parts(few, few.Players[0])[4].Say.StartsWith(hidden == 0 ? "You didn't miss a second." : "You spent 17% of the match waiting to respawn;"), n + "time dead, " + hidden + " deaths unseen");
+            }
+            // "most were fair fights" needs most of them to be known
+            foreach (int fair in new[] { 1, 3 }) { var x = with((y, l) => { l.Falls.Add(Lost(90, "hurt")); for (int i = 0; i < fair; i++) l.Falls.Add(Lost(190 + 60 * i, "even")); l.Unseen = 4 - fair; }); var p = x.Players[0]; p.D = 5; foreach (var o in x.Players.Skip(1)) o.D = 1; var tip = Analysis.For(x, p).First(z => z.Key == "deaths"); Ok(tip.Detail.Contains("Most were fair fights") == (fair == 3) && tip.Detail.EndsWith("ack off once your escape is on cooldown."), n + fair + " fair fights of five deaths: " + tip.Detail); }
+        }
+
         /// <summary>Real matches: every kill and death is in the table of fights, and every second is spent on one thing.</summary>
         static void AddsUp(IEnumerable<Match> ms)
         {
             foreach (var m in ms.Where(q => q.Players.All(p => p.Macro != null)))
             {
-                Func<int, bool> on = t => !m.Brawl || m.Bouts.Any(b => t >= b.S.A && t <= b.S.B); int lost = 0; bool kills = true, falls = true, time = true;
+                Func<int, bool> on = t => !m.Brawl || m.Bouts.Any(b => t >= b.S.A && t <= b.S.B); int lost = 0, unseen = 0; bool kills = true, falls = true, time = true;
                 foreach (var p in m.Players)
                 {
-                    var l = p.Macro; lost += p.Deaths.Count(d => on(d.T)) - l.Died.Sum(); kills &= l.Kills.Sum() == m.Players.Where(q => q.Team != p.Team).SelectMany(q => q.Deaths).Count(d => d.Killer == p.Slot && on(d.T)); time &= l.Did.Sum() == l.Play;
+                    var l = p.Macro; lost += p.Deaths.Count(d => on(d.T)) - l.Died.Sum(); unseen += p.Deaths.Count(d => on(d.T) && l.Falls.All(f => f.T != d.T)); falls &= l.Fell == p.Deaths.Count; kills &= l.Kills.Sum() == m.Players.Where(q => q.Team != p.Team).SelectMany(q => q.Deaths).Count(d => d.Killer == p.Slot && on(d.T)); time &= l.Did.Sum() == l.Play;
                     falls &= Enumerable.Range(0, 3).All(i => l.Died[i] <= l.Began[i] && l.Died[i] == l.Falls.Count(f => on(f.T) && (f.Us > f.Them ? 0 : f.Us == f.Them ? 1 : 2) == i));
                 }
-                string n = m.ModeName + " of " + m.Start.ToString("d MMM HH:mm") + ": "; Ok(kills, n + "every kill is in a fight"); Ok(falls && lost >= 0 && lost <= 1, n + "the table and the list of deaths agree, " + lost + " without a recorded place"); Ok(time, n + "every second is spent on one thing");
+                string n = m.ModeName + " of " + m.Start.ToString("d MMM HH:mm") + ": "; Ok(kills, n + "every kill is in a fight"); Ok(falls && lost == unseen, n + "the table and the list of deaths agree, " + lost + " that the file doesn't show"); Ok(time, n + "every second is spent on one thing");
             }
         }
 
@@ -142,7 +223,7 @@ namespace DeadlockReport
                 if (mode == 1) { when("unspent", false, (x, l) => l.Unspent = 4000); var y = Level(1); Ok(!Patterns.Counts("late", y) && Patterns.Counts("late", Level(4)), "late deaths belong to Street Brawl"); }
                 else when("late", false, (x, l) => { foreach (int t in new[] { 260, 460 }) { l.Falls.Add(Lost(t, "even")); l.Falls.Last().Into = 200; l.Falls.Last().Full = 55; } x.Players[3].Macro.Falls.Add(Lost(90, "even")); x.Players[3].Macro.Falls[0].Into = 40; x.Players[3].Macro.Falls[0].Full = 28; });
                 if (mode == 4) when("firstdown", false, (x, l) => { foreach (int t in new[] { 60, 460 }) { l.Falls.Add(Lost(t, "even")); l.Falls.Last().First = true; } });
-                var worst = Level(mode); worst.Players[0].Macro.Parts = new double[] { 20, 80, 50, 30, 50 }; plan = Coach.Plan(worst, worst.Players[0]); Same(plan.Select(q => q.Key), "part-0 part-3", n + "the weakest parts come first"); Ok(plan[0].Title.StartsWith("Below average: "), n + "and are called that"); Ok(Coach.Praise(worst, worst.Players[0]).Title == Macro.PartNames[1], n + "the best part is the one to keep");
+                var worst = Level(mode); worst.Players[0].Macro.Parts = new double[] { 20, 80, 50, 30, 50 }; plan = Coach.Plan(worst, worst.Players[0]); Same(plan.Select(q => q.Key), "part-0 part-3", n + "the weakest parts come first"); Ok(plan[0].Title.StartsWith("Below average: "), n + "and are called that"); Ok(Coach.Praise(worst, worst.Players[0]).Title == Macro.PartNames[1], n + "the best part is the one to keep"); NotShown(mode);
             }
             Ok(Analysis.Grade(59.5) == "A" && Analysis.Grade(59.4) == "B" && Analysis.Grade(47.5) == "B" && Analysis.Grade(71.6) == "S" && Analysis.GradeWord(59.5) == Analysis.GradeWord(60), "the letter always fits the number that is shown");
         }

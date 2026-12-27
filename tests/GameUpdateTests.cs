@@ -15,7 +15,7 @@ namespace DeadlockReport
     static partial class Tests
     {
         const string Rocket = "upgrade_new_year_rocket", Quiet = "upgrade_quiet_thing"; static readonly string[] rocketeer = { "ability_rocketeer_launch", "citadel_ability_rocketeer_boost", "ability_rocketeer_shield", "ability_rocketeer_meteor" };
-        static void GameUpdates() { try { CodeNumbers(); NewItems(); NewParts(); NewHero(); NewAbility(); GameNames(); NewObjectives(); TooMany(); MissingParts(); CalledOff(); NewMap(); } finally { Forget(); } }
+        static void GameUpdates() { try { CodeNumbers(); NewItems(); NewParts(); NewHero(); NewAbility(); GameNames(); NewObjectives(); TooMany(); MissingParts(); CalledOff(); NewMap(); NewRecording(); } finally { Forget(); } }
         static IDictionary Kept(string what) { return (IDictionary)typeof(Fresh).GetField(what, BindingFlags.NonPublic | BindingFlags.Static).GetValue(null); }
         /// <summary>As if the app had just been started.</summary>
         static void Forget() { foreach (string f in new[] { "items", "abilities", "heroes" }) Kept(f).Clear(); Kit.Forget(); }
@@ -266,6 +266,24 @@ namespace DeadlockReport
                 move((x, y) => new[] { x, y }); at[1, 1, 0] += 3 * far; at[1, 8, 1] -= 3 * far; var alone = Match.Load(files[0]); Ok(!alone.Moved && alone.Players.All(p => p.Macro != null), "troopers took two of them");
             }
             finally { move((x, y) => new[] { x, y }); }
+        }
+
+        /// <summary>
+        /// An update that changed how movement is written. The list of deaths says when somebody was down, and a recording that doesn't agree with it can't be used.
+        /// </summary>
+        static void NewRecording()
+        {
+            foreach (var make in new Func<Script>[] { () => Script.Standard().Kits(), () => Script.Brawl().Kits() })
+            {
+                var std = New(make()); string n = std.ModeName + ": "; Ok(std.Players.All(p => p.Macro != null), n + "movement as it is");
+                foreach (string how in new[] { "the dead keep their health", "a sample every other second", "nobody has any health" })
+                {
+                    var x = make(); if (how[0] == 'a') x.Every = 2; else if (how[0] == 't') x.Unblanked = true; else for (int slot = 1; slot <= 8; slot++) x.Stand(slot, 0, x.Dur, 0, 0, 0, 0); var m = New(x); string all = Everything(Saves(101, m), m, m.Players[0]), what = n + how + ", ";
+                    Ok(m.Players.All(p => p.Macro == null && p.Score > 0) && !m.Moved && m.Bouts.Count == 0, what + "so there is no macro"); Ok(all.Contains("This match file doesn't say enough about where everyone was and what they did") && !all.Contains("Macro grade") && all.Contains("Damage / min"), what + "and the rest is there");
+                }
+                // one player's recording that makes no sense doesn't cost everyone theirs
+                var y = make(); y.Stand(3, 1, y.Dur, 0, 0, 0, 0); var one = New(y); Ok(one.Players.All(p => p.Macro != null) && one.Players[2].Macro.Away, n + "a player who is never there");
+            }
         }
 
         /// <summary>A match that ended before anyone fought, for example because somebody never got in. It isn't a win, a good game or anything else.</summary>
