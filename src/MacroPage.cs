@@ -43,7 +43,12 @@ namespace DeadlockReport
 
         float MacroPage(SteamData s, Match m, Player p, float y, Action<Player> pick, Action redraw)
         {
-            if (p.Macro == null) { Card(y, 92); Header(Pad, y, W - 2 * Pad, "Macro"); Text(Macro.Teams(m) ? "This match file has no record of where everyone was, so there is nothing to coach from." : "Macro is about playing around your team, so there is nothing to coach in a match without teammates.", Pad + 16, y + 62, 13.5f, false, Theme.Dim, -1, W - 2 * Pad - 32); return y + 92; }
+            if (p.Macro == null)
+            {
+                string why = m.Moved ? "In this match the objectives fell in other places than this version of the app knows, so an update must have changed the map. The coach would be wrong about where you were, so it says nothing. A newer version of the app may know the new map: More > Check for updates."
+                    : Macro.Teams(m) ? "This match file doesn't say enough about where everyone was and what they did, so there is nothing to coach from." : "Macro is about playing around your team, so there is nothing to coach in a match without teammates.";
+                float w = W - 2 * Pad - 32, h = 74 + WrapH(why, w, 13.5f); Card(y, h); Header(Pad, y, W - 2 * Pad, "Macro"); Wrapped(why, Pad + 16, y + 53, w, 13.5f, Theme.Dim); return y + h;
+            }
             var tracks = s.Movement(m); if (!m.Players.All(q => tracks.ContainsKey(q.Slot))) tracks = new Dictionary<int, Track>();
             var all = Highlights.With(Coach.Moments(m, p, tracks), m, p); var v = Replay.For(m, p); if (v.Pick >= all.Count) v.Pick = -1;
             if (v.Ask >= 0) { int k = all.FindIndex(q => q.T == v.Ask && (q.Top != null) == v.AskTop); if (k < 0) k = all.FindIndex(q => q.T == v.Ask); v.Ask = -1; if (k >= 0) { v.Open(all, k); if (v.Part > 0 && PartOf(m, all[k].T) != v.Part) v.Part = 0; } }
@@ -288,7 +293,7 @@ namespace DeadlockReport
         /// <summary>Objectives: bright ones stand, dark ones have fallen. at: the second shown, or -1 for the whole match.</summary>
         void Posts(Match m, int team, Lens l, int at, Bout only)
         {
-            var seen = new HashSet<int>(); var list = m.Brawl ? m.Bouts.Where(b => only == null || b == only).SelectMany(b => new[] { new Objective { Team = 0, Id = b.Id[0] }, new Objective { Team = 1, Id = b.Id[1] } }) : m.Objectives.Where(o => o.Team <= 1 && o.Team >= 0 && o.T != 1 && o.Id != 9);
+            var seen = new HashSet<int>(); var list = m.Brawl ? m.Bouts.Where(b => only == null || b == only).SelectMany(b => new[] { new Objective { Team = 0, Id = b.Id[0] }, new Objective { Team = 1, Id = b.Id[1] } }) : m.Objectives.Where(o => o.Team <= 1 && o.Team >= 0 && o.T != 1 && o.Id != 9 && Ground.Knows(o.Id));
             var st = g.Save(); g.SetClip(l.R, CombineMode.Intersect);
             foreach (var o in list)
             {

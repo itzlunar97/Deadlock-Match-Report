@@ -9,9 +9,9 @@ namespace DeadlockReport
     {
         public ItemBuy Buy; public ItemInfo Info; public bool Brawl; public Player By;
         public string How { get { return Items.Got(By, Buy); } }                            // how and when it came into the build
-        public int From, Held;                                  // when the item (or the part it grew from) was bought, seconds of play it was held
+        public int Held;                                        // seconds of play since it was bought
         public List<ItemInfo> Grew = new List<ItemInfo>();      // parts it was upgraded from, oldest first
-        public long Dmg, Heal, Prevent, Regen, Lethal;
+        public long Dmg, Heal, Prevent, Regen, Lethal, Own;     // what they all did, and the item's own share of the output
         public double[] Curve = new double[0];                  // output in each sample window
         public double Usual, UsualT; public int UsualN;         // per minute and buy time of the same item in other saved games
         public double Before = -1, After = -1;                  // your damage against the lobby, window before and after buying
@@ -22,7 +22,8 @@ namespace DeadlockReport
         public int Verdict; public string Tag = "";
         public readonly List<string> Pros = new List<string>(), Cons = new List<string>();
         public long Output { get { return Dmg + Heal + Prevent + Regen; } }
-        public double PerMin { get { return Output / Math.Max(1.0, Held / 60.0); } }
+        /// <summary>For comparing it with the same item elsewhere. Without the parts, because a cheap one that was bought early would make any item look weak.</summary>
+        public double PerMin { get { return Own / Math.Max(1.0, Held / 60.0); } }
         public bool Free { get { return Buy.Free; } }
         public double PerK { get { int paid = Items.Paid(Buy); return paid <= 0 ? 0 : Output * 1000.0 / paid; } }
         public bool Measured { get { return Output > 0 || UsualN > 0; } }
@@ -51,6 +52,7 @@ namespace DeadlockReport
     {
         public List<ItemLine> Items = new List<ItemLine>();
         public double[] Souls = new double[3], Lobby = new double[3];   // weapon, vitality, spirit
+        public int Unpriced; public bool LobbyUnpriced;                 // items in the build that are too new for the app to know what they cost, and whether others have any
         public double[] Dealt = new double[3], Taken = new double[3];   // bullets, spirit, melee and other
         public long BlockBullet, BlockSpirit, ItemDmg, ItemHeal, LostToSales, CutTotal, BlockedTotal;
         public int Sold;
@@ -90,6 +92,24 @@ namespace DeadlockReport
             var from = p.Items.FirstOrDefault(o => o.Broker && o.Sold > 0 && Math.Abs(o.Sold - b.T) <= 1); return from == null ? "Free" + at : "Came from " + Assets.Item(from.Id) + at;
         }
 
+        /// <summary>True when the app can't say what the final build lacks: it knows too little about something in it, or the file says of nobody what they bought.</summary>
+        public static bool Unsure(Match m, Player p) { return HasNew(p) || m.Players.All(q => q.Items.Count == 0); }
+        /// <summary>True when the final build has something in it that isn't in the app's list yet.</summary>
+        public static bool HasNew(Player p) { return p.Items.Any(b => { var x = b.Sold == 0 ? Assets.Info(b.Id) : null; return x != null && x.New; }); }
+
+        /// <summary>Whether an item goes into another one, directly or by way of others in between.</summary>
+        static bool Within(ItemInfo whole, string part, int depth = 0) { return whole.Parts.Contains(part) || depth < 4 && whole.Parts.Any(c => { var x = Assets.ByClass(c); return x != null && Within(x, part, depth + 1); }); }
+        /// <summary>
+        /// The item that went into a purchase: it was "sold" in the same second. Whoever has the souls for two steps can take them at once, and then it's a part of a part.
+        /// Nobody knows what a new item is made from. But the file marks what went into another item, so it's the one that nothing else bought in that second could have used.
+        /// </summary>
+        static ItemBuy Part(List<ItemBuy> buys, HashSet<ItemBuy> used, ItemBuy whole)
+        {
+            var gone = buys.Where(x => x != whole && x.Sold > 0 && Math.Abs(x.Sold - whole.T) <= 1 && !used.Contains(x)).ToList(); if (gone.Count == 0) return null;
+            Func<ItemBuy, ItemInfo> info = x => Assets.Info(x.Id); var into = info(whole); var direct = gone.FirstOrDefault(x => into.Parts.Contains(info(x).Class)) ?? gone.FirstOrDefault(x => x.Used && Within(into, info(x).Class)); if (direct != null) return direct;
+            return gone.FirstOrDefault(x => x.Used && x.Sold == whole.T && (into.New || info(x).New) && !buys.Any(o => o != x && o != whole && o.T == x.Sold && (!into.New || info(o).New || Within(info(o), info(x).Class))));
+        }
+
         /// <summary>Final items (not sold), each with the parts it was upgraded from and what all of them did.</summary>
         static List<ItemLine> Lines(Match m, Player p)
         {
@@ -98,21 +118,20 @@ namespace DeadlockReport
             var r = new List<ItemLine>();
             foreach (var b in buys.Where(i => i.Sold == 0))
             {
-                var l = new ItemLine { Buy = b, Info = Assets.Info(b.Id), From = b.T, Brawl = m.Brawl, By = p };
-                // walk back through parts that were "sold" the moment this item was bought: that is an upgrade
-                var cur = l.Info; int at = b.T;
+                var l = new ItemLine { Buy = b, Info = Assets.Info(b.Id), Brawl = m.Brawl, By = p };
+                // walk back through what it was made from
+                var cur = b;
                 for (int depth = 0; depth < 4; depth++)
                 {
-                    var part = buys.FirstOrDefault(x => !used.Contains(x) && x.Sold > 0 && Math.Abs(x.Sold - at) <= 1 && cur.Parts.Contains(Assets.Info(x.Id).Class));
-                    if (part == null) break;
-                    used.Add(part); cur = Assets.Info(part.Id); at = part.T;
-                    l.Grew.Insert(0, cur); l.From = part.T;
+                    cur = Part(buys, used, cur); if (cur == null) break;
+                    used.Add(cur); l.Grew.Insert(0, Assets.Info(cur.Id));
                 }
-                l.Held = m.Played(l.From, p.Left > 0 ? Math.Min(p.Left, m.Dur) : m.Dur);
+                l.Held = m.Played(b.T, p.Left > 0 ? Math.Min(p.Left, m.Dur) : m.Dur);
                 int ns = m.Samples.Count;
                 l.Curve = new double[ns];
                 foreach (var x in l.Grew.Concat(new[] { l.Info }))
                 {
+                    long parts = l.Output;
                     l.Dmg += p.Got(Mx.Damage, x.Class); l.Heal += p.Got(Mx.Healing, x.Class);
                     l.Prevent += p.Got(Mx.HealPrevented, x.Class); l.Regen += p.Got(Mx.Regen, x.Class);
                     l.Lethal += p.Got(Mx.Lethal, x.Class);
@@ -122,6 +141,7 @@ namespace DeadlockReport
                         if (!p.Ser[t].TryGetValue(x.Class, out a)) continue;
                         for (int k = 0; k < ns && k < a.Length; k++) l.Curve[k] += a[k] - (k > 0 ? a[k - 1] : 0);
                     }
+                    l.Own = l.Output - parts;           // the item itself comes last
                 }
                 r.Add(l);
             }
@@ -209,10 +229,11 @@ namespace DeadlockReport
                     default: return "Items and abilities";
                 }
             }
-            var it = Assets.ByClass(source);
-            return it != null ? it.Name : "Hero abilities";
+            return ItemName(source) ?? "Hero abilities";
         }
-        static string SourceName(string source) { var it = Assets.ByClass(source); return it != null ? it.Name : "an ability"; }
+        static string SourceName(string source) { return ItemName(source) ?? "an ability"; }
+        /// <summary>The name of an item by its code name, also when nobody has it in this match, or null for something else.</summary>
+        static string ItemName(string source) { var it = Assets.ByClass(source); return it != null ? it.Name : source.StartsWith("upgrade_", StringComparison.Ordinal) ? Fresh.Words(source) : null; }
         static string Names(IEnumerable<string> l) { var a = l.ToList(); return a.Count <= 1 ? string.Join("", a.ToArray()) : string.Join(", ", a.Take(a.Count - 1).ToArray()) + " or " + a[a.Count - 1]; }
         static string And(IEnumerable<string> l) { var a = l.ToList(); return a.Count <= 1 ? string.Join("", a.ToArray()) : string.Join(", ", a.Take(a.Count - 1).ToArray()) + " and " + a[a.Count - 1]; }
         /// <summary>Shop items whose names are in the list and that exist in the current data.</summary>
@@ -231,7 +252,7 @@ namespace DeadlockReport
             Func<Player, string> who = q => s.NameOf(q) ?? Assets.Hero(q.Hero);
 
             // where the souls went, against everyone else in the lobby
-            foreach (var l in r.Items) if (l.Info.SlotIndex >= 0) r.Souls[l.Info.SlotIndex] += Paid(l.Buy);
+            foreach (var l in r.Items) if (l.Info.SlotIndex >= 0) r.Souls[l.Info.SlotIndex] += Paid(l.Buy); r.Unpriced = r.Items.Count(l => l.Info.New && !l.Free); r.LobbyUnpriced = others.Any(HasNew);
             foreach (var q in others)
             {
                 var sl = new double[3];
@@ -275,7 +296,7 @@ namespace DeadlockReport
             // sold items that were not upgrades lose half their cost; free ones that made way for others lost nothing
             foreach (var b in p.Items.Where(i => i.Sold > 0 && Paid(i) > 0))
             {
-                var x = Assets.Info(b.Id);
+                var x = Assets.Info(b.Id); if (b.Used) continue;
                 bool upgraded = r.Items.Any(l => l.Grew.Contains(x)) || p.Items.Any(o => o != b && Math.Abs(o.T - b.Sold) <= 1 && Assets.Info(o.Id) != null && Assets.Info(o.Id).Parts.Contains(x.Class));
                 if (upgraded) continue;
                 r.Sold++; r.LostToSales += x.Cost / 2;
@@ -298,7 +319,7 @@ namespace DeadlockReport
             }
             r.Foes = r.Foes.OrderByDescending(f => f.From.Sum() + f.To.Sum()).ToList();
             r.BlockedTotal = r.Foes.Sum(f => f.Blocked); r.CutTotal = r.Foes.Sum(f => f.Cut);
-            Counters(r, p, dealt, taken);
+            Counters(r, m, p, dealt, taken);
 
             var topHealer = foes.OrderByDescending(q => q.Cur(St.Healing)).FirstOrDefault();
             long foeHeal = topHealer == null ? 0 : topHealer.Cur(St.Healing);
@@ -408,8 +429,8 @@ namespace DeadlockReport
                 if (mine.TryGetValue(x.Id, out my)) { l.RecW = my.Count(z => z.Won == true); l.RecL = my.Count(z => z.Won == false); }
             }
 
-            // the build as a whole
-            double souls = r.Souls.Sum();
+            // the build as a whole. What it lacks can only be said when every item in it is known
+            double souls = r.Unpriced > 0 ? 0 : r.Souls.Sum(); bool sure = !Unsure(m, p);
             if (souls > 0 && dealt > 0)
             {
                 double w = r.Souls[0] / souls, sp = r.Souls[2] / souls;
@@ -421,14 +442,14 @@ namespace DeadlockReport
             if (taken > 0)
             {
                 bool br = r.Items.Any(l => l.Info.Gives("Bullet Resist")), sr = r.Items.Any(l => l.Info.Gives("Spirit Resist"));
-                if (tookSpirit >= .5 && !sr) r.Cons.Add(Pct(tookSpirit) + " of the damage you took from heroes was spirit, and you had no spirit resist item." + Suggest(" ", "Spirit Resilience", "Witchmail", "Spellbreaker"));
+                if (tookSpirit >= .5 && !sr && sure) r.Cons.Add(Pct(tookSpirit) + " of the damage you took from heroes was spirit, and you had no spirit resist item." + Suggest(" ", "Spirit Resilience", "Witchmail", "Spellbreaker"));
                 else if (tookSpirit >= .5 && r.BlockSpirit > 0) r.Pros.Add("Spirit resist blocked " + N(r.BlockSpirit) + " damage; spirit was " + Pct(tookSpirit) + " of what hit you.");
-                if (tookBullet >= .5 && !br) r.Cons.Add(Pct(tookBullet) + " of the damage you took from heroes was bullets, and you had no bullet resist item." + Suggest(" ", "Bullet Resilience", "Plated Armor", "Battle Vest"));
+                if (tookBullet >= .5 && !br && sure) r.Cons.Add(Pct(tookBullet) + " of the damage you took from heroes was bullets, and you had no bullet resist item." + Suggest(" ", "Bullet Resilience", "Plated Armor", "Battle Vest"));
                 else if (tookBullet >= .5 && r.BlockBullet > 0) r.Pros.Add("Bullet resist blocked " + N(r.BlockBullet) + " damage; bullets were " + Pct(tookBullet) + " of what hit you.");
             }
-            bool anti = r.Items.Any(l => l.Info.AntiHeal);
+            bool anti = r.Items.Any(l => l.Info.AntiHeal || l.Info.New && l.Prevent > 0);
             long stopped = r.Items.Sum(l => l.Prevent);
-            if (topHealer != null && foeHeal > 4000 && foeHeal > medHeal * 2 && !anti)
+            if (topHealer != null && foeHeal > 4000 && foeHeal > medHeal * 2 && !anti && sure)
                 r.Cons.Add(who(topHealer) + " healed " + N(foeHeal) + " and you had no healing reduction item." + Suggest(" ", "Healbane", "Toxic Bullets", "Spirit Burn"));
             else if (anti && stopped >= 500) r.Pros.Add("Your healing cuts stopped " + N(stopped) + " enemy healing.");
             if (dealt > 0 && r.ItemDmg / dealt >= .15) r.Pros.Add("Item effects dealt " + Pct(r.ItemDmg / dealt) + " of your hero damage (" + N(r.ItemDmg) + ").");
@@ -447,11 +468,11 @@ namespace DeadlockReport
         }
 
         /// <summary>What the enemies' resist and healing cuts did to the build, and the items that answer them.</summary>
-        static void Counters(BuildReport r, Player p, double dealt, double taken)
+        static void Counters(BuildReport r, Match m, Player p, double dealt, double taken)
         {
             Func<string, long> kind = k => { long v; return r.BlockedKinds.TryGetValue(k, out v) ? v : 0; };
             Func<string, Foe> most = k => r.Foes.OrderByDescending(f => { long v; return f.Blocks.TryGetValue(k, out v) ? v : 0; }).FirstOrDefault();
-            bool shredS = r.Items.Any(l => l.Info.Shreds("Spirit Resist")), shredB = r.Items.Any(l => l.Info.Shreds("Bullet Resist"));
+            bool shredS = r.Items.Any(l => l.Info.Shreds("Spirit Resist")), shredB = r.Items.Any(l => l.Info.Shreds("Bullet Resist")), sure = !Unsure(m, p);
             for (int k = 0; k < 2; k++)
             {
                 string name = k == 0 ? "Bullet resist" : "Spirit resist", dmg = k == 0 ? "bullet" : "spirit";
@@ -461,7 +482,7 @@ namespace DeadlockReport
                 string line = "Enemy " + name.ToLowerInvariant() + " blocked " + N(b) + " of your " + dmg + " damage (" + Pct(share) + ")" + (f != null ? ", most of it " + f.Name + "'s" : "") + ".";
                 bool has = k == 0 ? shredB : shredS;
                 if (has) r.CounterPros.Add(line + " Your resist shred cut into it.");
-                else r.CounterCons.Add(line + (k == 0 ? Suggest(" ", "Bullet Resist Shredder") : Suggest(" ", "Mystic Vulnerability", "Spirit Shredder", "Escalating Exposure")));
+                else r.CounterCons.Add(line + (!sure ? "" : k == 0 ? Suggest(" ", "Bullet Resist Shredder") : Suggest(" ", "Mystic Vulnerability", "Spirit Shredder", "Escalating Exposure")));
             }
             long other = kind("Barriers") + kind("Damage reduction") + kind("Immunity");
             if (other >= 1500) r.CounterCons.Add("Enemy barriers, damage reduction and immunity soaked " + N(other) + " of your damage.");
@@ -485,7 +506,7 @@ namespace DeadlockReport
                     string kindName = g == 0 ? "bullets" : g == 1 ? "spirit" : "melee";
                     string line = top.Name + " did " + Pct(top.From.Sum() / taken) + " of the damage you took (" + N(top.From.Sum()) + ", mostly " + kindName + ")" + (top.KilledMe > 0 ? " and killed you " + (top.KilledMe == 1 ? "once" : top.KilledMe + " times") : "") + ".";
                     bool covered = g == 0 ? r.Items.Any(l => l.Info.Gives("Bullet Resist")) : g == 1 ? r.Items.Any(l => l.Info.Gives("Spirit Resist")) : r.Items.Any(l => l.Info.Gives("Melee Resist"));
-                    if (top.KilledMe >= 2 && !covered) r.CounterCons.Add(line + (g == 0 ? Suggest(" ", "Bullet Resilience", "Plated Armor") : g == 1 ? Suggest(" ", "Spirit Resilience", "Witchmail") : Suggest(" ", "Rebuttal", "Point Blank")));
+                    if (top.KilledMe >= 2 && !covered && sure) r.CounterCons.Add(line + (g == 0 ? Suggest(" ", "Bullet Resilience", "Plated Armor") : g == 1 ? Suggest(" ", "Spirit Resilience", "Witchmail") : Suggest(" ", "Rebuttal", "Point Blank")));
                     else if (top.KilledMe >= 2) r.CounterCons.Add(line);
                 }
                 var mark = r.Foes.OrderByDescending(f => f.To.Sum()).FirstOrDefault();
@@ -493,6 +514,9 @@ namespace DeadlockReport
                     r.CounterPros.Add("You focused " + mark.Name + ": " + Pct(mark.To.Sum() / dealt) + " of your hero damage" + (mark.IKilled > 0 ? " and " + (mark.IKilled == 1 ? "one kill" : mark.IKilled + " kills") : "") + ".");
             }
         }
+
+        /// <summary>What the page says about an item that isn't in the list.</summary>
+        public const string TooNew = "This item is newer than this version of the app, so its price, stats and picture are missing here. An update of the app adds them.";
 
         static double Median(IEnumerable<double> v)
         {
@@ -504,11 +528,11 @@ namespace DeadlockReport
         /// <summary>Hover text for an item card: the shop description and every stat.</summary>
         public static string Tip(ItemLine l)
         {
-            var x = l.Info; var t = new List<string> { x.Name + "  ·  " + (x.SlotIndex >= 0 ? SlotNames[x.SlotIndex] : "Item") + ", tier " + x.Tier + (Paid(l.Buy) == 0 ? "" : ", " + N(x.Cost) + " souls") };
+            var x = l.Info; var t = new List<string> { x.New ? x.Name + "\n" + TooNew : x.Name + "  ·  " + (x.SlotIndex >= 0 ? SlotNames[x.SlotIndex] : "Item") + ", tier " + x.Tier + (Paid(l.Buy) == 0 ? "" : ", " + N(x.Cost) + " souls") };
             if (x.Desc.Length > 0) t.Add(x.Desc);
             if (x.Stats.Count > 0) t.Add(string.Join("\n", x.Stats.Select(z => z.Say(l.Brawl)).ToArray()));
             if (l.UsualN > 0) t.Add("Measured: " + N(l.PerMin) + " a minute while held, against " + N(l.Usual) + " for the same item in " + l.UsualN + " other builds in your saved matches.");
-            else if (l.Output > 0) t.Add("Measured: " + N(l.PerMin) + " a minute while held. Not enough other builds with this item to compare yet.");
+            else if (l.Own > 0) t.Add("Measured: " + N(l.PerMin) + " a minute while held. Not enough other builds with this item to compare yet.");
             else t.Add("This item's effect isn't recorded on its own, so it's judged by how the match went.");
             if (l.Others.Count > 0) t.Add("Also built here by " + And(l.Others.Select(o => o.Key + " (" + N(o.Value) + " a minute)")) + ".");
             if (l.Buy.Broker) t.Add("The Broker's items cost nothing, and each has a random downside. The match file doesn't say which.");

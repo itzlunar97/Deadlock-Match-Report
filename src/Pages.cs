@@ -110,7 +110,7 @@ namespace DeadlockReport
             {
                 float x = X(k.T); Color c = k.For ? Theme.Win : Theme.Loss;
                 VLine(x, py0 + 24, ry - 7, Theme.Line); Tri(x - 6, ry, 12, k.For, c);
-                Hot(x - 8, ry - 14, 16, 28, Analysis.Clock(k.T) + "  " + (k.For ? "Your team took " : "Your team lost ") + (k.Name.StartsWith("Patron") || k.Name == "Mid boss" ? "the " : "a ").Replace("a Base", "Base") + k.Name, null);
+                Hot(x - 8, ry - 14, 16, 28, Analysis.Clock(k.T) + "  " + (k.For ? "Your team took " : "Your team lost ") + Coach.Name(k.Name), null);
             }
             ry += row;
             Text(who, Pad + 16, ry, 12.5f, true, Theme.Soft, -1, 78); HLine(x0, x1, ry, Theme.Line);

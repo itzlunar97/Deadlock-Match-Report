@@ -97,12 +97,15 @@ namespace DeadlockReport
         /// <summary>What one source of a player did to another, growing evenly between two moments. From 0 is the game itself, and to 0 everything that isn't a hero.</summary>
         public Script Did(int from, int type, string name, int to, long total, int start = 0, int end = 0) { lines.Add(new Line { From = from, Type = type, Name = name, To = to, Total = total, Start = start, End = end == 0 ? Dur : end }); return this; }
         /// <summary>An ability unlocked (level 0) or upgraded.</summary>
-        public Script Point(int slot, int t, int part, int level) { return Buy(slot, t, Assets.Four(HeroOf(slot))[part].Id, 0, level); }
+        public Script Point(int slot, int t, int part, int level) { return Learn(slot, t, Assets.Four(HeroOf(slot))[part].Id, level); }
+        /// <summary>The same by its number. Abilities are in one list with the items, but where an item has its mark they have nothing, or a number as long as their own.</summary>
+        public Script Learn(int slot, int t, int id, int level = 0) { return Buy(slot, t, id, 0, level, mark: level == 0 ? 0 : id & 0xFFFFFF | 1 << 24); }
         /// <summary>
         /// A purchase, with the ability it was put into if there is one. The game marks items like an unlocked ability. Its other mark says how they came: 1 bought, 3 bought
         /// and enhanced, 385 from the Broker, 257 out of another item. Its lists are in the order things were bought; first is for an item whose time was overwritten later.
+        /// An item that is gone was either sold or used for another one.
         /// </summary>
-        public Script Buy(int slot, int t, int id, int into = 0, int level = 0, int sold = 0, int mark = 1, int first = -1) { buys.Add(new long[] { slot, t, (uint)id, sold, (uint)into, 1 << (16 + level) | 5, mark, first < 0 ? t : first }); return this; }
+        public Script Buy(int slot, int t, int id, int into = 0, int level = 0, int sold = 0, int mark = 1, int first = -1, bool used = false) { buys.Add(new long[] { slot, t, (uint)id, sold, (uint)into, 1 << (16 + level) | 5, mark, first < 0 ? t : first, used ? 1 : 0 }); return this; }
         /// <summary>Souls from one of the game's sources, evenly over the match. Standard only, and on top of what everyone gets from the first four.</summary>
         public Script Earn(int slot, int source, long souls) { earned.Add(new[] { slot, source, souls }); return this; }
 
@@ -131,6 +134,8 @@ namespace DeadlockReport
         /// <summary>The player's movement isn't in the file at all.</summary>
         public Script Lose(int slot) { ps[slot].Missing = true; return this; }
         public Script Fell(int t, int id, int team) { objectives.Add(new[] { t, id, team }); return this; }
+        /// <summary>The same with somebody there who takes it, which is how it usually goes.</summary>
+        public Script Take(int slot, int t, int id, int team) { double x, y; Ground.Spot(team, id, out x, out y); return Stand(slot, t - 6, t, x + 100, y + 100, Npc).Fell(t, id, team); }
         public Script Round(int dur, int winner) { rounds.Add(new[] { dur, winner }); return this; }
 
         /// <summary>Where a player really is, to compare with what was read back.</summary>
@@ -157,7 +162,7 @@ namespace DeadlockReport
                 long side; if (!OddTeam.TryGetValue(slot, out side)) side = Team(slot);
                 var q1 = new Pb().U(1, 100 + slot).U(2, slot).U(6, side).U(8, k).U(9, p.Outs.Count).U(10, 2 + slot % 3).U(11, net).U(12, HeroOf(slot)).U(13, 40 + slot).U(17, 1); long quit; if (quits.TryGetValue(slot, out quit)) q1.U(23, quit);
                 foreach (var o in p.Outs.OrderBy(z => z.T)) q1.Sub(3, new Pb().U(1, o.T).F(2, 4).U(9, o.Killer).Sub(10, new Pb().F(1, o.X).F(2, o.Y)).U(12, o.Dur));
-                foreach (var b in buys.Where(z => z[0] == slot).OrderBy(z => z[7])) q1.Sub(4, new Pb().U(1, b[1]).U(2, b[2]).U(3, b[6]).U(4, b[3]).U(6, b[4]).U(7, b[5]));
+                foreach (var b in buys.Where(z => z[0] == slot).OrderBy(z => z[7])) q1.Sub(4, new Pb().U(1, b[1]).U(2, b[2]).U(3, b[6]).U(4, b[3]).U(5, b[8]).U(6, b[4]).U(7, b[5]));
                 foreach (int t in times)
                 {
                     var s = new Pb().U(1, t).U(St.Net, net * (long)t / Dur).U(St.Creeps, t / 20).U(St.Camps, t / 90).U(St.Damage, Hits(slot, t) * Side).U(St.Boss, t * 3).U(St.Healing, t * 2).U(St.Taken, t * 20).U(St.Hit, t).U(St.Miss, t).U(St.HeroHit, t / 2).U(St.Crit, t / 9);
@@ -167,6 +172,7 @@ namespace DeadlockReport
                 }
                 i.Sub(4, q1);
             }
+            if (objectives.Count == 0) Fell(0, 0, 0).Fell(0, 0, 1);                  // every match has some, at least the two Patrons
             foreach (var o in objectives) i.Sub(11, new Pb().U(2, o[0]).U(9, o[1]).U(10, o[2]));
             var all = new Pb().F(2, 1).U(3, 16383).U(4, 16383); for (int slot = 1; slot <= 2 * Side; slot++) if (!ps[slot].Missing) all.Sub(5, Samples(slot)); i.Sub(12, all);
             // every kind of number has a list of its sources, and the tables say which of them they are about
@@ -234,12 +240,12 @@ namespace DeadlockReport
             return s;
         }
 
-        /// <summary>A short match with any number of players: slot 1 dies twice to the first enemy and once takes someone along.</summary>
+        /// <summary>A short match with any number of players: slot 1 dies twice to the first enemy and once takes someone along. In Street Brawl the last enemy is there when an objective falls.</summary>
         public static Script Small(int mode, int side)
         {
             var s = new Script(mode, side, 700, 1) { Id = 7100 + 10 * mode + side }; int foe = side + 1;
             foreach (int t in new[] { 100, 300, 500 }) s.Stand(1, t, t + 10, 0, 300, Hero).Stand(foe, t, t + 10, 200, 300, Hero).Die(1, t + 10, foe, 30); s.Die(foe, 512, 1, 40);
-            s.Fell(690, 3, 0).Fell(0, 0, 0).Fell(0, 0, 1); if (mode == 4) s.Round(200, 1).Round(180, 1).Round(180, 1).Fell(200, 1, 0).Fell(450, 3, 0); return s;
+            s.Fell(0, 0, 0).Fell(0, 0, 1); if (mode == 4) s.Round(200, 1).Round(180, 1).Round(180, 1).Take(2 * side, 200, 3, 0).Take(2 * side, 450, 4, 0).Take(2 * side, 690, 8, 0); else s.Fell(690, 3, 0); return s;
         }
 
         /// <summary>Four rounds of Street Brawl, one lane each. The first team wins 3 to 1 and needs the Walker in the last.</summary>
@@ -253,9 +259,9 @@ namespace DeadlockReport
             foreach (int p in new[] { 1, 2, 3 }) s.Stand(p, 101, 120, -7100 + 40 * p, 1000, Npc); s.Fell(120, 1, 1).Fell(123, 1, 0);
             // round 2: slot 1 falls first, comes back while a teammate is still out, falls again, and is out when the round ends
             s.Die(1, 200, 5, 15); s.Die(2, 205, 5, 40); back(2, 1); s.Stand(1, 220, 228, 300, 500, Hero); foreach (int p in new[] { 5, 6 }) s.Stand(p, 220, 228, 40 * p, 800, Hero); foreach (int p in new[] { 3, 4 }) s.Stand(p, 216, 232, 100 * p, -3500);
-            s.Die(1, 228, 5, 20); back(1, 1); s.Stand(1, 256, 262, 40, -900, Hero).Stand(5, 256, 262, 200, 0, Hero); s.Die(1, 262, 5, 20); back(1, 1); s.Fell(270, 3, 0).Fell(273, 3, 1);
-            // rounds 3 and 4 go to the first team without another death on its side
-            s.Die(6, 350, 2, 25); back(6, 2); s.Fell(400, 4, 1).Fell(403, 4, 0); s.Die(7, 480, 3, 25); back(7, 3); s.Fell(540, 5, 1);
+            s.Die(1, 228, 5, 20); back(1, 1); s.Stand(1, 256, 262, 40, -900, Hero).Stand(5, 256, 262, 200, 0, Hero); s.Die(1, 262, 5, 20); back(1, 1); s.Take(8, 270, 3, 0).Fell(273, 3, 1);
+            // rounds 3 and 4 go to the first team without another death on its side. In the last nobody is near the Walker when it falls
+            s.Die(6, 350, 2, 25); back(6, 2); s.Take(4, 400, 4, 1).Fell(403, 4, 0); s.Die(7, 480, 3, 25); back(7, 3); s.Fell(540, 5, 1);
             return s.Round(100, 0).Round(100, 1).Round(80, 0).Round(90, 0);
         }
     }

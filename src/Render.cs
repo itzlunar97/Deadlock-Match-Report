@@ -231,7 +231,7 @@ namespace DeadlockReport
             bool? won = m.Won(p.Team); Color c = won == null ? Theme.Dim : won.Value ? Theme.Win : Theme.Loss, hue = Theme.Look.Tint && won != null ? c : Assets.Hue(p.Hero);
             Card(y, H); Wash(card, hue, Theme.Dark ? 46 : 34); float bw = 160, right = W - Pad - 34; Rays(card, right - bw / 2, y + H * .55f, 330, Theme.Mix(Assets.Hue(p.Hero), hue, .35), Theme.Dark ? 58 : 46);
             Bust(p.Hero, won == true ? 'w' : won == false ? 'l' : 'c', right, y + H, H + 14);
-            float tx = Pad + 28; string head = won == null ? (m.Outcome == 2 ? "Draw" : "No result") : won.Value ? "Victory" : "Defeat";
+            float tx = Pad + 28; string head = won == null ? (m.Empty ? "Called off" : m.Outcome == 2 ? "Draw" : "No result") : won.Value ? "Victory" : "Defeat";
             Text(m.ModeName + "  ·  " + m.Start.ToString("ddd d MMM yyyy, HH:mm") + "  ·  " + Analysis.Clock(m.Dur) + (Program.Demo ? "" : "  ·  Match " + m.Id), tx, y + 34, 13.5f, false, Theme.Soft, -1, 620);
             Text(head, tx - 2, y + 78, 52, true, won == null ? Theme.Ink : c); float hx = tx + Width(head, 52, true) + 18;
             if (m.Rounds.Count > 0) Text(m.RoundWins(p.Team) + "–" + m.RoundWins(1 - p.Team), hx, y + 81, 34, false, Theme.Ink);
@@ -302,7 +302,7 @@ namespace DeadlockReport
         {
             const float H = 226, GW = 270; Func<int, Action> to = t => go == null ? (Action)null : () => go(t);
             y = LeftStrip(s, m, y, go == null ? (Action)null : () => go(0)); y = FocusStrip(s, m, p, y); y = BestStrip(s, m, p, y);
-            Dial(Pad, y, GW, H, p == me ? "Your grade" : (s.NameOf(p) ?? Assets.Hero(p.Hero)) + "'s grade", 1 + m.Players.Count(o => o.Score > p.Score), m.Players.Count, p.Score, "impact", Analysis.GradeWord(p.Score), "How the grade works\nS from 72, A from 60, B from 48, C from 38, D below.\n" + Analysis.ScoreHelp(m));
+            Dial(Pad, y, GW, H, p == me ? "Your grade" : (s.NameOf(p) ?? Assets.Hero(p.Hero)) + "'s grade", 1 + m.Players.Count(o => o.Score > p.Score), m.Players.Count, p.Score, "impact", m.Empty ? "Not judged" : Analysis.GradeWord(p.Score), "How the grade works\nS from 72, A from 60, B from 48, C from 38, D below.\n" + Analysis.ScoreHelp(m));
 
             // stat tiles
             var st = Stats(m, p);
@@ -487,6 +487,7 @@ namespace DeadlockReport
         /// <summary>more: opens the full list. watch: opens a moment of the match on the Macro tab.</summary>
         float TipCards(Match m, Player p, float y, int take, Action more, Action<int> watch = null)
         {
+            if (m.Empty) { Card(y, 70); Text("No tips here: the match was over before anyone could do anything.", Pad + 16, y + 35, 13.5f, false, Theme.Dim); return y + 70; }
             var all = Analysis.For(m, p);
             float half = (W - 2 * Pad - Theme.Gap) / 2, x2 = Pad + half + Theme.Gap;
             var good = all.Where(i => i.Good).ToList(); var bad = all.Where(i => !i.Good).ToList();
@@ -531,7 +532,7 @@ namespace DeadlockReport
         float Chart(Match m, Player p, float y)
         {
             var lane = m.Team(1 - p.Team).Where(q => q.Lane == p.Lane).ToList();
-            bool souls = m.Mode == 1 && lane.Count > 0;
+            bool souls = m.Mode == 1 && p.Lane > 0 && lane.Count > 0;
             var vs = souls ? lane : m.Players.Where(q => q != p).ToList();
             int field = souls ? St.Net : St.Damage;
             string title = souls ? "Souls over time" : "Hero damage over time", a = Assets.Hero(p.Hero), b = souls ? "Lane opponents (avg)" : "Rest of lobby (avg)";
@@ -688,13 +689,13 @@ namespace DeadlockReport
             Header(Pad, y, W - 2 * Pad, "How your build played", r.Matrix ? "Measured from the match's damage and healing records" : null);
             float cy = y + 52;
             Text("Souls in your final build", lx, cy + 8, 12.5f, true, Theme.Ink);
-            int free = r.Items.Count(l => l.Free); Text(Analysis.N(r.Souls.Sum()) + (free == 0 ? "" : "  +  " + free + " free"), lx + lw, cy + 8, 12.5f, false, Theme.Dim, 1);
+            int free = r.Items.Count(l => l.Free); Text(Analysis.N(r.Souls.Sum()) + (free == 0 ? "" : "  +  " + free + " free") + (r.Unpriced == 0 ? "" : "  +  " + r.Unpriced + " new"), lx + lw, cy + 8, 12.5f, false, Theme.Dim, 1);
             cy += 22;
             Text("You", lx, cy + 7, 11.5f, false, Theme.Dim); Split(lx + 48, cy, lw - 48, 14, r.Souls, SlotColors);
-            Hot(lx, cy - 4, lw, 22, string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.N(r.Souls[i]) + " souls").ToArray()) + (free == 0 ? "" : "\nItems you got for free, such as the Broker's, aren't in these numbers."), null);
+            Hot(lx, cy - 4, lw, 22, string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.N(r.Souls[i]) + " souls").ToArray()) + (free == 0 ? "" : "\nItems you got for free, such as the Broker's, aren't in these numbers.") + (r.Unpriced == 0 ? "" : "\n" + (r.Unpriced == 1 ? "One item isn't" : r.Unpriced + " items aren't") + " in them either: too new for this version of the app to know the price."), null);
             cy += 22;
             Text("Lobby", lx, cy + 4, 11.5f, false, Theme.Dim); Split(lx + 48, cy, lw - 48, 8, r.Lobby, SlotColors);
-            Hot(lx, cy - 4, lw, 16, "Average split of everyone else's final build in this match:\n" + string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.Pct(r.Lobby[i] / Math.Max(1e-9, r.Lobby.Sum()))).ToArray()), null);
+            Hot(lx, cy - 4, lw, 16, "Average split of everyone else's final build in this match:\n" + string.Join("\n", Items.SlotNames.Select((n, i) => n + ": " + Analysis.Pct(r.Lobby[i] / Math.Max(1e-9, r.Lobby.Sum()))).ToArray()) + (r.LobbyUnpriced ? "\nItems that are too new for this version of the app aren't in it." : ""), null);
             cy += 8 + 20;
             cy = Legend(lx + 48, cy, Items.SlotNames, r.Souls, SlotColors) + 14;
             if (r.Matrix)
@@ -833,8 +834,8 @@ namespace DeadlockReport
             return h + 8;
         }
 
-        /// <summary>What a free item does, for its card. The Broker's come with an update and are gone with the next, so nobody knows them by heart.</summary>
-        string What(ItemLine l, float w) { return l.Free && l.Info.Desc.Length > 0 ? Lines(l.Info.Desc, w, 12.5f, 56) : ""; }
+        /// <summary>What a free item does, for its card. The Broker's come with an update and are gone with the next, so nobody knows them by heart. For a new item: why there is nothing to say.</summary>
+        string What(ItemLine l, float w) { return l.Info.New ? Items.TooNew : l.Free && l.Info.Desc.Length > 0 ? Lines(l.Info.Desc, w, 12.5f, 56) : ""; }
         float WhatH(ItemLine l, float w) { string s = What(l, w); return s == "" ? 0 : WrapH(s, w, 12.5f) + 10; }
 
         void ItemCard(ItemLine l, Match m, float x, float y, float w, float h)
@@ -844,11 +845,11 @@ namespace DeadlockReport
             if (si >= 0) Box(x + 13, y + 13, 50, 50, Math.Min(R * .8f, 13), Theme.Mix(Theme.Card, SlotColors[si], .55));
             Icon(Assets.ItemIcon(it.Id), x + 16, y + 16, 44, it.Name);
             Color tc = l.Verdict > 0 ? Theme.Win : l.Verdict < 0 ? Theme.Loss : l.Measured ? Theme.Accent : Theme.Dim;
-            string tag = l.Tag.Length > 0 ? l.Tag : "Stats";
+            string tag = l.Tag.Length > 0 ? l.Tag : it.New ? "New" : "Stats";
             float pw = Width(tag, 11, true) + 16;
             Text(it.Name, x + 72, y + 30, 15, true, Theme.Ink, -1, w - 72 - pw - 28);
             Pill(tag, x + w - 16, y + 30, tc, 11, 1);
-            string sub = (si >= 0 ? Items.SlotNames[si] : "Item") + "  ·  tier " + it.Tier + (Items.Paid(l.Buy) == 0 ? "" : "  ·  " + Analysis.N(it.Cost) + " souls") + "  ·  " + (l.Free || l.Buy.Back ? char.ToLowerInvariant(l.How[0]) + l.How.Substring(1) : "bought " + Analysis.Clock(l.Buy.T)) + (it.Active ? "  ·  active" : "");
+            string sub = (it.New ? "New item" : (si >= 0 ? Items.SlotNames[si] : "Item") + "  ·  tier " + it.Tier) + (Items.Paid(l.Buy) == 0 ? "" : "  ·  " + Analysis.N(it.Cost) + " souls") + "  ·  " + (l.Free || l.Buy.Back ? char.ToLowerInvariant(l.How[0]) + l.How.Substring(1) : "bought " + Analysis.Clock(l.Buy.T)) + (it.Active ? "  ·  active" : "");
             Text(sub, x + 72, y + 52, Fit(sub, 12, false, w - 88), false, Theme.Dim, -1, w - 88);
             Hot(x, y, w, 70, Items.Tip(l), null);
 
@@ -995,8 +996,8 @@ namespace DeadlockReport
         public static string ModeKey(Match m) { return m.Brawl ? "brawl" : m.Mode == 1 ? "standard" : "other"; }
         public static string ModeLabel(string k) { return k == "brawl" ? "Street Brawl" : k == "standard" ? "Standard" : k == "other" ? "Other modes" : "All modes"; }
 
-        /// <summary>Every match you played, newest first.</summary>
-        static List<Match> Played(SteamData s) { return s.Matches.Values.Where(m => s.Me(m) != null).OrderByDescending(m => m.Start).ToList(); }
+        /// <summary>Every match you played, newest first. One that was called off before it began isn't a match.</summary>
+        static List<Match> Played(SteamData s) { return s.Matches.Values.Where(m => s.Me(m) != null && !m.Empty).OrderByDescending(m => m.Start).ToList(); }
         /// <summary>Your matches in the page's mode. With every, also those that don't count because someone left them.</summary>
         static List<Match> InMode(SteamData s, OverviewState st, bool every = false)
         {

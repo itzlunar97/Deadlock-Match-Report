@@ -103,9 +103,10 @@ namespace DeadlockReport
         /// <summary>A made-up match in which one kind of number is v: 0 totals, 1 moments and lengths, 2 the times of the numbers over the match, 3 those numbers.</summary>
         static byte[] Edge(int mode, long v, int part, int id)
         {
-            Func<int, long, long> at = (k, usual) => part == k ? v : usual; var i = new Pb().U(1, 600).U(3, 0).U(5, 1767225600 + id * 3600).U(6, id).U(9, mode).U(10, 1);
+            int who = 0; Func<int, long, long> at = (k, usual) => part == k && !(who == 12 && k % 3 == 0) ? v : usual; var i = new Pb().U(1, 600).U(3, 0).U(5, 1767225600 + id * 3600).U(6, id).U(9, mode).U(10, 1);
             for (int s = 1; s <= 12; s++)
             {
+                who = s;                                            // the last one is ordinary: a match where nobody has any kills or damage at all isn't read
                 var p = new Pb().U(1, 100 + s).U(2, s).U(6, s <= 6 ? 0 : 1).U(8, at(0, 3)).U(9, at(0, 2)).U(10, at(0, 4)).U(11, at(0, 9000)).U(12, s).U(13, at(0, 20)).U(14, at(0, 1)).U(17, 1);
                 p.Sub(3, new Pb().U(1, at(1, 200)).F(2, part != 1 ? 4 : v < 0 ? double.NaN : double.PositiveInfinity).U(9, s <= 6 ? 7 : 1).Sub(10, new Pb().F(1, 500).F(2, 500)).U(12, at(1, 20))).Sub(4, new Pb().U(1, at(1, 100)).U(2, 1).U(4, at(1, 0)));
                 // an item from the Broker, and one that slot 7 took from slot 1
@@ -114,7 +115,7 @@ namespace DeadlockReport
                 foreach (int t in new[] { 180, 360, 600 }) { var n = new Pb().U(1, at(2, t)); foreach (int f in new[] { 2, 11, 17, 18, 19, 21, 23, 25, 28, 32, 33, 36, 37, 45, 46 }) n.U(f, at(3, t * f)); p.Sub(5, n.Sub(40, new Pb().U(1, 1).U(4, at(3, 50)).U(5, at(3, 5))).Sub(40, new Pb().U(1, at(3, 14)).U(4, at(3, 50)))); }
                 i.Sub(4, p);
             }
-            i.Sub(11, new Pb().U(2, at(1, 300)).U(9, 1)).Sub(19, new Pb().U(3, at(1, 300))); if (mode == 4) i.Sub(33, new Pb().U(1, at(1, 200)));
+            who = 0; i.Sub(11, new Pb().U(2, at(1, 300)).U(9, 1)).Sub(19, new Pb().U(3, at(1, 300))); if (mode == 4) i.Sub(33, new Pb().U(1, at(1, 200)));
             // everybody's second ability in every kind of number there is; read as unsigned, so -1 is the largest one
             var kinds = new List<int> { Mx.Damage }; var list = new Pb().Str(2, "Bullet"); var dm = new Pb().Nums(2, part == 2 ? new[] { int.MinValue, -1, int.MaxValue } : new[] { 180, 360, 600 });
             for (int s = 1; s <= 12; s++)

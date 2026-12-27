@@ -226,7 +226,7 @@ namespace DeadlockReport
         }
         string Describe(Match m)
         {
-            var p = me(m); if (p == null) return "Match without you, " + m.Start.ToString("d MMM"); var w = m.Won(p.Team); var gone = m.Leavers;
+            var p = me(m); if (p == null) return "Match without you, " + m.Start.ToString("d MMM"); var w = m.Won(p.Team); var gone = m.Leavers; if (m.Empty) return Assets.Hero(p.Hero) + ", called off before it began, " + m.Start.ToString("d MMM HH:mm");
             return Assets.Hero(p.Hero) + ", " + (w == null ? "no result" : w.Value ? "won" : "lost") + ", " + p.K + " / " + p.D + " / " + p.A + ", grade " + Analysis.Grade(p.Score) + ", " + m.Start.ToString("d MMM HH:mm") + (gone.Count == 0 ? "" : gone[0] == p ? ". You left early" : ". " + (gone.Count > 1 ? gone.Count + " players" : Assets.Hero(gone[0].Hero)) + " left early");
         }
         protected override void Moved() { base.Moved(); if (IsHandleCreated && hot >= 0) Hover(At(PointToClient(MousePosition))); }
@@ -275,7 +275,7 @@ namespace DeadlockReport
             else
             {
                 float x = ix + ic + Ui.S(11), right = box.Right - Ui.S(10), mid = y + l.H / 2f; float gw = 0;
-                if (p != null)
+                if (p != null && !m.Empty)
                 {
                     string gr = Analysis.Grade(p.Score); var r = new RectangleF(right - Ui.S(26), mid - Ui.S(13), Ui.S(26), Ui.S(26)); Color gc = Canvas.GradeColor(p.Score);
                     Ui.Fill(g, r, Ui.S(Math.Min(8, Theme.Radius)), Theme.Mix(back, gc, .17)); Ink.Line(g, gr, Ui.Font(10, true), r, gc, 0); gw = Ui.S(36);
@@ -283,7 +283,7 @@ namespace DeadlockReport
                 Ink.Line(g, p == null ? "Match without you" : Assets.Hero(p.Hero), Ui.Font(10.25f, true), new RectangleF(x, mid - Ui.S(20), right - gw - x, Ui.S(20)), Theme.Ink);
                 string res = won == null ? "" : won.Value ? "Won" : "Lost"; var sf = Ui.Font(9); float rw = res == "" ? 0 : Ink.Width(res, Ui.Font(9, true)) + Ui.S(7);
                 Ink.Line(g, res, Ui.Font(9, true), new RectangleF(x, mid + Ui.S(1), rw + 4, Ui.S(18)), c);
-                string more = (p == null ? "" : p.K + "/" + p.D + "/" + p.A + "  ") + (m.Brawl ? "Brawl" : m.Mode == 1 ? "Standard" : "Other"); float room = right - gw - x - rw; bool left = m.Leavers.Count > 0; if (left) room -= Ui.S(18);
+                string more = (m.Empty ? "Called off  " : p == null ? "" : p.K + "/" + p.D + "/" + p.A + "  ") + (m.Brawl ? "Brawl" : m.Mode == 1 ? "Standard" : "Other"); float room = right - gw - x - rw; bool left = m.Leavers.Count > 0; if (left) room -= Ui.S(18);
                 Ink.Line(g, more, sf, new RectangleF(x + rw, mid + Ui.S(1), room, Ui.S(18)), Theme.Dim);
                 if (left) { var r = new RectangleF(x + rw + Math.Min(room, Ink.Width(more, sf)) + Ui.S(5), mid + Ui.S(3), Ui.S(14), Ui.S(14)); Ui.Fill(g, r, r.Width / 2, Theme.Mix(back, Theme.Award, .25)); Ink.Line(g, "!", Ui.Font(8, true), r, Theme.Award, 0); }      // someone left: the same mark as in the report
             }
@@ -465,7 +465,7 @@ namespace DeadlockReport
                 send.Fit(); send.SetBounds(f.wide - S(20) - send.Width, line, send.Width, S(34)); f.Controls.Add(send); f.Put(say, S(26), f.wide - S(60) - send.Width, S(34)); f.y += S(14);
                 f.Put(new Txt("What the app posts by itself while it's open", 10.5f, true) { TextAlign = ContentAlignment.MiddleLeft }, S(24), f.wide - S(48), S(26)); f.y += S(4);
                 string[] names = { "Every new match", "A weekly recap", "Get new matches online for this" }, about = { "The picture and text of Post to Discord, once per match, from now on. The names of friends in the match can be on it.", "Last week in one picture, the first time the app is open in a new week.",
-                    "Otherwise a match is posted once you've opened it in Deadlock's match history, because Steam has no file of it before. This gets it from deadlock-api.com, a community site not run by Valve, which receives the match number and sees your IP address." };
+                    "Otherwise a match is posted once you've opened it in Deadlock's match history, because Steam has no file of it before. This gets it from deadlock-api.com, a community site not run by Valve, which receives the match number and sees your IP address. The app learns which matches you played from Deadlock's log, and the game only keeps one with -condebug in its launch options (in Steam: right-click Deadlock > Properties)." };
                 for (int i = 0; i < 3; i++)
                 {
                     int n = i; Btn b = null; b = new Btn(names[i], null, Kind.Toggle, () => { on[n] = b.On = !b.On; }) { TabIndex = 2 + i, On = on[i] }; f.Put(b, S(13), f.wide - S(26), S(34));

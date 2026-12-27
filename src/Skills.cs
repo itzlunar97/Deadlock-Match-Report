@@ -82,7 +82,9 @@ namespace DeadlockReport
         public static double Share(Player p) { double all = 0; for (int k = 0; k < Kit.Parts; k++) all += p.Sum(Kit.Damage, k); return all < 500 ? -1 : Dealt(p) / all; }
         /// <summary>The share of their damage that enemies' resists, barriers and abilities took off, or -1 without enough of it.</summary>
         public static double Stopped(Player p) { double d = Dealt(p), b = Sum4(p, Kit.Blocked); return d + b < 500 ? -1 : b / (d + b); }
-        static long Absorbed(Player p, int part) { long t = 0; foreach (var kv in p.Src[Mx.MitigatedBy]) if (Kit.Part(p.Hero, kv.Key) == part) t += kv.Value; return t; }
+        static long Absorbed(Player p, int part) { long t = 0; foreach (var kv in p.Src[Mx.MitigatedBy]) if (Kit.Part(p, kv.Key) == part) t += kv.Value; return t; }
+        /// <summary>True when the app can tell all four abilities apart in the file. It can't for one that is newer than its list and did nothing under its own name.</summary>
+        public static bool Sure(Player p) { var f = p.Four; return f != null && f.All(a => a != null && (!a.New || a.Class != "")); }
         /// <summary>Health their abilities restored, to them and to teammates, and damage they absorbed.</summary>
         public static double Health(Player p) { return Sum4(p, Kit.Healed) + Sum4(p, Kit.Regen) + Enumerable.Range(0, 4).Sum(k => Absorbed(p, k)); }
         /// <summary>
@@ -132,14 +134,14 @@ namespace DeadlockReport
         /// <summary>One ability of a player, from the match alone.</summary>
         static Skill Facts(Match m, Player p, int part, List<Stretch> cut)
         {
-            var f = Assets.Four(p.Hero); var a = f == null ? null : f[part]; var k = new Skill { Part = part, Info = a, Name = a == null ? Kit.Names[part] : a.Name };
+            var f = p.Four; var a = f == null ? null : f[part]; var k = new Skill { Part = part, Info = a, Name = a == null ? Kit.Names[part] : a.Name };
             k.Damage = p.Sum(Kit.Damage, part); k.Rest = p.Rest[part]; k.Fatal = p.Sum(Kit.Fatal, part); k.Blocked = p.Sum(Kit.Blocked, part); k.Healed = p.Sum(Kit.Healed, part); k.Regen = p.Sum(Kit.Regen, part); k.Absorbed = Absorbed(p, part);
-            k.Mates = k.Healed + k.Regen - p.To(Kit.Healed, part, p) - p.To(Kit.Regen, part, p); k.Kills = Worth(m, p, part); foreach (var kv in p.Src[Mx.HealPrevented]) if (Kit.Part(p.Hero, kv.Key) == part) k.Cut += kv.Value;
+            k.Mates = k.Healed + k.Regen - p.To(Kit.Healed, part, p) - p.To(Kit.Regen, part, p); k.Kills = Worth(m, p, part); foreach (var kv in p.Src[Mx.HealPrevented]) if (Kit.Part(p, kv.Key) == part) k.Cut += kv.Value;
             Upgrades(m, p, k); int end = p.Left > 0 ? Math.Min(p.Left, m.Dur) : m.Dur; k.Held = m.Played(Math.Max(0, k.At[0]), end);
             k.On = m.Players.Where(q => q.Team != p.Team && p.To(Kit.Damage, part, q) > 0).Select(q => new KeyValuePair<Player, long>(q, p.To(Kit.Damage, part, q))).OrderByDescending(z => z.Value).ToList();
             k.Curve = new double[cut.Count];
-            foreach (int t in new[] { Mx.Damage, Mx.Healing, Mx.Regen }) foreach (var kv in p.Ser[t]) if (Kit.Part(p.Hero, kv.Key) == part) for (int i = 0; i < cut.Count; i++) k.Curve[i] += Grew(kv.Value, cut[i]) / cut[i].Mins;
-            var parts = p.Src[Mx.Damage].Where(z => Kit.Part(p.Hero, z.Key) == part).GroupBy(z => Label(z.Key, a, p.Hero)).Select(z => new KeyValuePair<string, long>(z.Key, z.Sum(v => v.Value))).Where(z => z.Value > 0).OrderByDescending(z => z.Value).ToList(); if (parts.Count > 1) k.Split = parts;
+            foreach (int t in new[] { Mx.Damage, Mx.Healing, Mx.Regen }) foreach (var kv in p.Ser[t]) if (Kit.Part(p, kv.Key) == part) for (int i = 0; i < cut.Count; i++) k.Curve[i] += Grew(kv.Value, cut[i]) / cut[i].Mins;
+            var parts = p.Src[Mx.Damage].Where(z => Kit.Part(p, z.Key) == part).GroupBy(z => Label(z.Key, a, p.Hero)).Select(z => new KeyValuePair<string, long>(z.Key, z.Sum(v => v.Value))).Where(z => z.Value > 0).OrderByDescending(z => z.Value).ToList(); if (parts.Count > 1) k.Split = parts;
             if (a != null) k.Into = p.Items.Where(b => b.Sold == 0 && b.Into == a.Id && Assets.Info(b.Id) != null).Select(b => Assets.Info(b.Id)).ToList();
             return k;
         }
@@ -152,7 +154,8 @@ namespace DeadlockReport
         // ---- the same ability in other saved matches ----
         class Use { public double Pace; public int Full; public long Match; public int Slot; }
         static readonly Dictionary<string, List<Use>> usual = new Dictionary<string, List<Use>>(); static string usualKey;
-        static string Key(Match m, int hero, int part) { return Canvas.ModeKey(m) + ":" + hero + ":" + part; }
+        /// <summary>Where the results of an ability are kept. One that isn't in the list goes by its own number, because it may have taken the place of another.</summary>
+        static string Key(Match m, Player p, int part) { var f = p.Own; return Canvas.ModeKey(m) + ":" + p.Hero + ":" + (f == null || f[part] == null || !f[part].New ? part.ToString() : "n" + f[part].Id); }
         /// <summary>
         /// How much the others in a lobby fought: their damage to heroes a minute. What an ability usually does is measured against this, because
         /// everybody does more a minute in a long match than in a short one.
@@ -166,7 +169,7 @@ namespace DeadlockReport
                     double pace = Fighting(m, p); if (pace <= 0) continue;
                     for (int i = 0; i < 4; i++)
                     {
-                        var k = Facts(m, p, i, none); if (k.Held < 180) continue; string at = Key(m, p.Hero, i); List<Use> l; if (!usual.TryGetValue(at, out l)) usual[at] = l = new List<Use>();
+                        var k = Facts(m, p, i, none); if (k.Held < 180) continue; string at = Key(m, p, i); List<Use> l; if (!usual.TryGetValue(at, out l)) usual[at] = l = new List<Use>();
                         l.Add(new Use { Pace = k.PerMin / pace, Full = k.At[3], Match = m.Id, Slot = p.Slot });
                     }
                 }
@@ -174,7 +177,7 @@ namespace DeadlockReport
         /// <summary>The ability in every other saved match of the same mode, whoever played it.</summary>
         static List<Use> Uses(SteamData s, Match m, Player p, int part)
         {
-            Baseline(s); List<Use> l; return usual.TryGetValue(Key(m, p.Hero, part), out l) ? l.Where(u => !(u.Match == m.Id && u.Slot == p.Slot)).ToList() : new List<Use>();
+            Baseline(s); List<Use> l; return usual.TryGetValue(Key(m, p, part), out l) ? l.Where(u => !(u.Match == m.Id && u.Slot == p.Slot)).ToList() : new List<Use>();
         }
 
         // ---- the report ----
@@ -186,14 +189,14 @@ namespace DeadlockReport
             double board = p.Cur(St.Damage); if (board > r.Parts.Sum()) r.Parts[Kit.Other] += board - r.Parts.Sum();                  // a few files leave out a little of the scoreboard's number
             r.Total = r.Parts.Sum(); r.Team = m.Team(p.Team).Sum(q => (double)q.Cur(St.Damage)); r.TeamKills = m.Team(p.Team).Sum(q => q.K); r.Worth = r.Four.Sum(k => k.Kills); r.AvgWorth = rest.Count == 0 ? 0 : rest.Average(q => Worth(m, q));
             r.Curves = Enumerable.Range(0, 3).Select(i => new double[cut.Count]).ToArray();
-            foreach (var kv in p.Ser[Mx.Damage]) { int k = Kit.Part(p.Hero, kv.Key), c = k < 0 ? -1 : k < 4 ? 0 : k == Kit.Gun ? 1 : 2; if (c >= 0) for (int i = 0; i < cut.Count; i++) r.Curves[c][i] += Grew(kv.Value, cut[i]) / cut[i].Mins; }
+            foreach (var kv in p.Ser[Mx.Damage]) { int k = Kit.Part(p, kv.Key), c = k < 0 ? -1 : k < 4 ? 0 : k == Kit.Gun ? 1 : 2; if (c >= 0) for (int i = 0; i < cut.Count; i++) r.Curves[c][i] += Grew(kv.Value, cut[i]) / cut[i].Mins; }
             var every = m.Players.SelectMany(q => Enumerable.Range(0, 4).Select(i => q.Sum(Kit.Damage, i))).Where(v => v > 0).ToList(); double other = Math.Max(1, r.Total - r.Dealt), lost = Lost(m, p);
             foreach (var k in r.Four) { if (k.Damage > 0) { k.Rank = 1 + every.Count(v => v > k.Damage); k.Ranked = every.Count; } Judge(s, m, p, k, r, lost); }
 
             // enemy abilities, by what they did to this player
             foreach (var q in foes) for (int i = 0; i < 4; i++)
                 {
-                    long d = q.To(Kit.Damage, i, p); if (d <= 0) continue; var f = Assets.Four(q.Hero); var a = f == null ? null : f[i];
+                    long d = q.To(Kit.Damage, i, p); if (d <= 0) continue; var f = q.Four; var a = f == null ? null : f[i];
                     r.Foes.Add(new Skill { Part = i, Info = a, Name = a == null ? Kit.Names[i] : a.Name, Damage = d, Fatal = q.To(Kit.Fatal, i, p), Blocked = q.To(Kit.Blocked, i, p), Kills = p.Fatal <= 0 ? 0 : q.To(Kit.Fatal, i, p) / (double)p.Fatal * p.Deaths.Count, On = new List<KeyValuePair<Player, long>> { new KeyValuePair<Player, long>(q, d) } });
                 }
             r.Foes = r.Foes.OrderByDescending(k => k.Damage).ToList(); Write(s, m, p, r); return r;
@@ -260,9 +263,9 @@ namespace DeadlockReport
         static void Write(SteamData s, Match m, Player p, SkillReport r)
         {
             Action<string, string, int> say = (l, t, tone) => r.Lines.Add(new HeroLine { Label = l, Text = t, Tone = tone }); var rest = m.Players.Where(q => q != p).ToList(); var foes = m.Team(1 - p.Team); string hero = Assets.Hero(p.Hero);
-            double share = r.Total <= 0 ? 0 : r.Dealt / r.Total, team = r.Team <= 0 ? 0 : r.Dealt / r.Team; bool more = r.Worth >= 1 && r.Worth >= r.AvgWorth * 1.3, less = r.AvgWorth >= 1 && r.Worth <= r.AvgWorth * .6; double health = Sum4(p, Kit.Healed), all4 = m.Team(p.Team).Sum(q => Enumerable.Range(0, Kit.Parts).Sum(k => (double)q.Sum(Kit.Healed, k)));
+            double share = r.Total <= 0 ? 0 : r.Dealt / r.Total, team = r.Team <= 0 ? 0 : r.Dealt / r.Team; bool more = r.Worth >= 1 && r.Worth >= r.AvgWorth * 1.3, less = r.AvgWorth >= 1 && r.Worth <= r.AvgWorth * .6 && Sure(p); double health = Sum4(p, Kit.Healed), all4 = m.Team(p.Team).Sum(q => Enumerable.Range(0, Kit.Parts).Sum(k => (double)q.Sum(Kit.Healed, k)));
             bool heals = health >= 2000 && all4 > 0 && health / all4 >= .15; string also = !heals ? "" : (r.Dealt <= 0 ? " They" : " Your abilities also") + " gave back " + N(health) + " health, " + Pct(health / all4) + " of your team's healing.";
-            say("Effect on the game", (r.Dealt <= 0 ? "Your abilities did no damage to heroes in this match." : N(r.Dealt) + " damage to heroes: " + Pct(share) + " of yours and " + Pct(team) + " of your team's. It was worth about " + One(r.Worth) + " of the team's " + r.TeamKills + " kills" + (more ? ", well above the " + One(r.AvgWorth) + " the rest of the lobby averaged." : less ? ", well below the " + One(r.AvgWorth) + " the rest of the lobby averaged." : "; the rest of the lobby averaged " + One(r.AvgWorth) + ".")) + also, more || heals && health / all4 >= .35 ? 1 : less && !heals ? -1 : 0);
+            say("Effect on the game", (r.Dealt <= 0 ? !Sure(p) ? "This version of the app doesn't know all of " + hero + "'s abilities yet, and can't tell from the match file what they did." : "Your abilities did no damage to heroes in this match." : N(r.Dealt) + " damage to heroes: " + Pct(share) + " of yours and " + Pct(team) + " of your team's. It was worth about " + One(r.Worth) + " of the team's " + r.TeamKills + " kills" + (more ? ", well above the " + One(r.AvgWorth) + " the rest of the lobby averaged." : less ? ", well below the " + One(r.AvgWorth) + " the rest of the lobby averaged." : "; the rest of the lobby averaged " + One(r.AvgWorth) + ".")) + also, more || heals && health / all4 >= .35 ? 1 : less && !heals ? -1 : 0);
 
             var best = r.Four.Where(k => k.Damage > 0).OrderByDescending(k => k.Kills + k.Damage / Math.Max(1, r.Total)).FirstOrDefault(); var helper = r.Four.Where(k => k.Healed + k.Regen + k.Absorbed > 0).OrderByDescending(k => k.Output - k.Damage).FirstOrDefault();
             if (best != null) say("Did the most", best.Name + ": " + N(best.Damage) + " damage" + (best.Kills >= .2 ? ", worth about " + One(best.Kills) + (One(best.Kills) == One(1) ? " kill" : " kills") : "") + "." + (best.On.Count > 1 ? " " + Assets.Hero(best.On[0].Key.Hero) + " took the most of it (" + N(best.On[0].Value) + ")." : "") + (best.Verdict > 0 ? " That's well above what " + hero + " usually gets from it." : ""), 1);
@@ -275,13 +278,13 @@ namespace DeadlockReport
             if (cut >= 0)
             {
                 double blocked = Sum4(p, Kit.Blocked); var by = foes.OrderByDescending(q => Enumerable.Range(0, 4).Sum(k => p.To(Kit.Blocked, k, q))).First(); double b = Enumerable.Range(0, 4).Sum(k => (double)p.To(Kit.Blocked, k, by)); bool much = cut >= .45 || avg >= 0 && cut >= avg + .1, little = avg >= 0 && cut <= avg - .1;
-                say("Stopped by enemies", Pct(cut) + " of your ability damage (" + N(blocked) + ")" + (avg < 0 ? "" : ", where the rest of the lobby lost " + Pct(avg)) + ". " + Assets.Hero(by.Hero) + " stopped the most, " + N(b) + "." + (!much || !Resisted(p) ? "" : Shreds(p) ? " You had an item against spirit resist, so aim abilities at the others first." : Items.Suggest(" It's mostly spirit resist: ", against)), much ? -1 : little ? 1 : 0);
+                say("Stopped by enemies", Pct(cut) + " of your ability damage (" + N(blocked) + ")" + (avg < 0 ? "" : ", where the rest of the lobby lost " + Pct(avg)) + ". " + Assets.Hero(by.Hero) + " stopped the most, " + N(b) + "." + (!much || !Resisted(p) ? "" : Shreds(p) ? " You had an item against spirit resist, so aim abilities at the others first." : Items.Unsure(m, p) ? "" : Items.Suggest(" It's mostly spirit resist: ", against)), much ? -1 : little ? 1 : 0);
             }
 
             if (r.Foes.Count > 0)
             {
                 var k = r.Foes.OrderByDescending(z => z.Kills + z.Damage / Math.Max(1.0, p.Cur(St.Taken))).First(); var q = k.On[0].Key; double bySpirit = 0, taken = 0; foreach (var d in p.DmgFrom.Values) { bySpirit += d[1]; taken += d.Sum(); }
-                bool covered = p.Items.Any(z => z.Sold == 0 && Assets.Info(z.Id) != null && Assets.Info(z.Id).Gives("Spirit Resist"));
+                bool covered = Items.Unsure(m, p) || p.Items.Any(z => z.Sold == 0 && Assets.Info(z.Id) != null && Assets.Info(z.Id).Gives("Spirit Resist"));
                 say("Hurt you most", Assets.Hero(q.Hero) + "'s " + k.Name + ": " + N(k.Damage) + " damage" + (taken > 0 ? ", " + Pct(k.Damage / taken) + " of what heroes did to you" : "") + (k.Kills >= .3 && p.D > 0 ? ", and about " + One(k.Kills) + " of your " + p.D + (p.D == 1 ? " death" : " deaths") : "") + "." + (bySpirit * 2 >= taken && !covered && k.Kills >= .5 ? Items.Suggest(" You had no spirit resist: ", "Spirit Resilience", "Witchmail", "Spellbreaker") : ""), k.Kills >= 1 ? -1 : 0);
             }
 
@@ -304,9 +307,9 @@ namespace DeadlockReport
         {
             var rest = m.Players.Where(q => q != p).ToList(); double mid; if (Idle(m, p, out mid)) add(false, "points", 1.5 + Math.Min(1, p.UnspentPoints / mid * .3), "Ability points left waiting", "You kept points unspent for a long time: " + p.UnspentPoints + " in all when they are counted once a minute, where the middle of the lobby had " + mid.ToString("0") + ". An upgrade works from the moment you take it.");
             if (!Known(m) || rest.Count == 0) return; int best = Enumerable.Range(0, 4).OrderByDescending(k => Worth(m, p, k)).First(); double worth = Worth(m, p, best), most = rest.Max(q => Enumerable.Range(0, 4).Max(k => Worth(m, q, k))); int kills = m.Team(p.Team).Sum(q => q.K);
-            if (worth >= (m.Brawl ? 1.5 : 3) && worth > most) { var f = Assets.Four(p.Hero); add(true, "finisher", 1.8 + Math.Min(1.2, worth * .2), (f == null || f[best] == null ? Kit.Names[best] : f[best].Name) + " decided fights", "Worth about " + One(worth) + " of your team's " + kills + " kills, by the damage in the fights that ended in one. No other ability in the match did more."); }
+            if (worth >= (m.Brawl ? 1.5 : 3) && worth > most) { var f = p.Four; add(true, "finisher", 1.8 + Math.Min(1.2, worth * .2), (f == null || f[best] == null ? Kit.Names[best] : f[best].Name) + " decided fights", "Worth about " + One(worth) + " of your team's " + kills + " kills, by the damage in the fights that ended in one. No other ability in the match did more."); }
             double held = Holding(p, false), avg = rest.Average(q => Holding(q, false)); if (held >= 12 && held >= avg * 1.5 && rest.All(q => Holding(q, false) < held)) add(true, "control", 1.6 + Math.Min(1, held / Math.Max(1, avg) * .2), "Held them in place", "Stuns, roots and other control on enemies for " + held.ToString("0") + " s, the most in the lobby. The others averaged " + avg.ToString("0") + " s.");
-            double cut = Stopped(p), usual = Aim.Mean(rest, Stopped); if (cut >= .4 && usual >= 0 && cut >= usual + .08 && Share(p) >= .4 && Resisted(p) && !Shreds(p)) add(false, "resist", 1.6 + (cut - usual) * 4, "Abilities into resist", Pct(cut) + " of your ability damage was stopped, where the rest of the lobby lost " + Pct(usual) + "." + Items.Suggest(" Nothing in your build took off spirit resist: ", against));
+            double cut = Stopped(p), usual = Aim.Mean(rest, Stopped); if (cut >= .4 && usual >= 0 && cut >= usual + .08 && Share(p) >= .4 && Resisted(p) && !Shreds(p) && !Items.Unsure(m, p)) add(false, "resist", 1.6 + (cut - usual) * 4, "Abilities into resist", Pct(cut) + " of your ability damage was stopped, where the rest of the lobby lost " + Pct(usual) + "." + Items.Suggest(" Nothing in your build took off spirit resist: ", against));
         }
 
         // ---- over several matches ----
@@ -316,7 +319,8 @@ namespace DeadlockReport
             var none = new List<Stretch>(); var r = new List<SkillLine>();
             foreach (var h in ms.Select((m, i) => new { M = m, P = ps[i] }).Where(q => Known(q.M)).GroupBy(q => q.P.Hero)) for (int part = 0; part < 4; part++)
                 {
-                    var l = h.Select(q => new { q.M, q.P, K = Facts(q.M, q.P, part, none) }).ToList(); var first = l[0].K; double dealt = l.Sum(q => (double)q.K.Damage), all = l.Sum(q => (double)q.P.Cur(St.Damage)), cut = l.Sum(q => (double)q.K.Blocked);
+                    // an update can put another ability in this place. Then only the matches with the newest one count
+                    var l = h.Select(q => new { q.M, q.P, K = Facts(q.M, q.P, part, none) }).ToList(); var first = l[0].K; l.RemoveAll(q => q.K.Info != first.Info); double dealt = l.Sum(q => (double)q.K.Damage), all = l.Sum(q => (double)q.P.Cur(St.Damage)), cut = l.Sum(q => (double)q.K.Blocked);
                     var x = new SkillLine { Hero = h.Key, Part = part, Games = l.Count, Info = first.Info, Name = first.Name, Damage = dealt / l.Count, Share = all <= 0 ? 0 : Math.Min(1, dealt / all), Kills = l.Average(q => q.K.Kills), Health = l.Average(q => (double)(q.K.Healed + q.K.Regen + q.K.Absorbed)), Nothing = l.All(q => q.K.Output + q.K.Rest == 0) };
                     if (dealt + cut >= 500) x.Cut = cut / (dealt + cut); foreach (var q in l) x.Each.Add(q.K.PerMin); var won = l.Where(q => q.M.Won(q.P.Team) == true).ToList(); var lost = l.Where(q => q.M.Won(q.P.Team) == false).ToList();
                     if (won.Count > 0) x.Wins = won.Average(q => q.K.PerMin); if (lost.Count > 0) x.Losses = lost.Average(q => q.K.PerMin); var full = l.Where(q => q.K.At[3] > 0).Select(q => (double)q.K.At[3]).ToList(); if (full.Count * 2 >= l.Count) x.Full = Med(full); r.Add(x);

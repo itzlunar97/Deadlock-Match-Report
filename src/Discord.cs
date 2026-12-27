@@ -24,7 +24,7 @@ namespace DeadlockReport
         public static string Summary(SteamData s, Match m, Player p)
         {
             bool? w = m.Won(p.Team);
-            string nm = s.NameOf(p), who = Assets.Hero(p.Hero) + (nm == null ? "" : " (" + Escape(nm) + ")");
+            string nm = s.NameOf(p), who = Assets.Hero(p.Hero) + (nm == null ? "" : " (" + Escape(nm) + ")"); if (m.Empty) return "**Called off before it began** · " + m.ModeName + " · " + Analysis.Clock(m.Dur) + "\n" + who;
             return "**" + (w == null ? "No result" : w.Value ? "Victory" : "Defeat") + "** · " + m.ModeName
                 + (m.Rounds.Count > 0 ? " " + m.RoundWins(p.Team) + "–" + m.RoundWins(1 - p.Team) : "") + " · " + Analysis.Clock(m.Dur) + Left(m, p) + "\n"
                 + who + ": **" + p.K + "/" + p.D + "/" + p.A + "**, " + Analysis.N(p.Cur(St.Damage)) + " damage, "

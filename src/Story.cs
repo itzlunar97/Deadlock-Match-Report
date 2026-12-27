@@ -45,7 +45,7 @@ namespace DeadlockReport
 
         public static string ObjectiveName(int id)
         {
-            return id == 0 ? "Patron" : id <= 4 ? "Guardian" : id <= 8 ? "Walker" : id == 9 ? "Patron's first phase" : id <= 11 ? "Shrine" : "Base Guardians";
+            return id == 0 ? "Patron" : !Ground.Knows(id) ? "Objective" : id <= 4 ? "Guardian" : id <= 8 ? "Walker" : id == 9 ? "Patron's first phase" : id <= 11 ? "Shrine" : "Base Guardians";      // anything above is something new
         }
 
         /// <summary>
@@ -87,8 +87,7 @@ namespace DeadlockReport
                 f.MyKills = g.Count(x => x.Key.Team != p.Team && x.Value.Killer == p.Slot); f.Died = g.Any(x => x.Key == p);
                 f.DiedFirst = g.First(x => true).Key == p;
                 var next = f.Net == 0 ? null : marks.FirstOrDefault(k => k.T >= f.A && k.T <= f.B + 30 && k.For == f.Net > 0);
-                if (next != null) f.Then = (next.For ? "Took " : "Lost ") + (next.Name.StartsWith("Patron") || next.Name.StartsWith("Base") ? "the " : "a ") + next.Name;
-                if (next != null && next.Name == "Mid boss") f.Then = next.For ? "Took the mid boss" : "Lost the mid boss";
+                if (next != null) f.Then = (next.For ? "Took " : "Lost ") + (next.Name == "Base Guardians" ? "the " : "") + Coach.Name(next.Name);
                 r.Add(f);
             }
             return r;

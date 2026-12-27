@@ -71,7 +71,7 @@ namespace DeadlockReport
             foreach (var d in p.Deaths.OrderBy(z => z.T))
                 for (int k = from; k < n; k++)
                 {
-                    if (hp[k] != 0 || hp[k - 1] == 0 || Apart(x[k - 1], y[k - 1], d.X, d.Y) > 20) continue;
+                    if (hp[k] != 0 || hp[k - 1] == 0 || (d.Placed ? Apart(x[k - 1], y[k - 1], d.X, d.Y) > 20 : k < d.T)) continue;
                     if (k < d.T || d.T + 1 <= ts[ts.Count - 1] || d.T + 1 > m.Dur) break;
                     ks.Add(k); ts.Add(d.T + 1); from = k + 1; break;
                 }

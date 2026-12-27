@@ -194,7 +194,7 @@ namespace DeadlockReport
             }
             catch (IOException) { }                             // Steam cleared a folder mid-scan: the next scan picks up the rest
             catch (UnauthorizedAccessException) { }
-            FindPlayed();
+            FindPlayed(); FindNames();
             if (!stage) Commit();
             return added;
         }
@@ -228,7 +228,7 @@ namespace DeadlockReport
         }
 
         /// <summary>Adds a match file; returns false if that match is already here. With a number, any other match is refused.</summary>
-        public bool Add(byte[] raw, bool keep, long id = 0) { return Add(raw, keep, false, id); }
+        public bool Add(byte[] raw, bool keep, long id = 0) { bool r = Add(raw, keep, false, id); FindNames(); return r; }
         bool Add(byte[] raw, bool keep, bool stage, long id = 0)
         {
             var m = Match.Load(raw); if (id != 0 && m.Id != id) throw new InvalidDataException("This is another match");
@@ -289,6 +289,27 @@ namespace DeadlockReport
         /// <summary>The index of Deadlock's own files, or null when the game isn't on this PC. The Macro tab takes the map from there.</summary>
         public string GameFiles() { return Libraries().Select(l => Path.Combine(l, @"steamapps\common\Deadlock\game\citadel\pak01_dir.vpk")).FirstOrDefault(File.Exists); }
 
+        string named;
+        /// <summary>
+        /// Looks up what new items, abilities and heroes are called, in the text files of the game on this PC. They are only read when a match has something that isn't in the
+        /// app's list, and only again when they have changed or there is something else to look up.
+        /// </summary>
+        void FindNames()
+        {
+            if (Fresh.Wanted() == "") return;
+            foreach (var lib in Libraries())
+                try
+                {
+                    var dir = new DirectoryInfo(Path.Combine(lib, @"steamapps\common\Deadlock\game\citadel\resource\localization")); if (!dir.Exists) continue;
+                    // each kind of thing has a file of its own, and an event can bring another. The largest one has everything heroes say, and no names
+                    var files = dir.GetFiles("*_english.txt", SearchOption.AllDirectories).Where(f => f.Length < 4 << 20).OrderBy(f => f.FullName, StringComparer.Ordinal).Take(60).ToList();
+                    string stamp = string.Join("|", files.Select(f => f.LastWriteTimeUtc.Ticks + ":" + f.Length).ToArray()) + "|"; if (named == stamp + Fresh.Wanted()) return;
+                    Fresh.Name(files.Select(f => ReadText(f.FullName))); named = stamp + Fresh.Wanted(); return;
+                }
+                catch (IOException) { }                         // the game is being updated right now: the next scan tries again
+                catch (UnauthorizedAccessException) { }
+        }
+
         IEnumerable<string> Libraries()
         {
             var r = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -343,7 +364,7 @@ namespace DeadlockReport
             if (p != null)
             {
                 bool? w = m.Won(p.Team);
-                have.Add(Assets.Hero(p.Hero)); have.Add(Analysis.Grade(p.Score)); if (w != null) have.Add(w.Value ? "won win victory" : "lost loss defeat");
+                have.Add(Assets.Hero(p.Hero)); have.Add(m.Empty ? "called off" : Analysis.Grade(p.Score)); if (w != null) have.Add(w.Value ? "won win victory" : "lost loss defeat");
             }
             if (m.Leavers.Count > 0) have.Add("left early leaver"); if (p != null) have.AddRange(Highlights.Of(m, p).Select(h => h.Title));
             foreach (var q in m.Players) if (q != p) { string n = NameOf(q); if (n != null) have.Add(n); }

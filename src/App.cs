@@ -488,7 +488,7 @@ namespace DeadlockReport
         void Rescan()
         {
             if (loading || busy) return;
-            loading = true;
+            loading = true; int had = steam.Unreadable;
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string err = null; int n = 0; bool names = false;
@@ -499,8 +499,11 @@ namespace DeadlockReport
                     loading = false; steam.Commit();         // the scan only staged its finds, so drawing never races it
                     n += TakeArrived();
                     if (err != null) Say("Could not read Steam files: " + err);
-                    else if (n > 0 || order.Count == 0) { Fill(null); if (steam.Unreadable > 0) Say(steam.Unreadable + (steam.Unreadable == 1 ? " match file" : " match files") + " could not be read"); }
-                    else if (names) Fill(null);              // another account signed in, or a friend changed their name
+                    else
+                    {
+                        if (n > 0 || order.Count == 0 || names) Fill(null);              // names: another account signed in, or a friend changed their name
+                        if (steam.Unreadable > had) Say(Unread(steam.Unreadable - had));
+                    }
                     UpdateMissing(); if (view.Pic == null) Redraw(true);
                     if (queued != null) { var q = queued; queued = null; Fetch(q, queuedOpen); }
                     GetNew(); PostNext();
@@ -510,6 +513,9 @@ namespace DeadlockReport
                 catch (Exception e) { ErrorLog.Add(e); }
             });
         }
+        /// <summary>What to say about match files the app can't read. The likeliest reason is that Valve changed them, and then only a newer version of the app helps.</summary>
+        static string Unread(int n) { return n + (n == 1 ? " match file" : " match files") + " could not be read. " + Newer; }
+        const string Newer = "If Deadlock was just updated, the app may need an update too: More > Check for updates.";
         void OnUi(Action a) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(a); } catch (InvalidOperationException) { } }
         void Say(string s) { view.Say(s, false); }
         /// <summary>Shows a message at the bottom; a sticky one stays until the next message.</summary>
@@ -595,7 +601,7 @@ namespace DeadlockReport
                     int ok = 0;
                     foreach (var g in got)
                         try { if (steam.Add(g.Value, true, g.Key)) ok++; }
-                        catch (Exception e) { err = e is IOException && !(e is InvalidDataException) ? "could not save a file" : "a file could not be read"; }
+                        catch (Exception e) { err = e is IOException && !(e is InvalidDataException) ? "could not save a file" : "a file could not be read. " + Newer; }
                     busy = false; more.Enabled = add.Enabled = true;
                     Match m = null; if (open && ok > 0) steam.Matches.TryGetValue(ids[0], out m);
                     Fill(m); UpdateMissing();
@@ -812,7 +818,11 @@ namespace DeadlockReport
         /// <summary>Adds what was fetched, on the window's thread and never during a scan, because both use the same list.</summary>
         int TakeArrived()
         {
-            int n = 0; foreach (var q in arrived) try { if (steam.Add(q.Value, true, q.Key)) n++; } catch (Exception e) { ErrorLog.Add(e); } arrived.Clear(); return n;
+            int n = 0; KeyValuePair<int, DateTime> t;
+            foreach (var q in arrived)
+                try { if (steam.Add(q.Value, true, q.Key)) n++; }
+                catch (Exception e) { ErrorLog.Add(e); if (e is InvalidDataException && tries.TryGetValue(q.Key, out t) && t.Key == 1) Say(Unread(1)); }       // it's asked for again later, but said only once
+            arrived.Clear(); return n;
         }
 
         /// <summary>Posts the next thing that is due: a new match, or last week's recap. One at a time, with a few seconds between them.</summary>

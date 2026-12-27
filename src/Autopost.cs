@@ -36,7 +36,7 @@ namespace DeadlockReport
         public List<Match> Waiting(SteamData s, DateTime utc)
         {
             if (!Matches) return new List<Match>();
-            var l = s.Matches.Values.Where(m => s.Me(m) != null && !done.Contains(m.Id) && End(m) >= Since && End(m) > utc.AddHours(-24) && End(m) < utc.AddHours(1)).OrderByDescending(m => m.Start).ToList();
+            var l = s.Matches.Values.Where(m => s.Me(m) != null && !m.Empty && !done.Contains(m.Id) && End(m) >= Since && End(m) > utc.AddHours(-24) && End(m) < utc.AddHours(1)).OrderByDescending(m => m.Start).ToList();
             foreach (var m in l.Skip(Few)) Done(m.Id); return l.Take(Few).Reverse().ToList();
         }
         public void Done(long id) { if (done.Contains(id)) return; done.Add(id); if (done.Count > 200) done.RemoveAt(0); }

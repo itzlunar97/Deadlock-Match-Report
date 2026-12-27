@@ -107,7 +107,7 @@ namespace DeadlockReport
         public static List<Insight> For(Match m, Player p) { return p.Tips ?? (p.Tips = Find(m, p)); }
         static List<Insight> Find(Match m, Player p)
         {
-            var r = new List<Insight>();
+            var r = new List<Insight>(); if (m.Empty) return r;
             Action<bool, string, double, string, string> add = (good, key, w, title, detail) =>
                 r.Add(new Insight { Good = good, Key = key, Weight = w, Title = title, Detail = detail });
             var mates = m.Team(p.Team); var foes = m.Team(1 - p.Team);
@@ -188,7 +188,7 @@ namespace DeadlockReport
             // healing reduction
             var healer = foes.OrderByDescending(x => x.Cur(St.Healing)).First();
             double mh = Med(m.Players.Select(x => (double)x.Cur(St.Healing)));
-            if (healer.Cur(St.Healing) > 10000 && healer.Cur(St.Healing) > mh * 1.5 && !mates.Any(x => x.Items.Any(i => Assets.IsAntiHeal(i.Id))))
+            if (healer.Cur(St.Healing) > 10000 && healer.Cur(St.Healing) > mh * 1.5 && !mates.Any(x => Items.Unsure(m, x) || x.Items.Any(i => Assets.IsAntiHeal(i.Id))))
                 add(false, "antiheal", 2.8, "No healing reduction", Assets.Hero(healer.Hero) + " healed " + N(healer.Cur(St.Healing)) + " and nobody on your team built an answer. Healbane is a cheap start; Toxic Bullets, Decay or Spirit Burn scale later.");
 
             if (m.Mode == 1) Standard(m, p, mates, foes, others, add);
@@ -240,7 +240,7 @@ namespace DeadlockReport
         static void Standard(Match m, Player p, List<Player> mates, List<Player> foes, List<Player> others, Action<bool, string, double, string, string> add)
         {
             var lane = foes.Where(x => x.Lane == p.Lane).ToList();
-            if (m.Dur > 600 && lane.Count > 0)
+            if (m.Dur > 600 && p.Lane > 0 && lane.Count > 0)
             {
                 double mine = p.At(St.Net, 540), theirs = Avg(lane.Select(x => x.At(St.Net, 540))), diff = theirs == 0 ? 0 : mine / theirs - 1;
                 string vs = N(mine) + " souls at 9:00 against " + N(theirs) + " for your lane opponents (" + string.Join(", ", lane.Select(x => Assets.Hero(x.Hero)).ToArray()) + ").";

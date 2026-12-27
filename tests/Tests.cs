@@ -107,6 +107,7 @@ namespace DeadlockReport
             Stories();
             Play();
             Events();
+            GameUpdates();
             Updates();
             // icon from a picture: loads in .NET at small and large sizes, and from the real Steam avatar if there is one
             using (var pic = new System.Drawing.Bitmap(184, 120)) using (var g = System.Drawing.Graphics.FromImage(pic))
@@ -279,7 +280,7 @@ namespace DeadlockReport
                 hits.Clear(); using (Canvas.ToBitmap(1, c => c.Overview(s, new OverviewState { Page = 3 }, null, null), hits)) Ok(hits.All(h => h.Click == null), "the shared bests page has nothing to click");
                 HeroPages(s, ms);
                 Work(s);
-                for (int i = 0; i < 2000; i++) { var x = Made(1000 + i, 4, 1 + i % 28, i % 9); s.Matches[x.Id] = x; }
+                for (int i = 0; i < 2000; i++) { var x = Made(1000 + i, 4, 1 + i % 28, 1 + i % 9); s.Matches[x.Id] = x; }
                 var w = System.Diagnostics.Stopwatch.StartNew(); Records.Set(s, s.Matches[2999]); Console.WriteLine("Personal bests over 2,000 matches: " + w.ElapsedMilliseconds + " ms"); Ok(w.ElapsedMilliseconds < 1000, "personal bests stay quick with many matches");
                 w.Restart(); var lots = HeroReport.For(s, Canvas.Mine(s, new OverviewState()), 1); Console.WriteLine("Hero report over 2,000 matches: " + w.ElapsedMilliseconds + " ms"); Ok(lots.Games > 1900 && w.ElapsedMilliseconds < 3000, "hero report stays quick with many matches");
             }

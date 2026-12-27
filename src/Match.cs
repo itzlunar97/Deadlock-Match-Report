@@ -88,12 +88,18 @@ namespace DeadlockReport
             Taken = 28, Hit = 32, Miss = 33, HeroHit = 36, Crit = 37, MateHeal = 45, MateBarrier = 46;
     }
 
-    class Death { public int T, Killer, Dur; public float Ttk, X, Y; }
+    class Death
+    {
+        public int T, Killer, Dur; public float Ttk, X, Y;
+        /// <summary>The file says where it was. Nobody dies in the exact middle of the map.</summary>
+        public bool Placed { get { return X != 0 || Y != 0; } }
+    }
     /// <summary>
     /// A purchase, or points spent on an ability: Points says how far it was then (0 unlocked, 1 to 3 upgrades), and is -1 for items. Into: the ability an item was put into.
     /// Free: an item that cost nothing, from the Broker or, without Broker, out of another item. Back: an enemy took it for a while, see Match.Swaps.
+    /// Used: it wasn't sold but went into another item.
     /// </summary>
-    class ItemBuy { public int T, Id, Sold, Into, Points = -1; public bool Free, Broker, Back; }
+    class ItemBuy { public int T, Id, Sold, Into, Points = -1; public bool Free, Broker, Back, Used; }
     class Snap { public int T; public readonly long[] V = new long[64]; }
 
     class Player
@@ -104,6 +110,10 @@ namespace DeadlockReport
         public List<Death> Deaths = new List<Death>();
         public List<ItemBuy> Items = new List<ItemBuy>();
         public List<Snap> Snaps = new List<Snap>();
+        /// <summary>The four abilities, when the list doesn't have all of them for this hero, see Fresh. Otherwise null.</summary>
+        public AbilityInfo[] Own;
+        /// <summary>The four abilities in the game's order, or null for a hero nobody knows anything about. One of them can be missing.</summary>
+        public AbilityInfo[] Four { get { return Own ?? Assets.Four(Hero); } }
         public double Score;                                    // filled in by Analysis.ScoreAll
         public MacroLine Macro;                                 // filled in by Macro.Build, or null when movement wasn't recorded
         public long UnspentMinutes, UnspentPoints;              // the game's own counts: unspent souls and ability points, added up once a minute
@@ -174,6 +184,8 @@ namespace DeadlockReport
         public List<Round> Rounds = new List<Round>();
         public List<Edge> Edges = new List<Edge>();             // these two are filled in by Macro.Build
         public List<Bout> Bouts = new List<Bout>();
+        /// <summary>The map isn't the one this version of the app knows, so there is no macro. See Macro.Moved.</summary>
+        public bool Moved;
 
         public bool Brawl { get { return Mode == 4; } }
         public string ModeName
@@ -184,7 +196,10 @@ namespace DeadlockReport
                 return s + (MatchMode == 4 ? " (Ranked)" : MatchMode == 2 ? " (Private)" : MatchMode == 3 ? " (Bots)" : "");
             }
         }
-        public bool? Won(int team) { return Outcome == 0 ? (bool?)(Winner == team) : null; }
+        /// <summary>Called off before it began, for example because someone never got in. The file still has players and often a winner, but nobody did anything.</summary>
+        public bool Empty { get { return Players.All(p => p.K + p.D + p.A == 0 && p.Cur(St.Damage) == 0); } }
+        /// <summary>Null when there is no result: a draw, a match that was called off, or a winner that isn't one of the teams.</summary>
+        public bool? Won(int team) { return Outcome == 0 && !Empty && Players.Any(p => p.Team == Winner) ? (bool?)(Winner == team) : null; }
         public List<Player> Team(int t) { return Players.Where(p => p.Team == t).ToList(); }
         public int RoundWins(int t) { return Rounds.Count(r => r.Winner == t); }
         /// <summary>
@@ -256,9 +271,11 @@ namespace DeadlockReport
                 }
                 foreach (var t in q.Subs(4, 2000))
                 {
-                    var b = new ItemBuy { T = Time(t.U(1)), Id = unchecked((int)t.U(2)), Sold = Time(t.U(4)), Into = unchecked((int)t.U(6)) }; p.Items.Add(b);
+                    var b = new ItemBuy { T = Time(t.U(1)), Id = unchecked((int)t.U(2)), Sold = Time(t.U(4)), Into = unchecked((int)t.U(6)), Used = (t.U(5) & 1) != 0 }; p.Items.Add(b);
+                    // a small mark says how an item came; for an ability it's 0, or a number as long as its own. So an item that the list doesn't have yet still counts as one
+                    long mark = t.U(3); if (mark > 0 && mark < 65536 && !Assets.IsItem(b.Id) && Assets.Ability(b.Id) == null) Fresh.Meet(b.Id);
                     if (!Assets.IsItem(b.Id)) b.Points = Points(t.U(7));
-                    else { b.Broker = (t.U(3) & 0x180) == 0x180; b.Free = (t.U(3) & 0x100) != 0 || Assets.Info(b.Id).Class == "upgrade_white_elephant_gift"; }          // the last one stands in for an item that was taken
+                    else { b.Broker = (mark & 0x180) == 0x180; b.Free = (mark & 0x100) != 0 || Assets.Info(b.Id).Class == "upgrade_white_elephant_gift"; }          // the last one stands in for an item that was taken
                 }
                 Msg last = null;
                 foreach (var s in q.Subs(5, 2000))
@@ -277,6 +294,7 @@ namespace DeadlockReport
             }
             if (m.Team(0).Count == 0 || m.Team(1).Count == 0) throw new InvalidDataException("Match has no player data");
             for (int k = 0; k < m.Players.Count; k++) m.Players[k].Place = k;
+            Whole(m);
             Swaps(m);
             // the ones a match doesn't use are cleared away in its first second, or a few seconds later when it starts slowly
             foreach (var o in i.Subs(11, 1000)) { int at = Time(o.U(2)); m.Objectives.Add(new Objective { T = at > 1 && at < 30 ? 1 : at, Id = (int)o.U(9), Team = (int)o.U(10) }); }
@@ -288,6 +306,15 @@ namespace DeadlockReport
             catch (OutOfMemoryException) { throw; }
             catch (Exception) { m.Edges.Clear(); m.Bouts.Clear(); foreach (var p in m.Players) p.Macro = null; }
             return m;
+        }
+        /// <summary>
+        /// An update of the game could move a part of the file to where nothing looks for it yet, and then every page would be wrong: ten kills, and
+        /// nobody did any damage. So a file that contradicts itself like that counts as one the app can't read. The first few kills don't count.
+        /// </summary>
+        static void Whole(Match m)
+        {
+            double table = m.Players.Sum(p => (double)p.K + p.D), list = m.Players.Sum(p => p.Deaths.Count); if (Math.Max(table, list) < 10) return;
+            if (table == 0 || list == 0 || m.Players.All(p => p.Cur(St.Damage) == 0)) throw new InvalidDataException("Part of the match is missing");
         }
         /// <summary>
         /// A White Elephant swaps itself for an enemy's item and gives it back after a while. Both items then have that moment as the time they were
@@ -354,12 +381,10 @@ namespace DeadlockReport
         /// </summary>
         static void Matrix(Match m, Msg dm)
         {
-            if (dm == null) return;
-            var sd = dm.Sub(3);
-            if (sd == null) return;
-            var types = sd.Nums(1); var names = sd.Strs(2);
+            var sd = dm == null ? null : dm.Sub(3); var names = sd == null ? new List<string>() : sd.Strs(2); if (names.Any(z => z.Length > 200)) throw new InvalidDataException("Corrupt match data");
+            Fresh.Learn(m, names); if (sd == null) return; var types = sd.Nums(1);
             m.Samples = dm.Nums(2).Select(t => Time(t)).ToList();
-            int ns = m.Samples.Count; if (ns > 2000 || names.Any(z => z.Length > 200)) throw new InvalidDataException("Corrupt match data");
+            int ns = m.Samples.Count; if (ns > 2000) throw new InvalidDataException("Corrupt match data");
             var bySlot = new Dictionary<int, Player>();
             foreach (var p in m.Players) bySlot[p.Slot] = p;
             foreach (var d in dm.Subs(1))
@@ -371,7 +396,7 @@ namespace DeadlockReport
                     if (idx < 0 || idx >= types.Count || idx >= names.Count) continue;
                     int t = types[idx]; string name = names[idx];
                     if (t < 0 || t > 7) continue;
-                    int part = p == null || t == Mx.Mitigated || t == Mx.CrowdControl ? -1 : Kit.Part(p.Hero, name);
+                    int part = p == null || t == Mx.Mitigated || t == Mx.CrowdControl ? -1 : Kit.Part(p, name);
                     foreach (var to in s.Subs(2))
                     {
                         int target = (int)to.U(1); var v = to.Nums(2);
@@ -396,7 +421,7 @@ namespace DeadlockReport
                         if (t == Mx.Lethal && Array.IndexOf(Mx.Groups, name) < 0 && (p == null || p.Team != q.Team)) q.Fatal += total;
                         if (p == null || q.Team == p.Team) continue;
                         if (part >= 0 && t == Mx.Damage) Add(p.Did, Kit.Damage * Kit.Parts + part, q, total, m, dm); else if (part >= 0 && t == Mx.Lethal) Add(p.Did, Kit.Fatal * Kit.Parts + part, q, total, m, dm);
-                        else if (t == Mx.Mitigated) { int by = Kit.Part(q.Hero, name); if (by >= 0) Add(q.Did, Kit.Blocked * Kit.Parts + by, p, total, m, dm); }       // p's defences took it off what q's ability would have done
+                        else if (t == Mx.Mitigated) { int by = Kit.Part(q, name); if (by >= 0) Add(q.Did, Kit.Blocked * Kit.Parts + by, p, total, m, dm); }       // p's defences took it off what q's ability would have done
                         else if (t == Mx.CrowdControl) { int kind = Kit.ControlOf(name); if (kind >= 0) Add(p.Held, kind, q, total, m, dm); }
                         int grp = Group(name);
                         if (t == Mx.Damage && grp >= 0)

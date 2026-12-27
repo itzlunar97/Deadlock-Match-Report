@@ -39,6 +39,8 @@ namespace DeadlockReport
     class ItemInfo
     {
         public int Id, Cost, Tier; public string Name, Slot = "", Class = "", Desc = ""; public bool Active, AntiHeal;
+        /// <summary>New: an update of the game brought it after the list was made, so there is no price or anything else for it, see Fresh. Proper: its name is the game's, and not made from its code name.</summary>
+        public bool New, Proper;
         public readonly List<ItemStat> Stats = new List<ItemStat>();
         public readonly List<string> Parts = new List<string>();      // class names of the items it upgrades from
         /// <summary>Slot as 0 weapon, 1 vitality, 2 spirit, or -1.</summary>
@@ -65,7 +67,7 @@ namespace DeadlockReport
     /// <summary>One of a hero's four abilities (Slot 1 to 4), or a move the hero only has during the ultimate (Slot 0), such as Silver's as a werewolf.</summary>
     class AbilityInfo
     {
-        public int Id, Hero, Slot; public string Name, Class = "", Desc = ""; public bool Ult;
+        public int Id, Hero, Slot; public string Name, Class = "", Desc = ""; public bool Ult, New, Proper;      // the last two as for items
         /// <summary>What each of the three upgrades changes, or "" where the list doesn't say.</summary>
         public readonly string[] Tiers = { "", "", "" };
         /// <summary>From the ability list: a, id, name, class, hero, slot, "ult" or nothing, description, and the three upgrades. Null if it isn't one.</summary>
@@ -152,19 +154,21 @@ namespace DeadlockReport
         static readonly Dictionary<string, AbilityInfo> abilityByClass = new Dictionary<string, AbilityInfo>();
         public static IEnumerable<AbilityInfo> Abilities { get { return abilities.Values; } }
         /// <summary>An ability by the number that upgrades and the match site use, or null.</summary>
-        public static AbilityInfo Ability(int id) { AbilityInfo a; return abilities.TryGetValue(id, out a) ? a : null; }
-        public static AbilityInfo AbilityByClass(string cls) { AbilityInfo a; return cls != null && abilityByClass.TryGetValue(cls, out a) ? a : null; }
+        public static AbilityInfo Ability(int id) { AbilityInfo a; return abilities.TryGetValue(id, out a) ? a : Fresh.Ability(id); }
+        public static AbilityInfo AbilityByClass(string cls) { AbilityInfo a; return cls == null ? null : abilityByClass.TryGetValue(cls, out a) ? a : Fresh.AbilityOf(cls); }
         /// <summary>A hero's four abilities in the game's order, or null for a hero that isn't in the list yet. One of them can be missing too.</summary>
         public static AbilityInfo[] Four(int hero) { AbilityInfo[] f; return four.TryGetValue(hero, out f) ? f : null; }
         /// <summary>A white picture on a clear background, or null.</summary>
         public static Image AbilityIcon(int id) { return Icon("a/" + (uint)id + ".png"); }
         /// <summary>Shop data for an item, or null for ability upgrades and unknown ids.</summary>
-        public static ItemInfo Info(int id) { ItemInfo x; return info.TryGetValue(id, out x) ? x : null; }
-        public static ItemInfo ByClass(string cls) { ItemInfo x; return cls != null && byClass.TryGetValue(cls, out x) ? x : null; }
+        public static ItemInfo Info(int id) { ItemInfo x; return info.TryGetValue(id, out x) ? x : Fresh.Item(id); }
+        public static ItemInfo ByClass(string cls) { ItemInfo x; return cls == null ? null : byClass.TryGetValue(cls, out x) ? x : Fresh.ItemOf(cls); }
         public static IEnumerable<int> HeroIds { get { return heroes.Keys; } }
-        public static string Hero(int id) { string n; return heroes.TryGetValue(id, out n) ? n : "Hero " + id; }
-        public static bool IsItem(int id) { return items.ContainsKey(id); }
-        public static string Item(int id) { string n; return items.TryGetValue(id, out n) ? n : "Item"; }
+        /// <summary>Whether a hero is in the list. The others only have a name if the game on this PC says so.</summary>
+        public static bool Knows(int hero) { return heroes.ContainsKey(hero); }
+        public static string Hero(int id) { string n; return heroes.TryGetValue(id, out n) ? n : Fresh.Hero(id) ?? "Hero " + id; }
+        public static bool IsItem(int id) { return Info(id) != null; }
+        public static string Item(int id) { var x = Info(id); return x == null ? "Item" : x.Name; }
         public static string Slot(int id) { string n; return slots.TryGetValue(id, out n) ? n : ""; }
         public static bool IsAntiHeal(int id) { return antiHeal.Contains(id); }
         public static Image HeroIcon(int id) { return Icon("h/" + (uint)id + ".png"); }

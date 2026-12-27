@@ -22,9 +22,11 @@ namespace DeadlockReport
                 { 1280, 8048 }, { 2816, 7536 }, { -256, 7536 }, { -480, 6592 }, { 1280, 5454 }, { 1280, 5454 }, { 3040, 6592 }
             }
         };
+        /// <summary>Whether an objective is one of those above. For one that an update brought, nobody knows where it stands.</summary>
+        public static bool Knows(int id) { return id >= 0 && id <= 15; }
         public static void Spot(int team, int id, out double x, out double y)
         {
-            if (id < 0 || id > 15) id = 0;
+            if (!Knows(id)) id = 0;
             x = spots[team == 0 ? 0 : 1, id, 0]; y = spots[team == 0 ? 0 : 1, id, 1];
         }
         /// <summary>The zip line of each lane, x and y in turn, from the first team's base to the other's.</summary>
@@ -137,13 +139,15 @@ namespace DeadlockReport
 
         /// <summary>Macro is about playing around your team, so one against one has none.</summary>
         public static bool Teams(Match m) { return m.Team(0).Count > 1 && m.Team(1).Count > 1; }
-        /// <summary>Fills in Player.Macro, Match.Edges and Match.Bouts. Does nothing unless there are teams and every player's movement was recorded.</summary>
+        /// <summary>Fills in Player.Macro, Match.Edges and Match.Bouts. Does nothing unless there are teams, the file has every player's movement, the objectives and Street Brawl's rounds, and the map is the one the app knows.</summary>
         public static void Build(Match m, Dictionary<int, Track> tracks)
         {
-            if (tracks.Count == 0 || !Teams(m) || m.Players.Any(p => !tracks.ContainsKey(p.Slot))) return;
+            if (tracks.Count == 0 || !Teams(m) || m.Objectives.Count == 0 || m.Brawl && m.Rounds.Count == 0 || m.Players.Any(p => !tracks.ContainsKey(p.Slot))) return;
             int n = m.Dur + 1, k = m.Players.Count; var ps = m.Players; var ts = ps.Select(p => tracks[p.Slot]).ToArray();
+            for (int i = 0; i < k; i++) foreach (var d in ps[i].Deaths.Where(z => !z.Placed))        // no place in the file: where the player was last seen
+            { int s = Math.Min(d.T, n - 1); while (s > 0 && s > d.T - 4 && !ts[i].Up(s)) s--; if (ts[i].Up(s)) { d.X = ts[i].X[s]; d.Y = ts[i].Y[s]; } }
             var up = Alive(m, tracks);
-            m.Bouts = m.Brawl ? FindBouts(m, ts) : new List<Bout>();
+            m.Bouts = m.Brawl ? FindBouts(m, ts) : new List<Bout>(); if (Moved(m, ts)) { m.Moved = true; m.Bouts.Clear(); return; }
             var on = new bool[n];                                                   // the match was running: rounds only, in Street Brawl
             if (m.Brawl) foreach (var b in m.Bouts) for (int s = b.S.A; s <= b.S.B && s < n; s++) on[s] = true; else for (int s = 0; s < n; s++) on[s] = true;
             m.Edges = FindEdges(m, tracks, up, on);
@@ -234,6 +238,24 @@ namespace DeadlockReport
             return m.Objectives.Where(o => o.T > 1 && o.T <= m.Dur + 5 && (o.Team == 0 || o.Team == 1) && !rounds.Any(r => r.Winner == o.Team && o.T >= r.B - 2 && o.T <= r.B + 8));
         }
 
+        /// <summary>
+        /// Whether the objectives stand somewhere else than Ground says, because an update changed the map. Somebody has to take an objective down, so when one falls, an
+        /// attacker is near it. In 151 matches from May 2025 to December 2026 the closest one in the ten seconds before was 13 m away in the middle case, and no match came
+        /// out above 31 m. With places that are 100 m off, all of them did. A few that fell to troopers alone don't matter, because it's the middle one that counts.
+        /// </summary>
+        static bool Moved(Match m, Track[] ts)
+        {
+            var gaps = new List<double>(); Action<int, int, int> fell = (team, id, t) =>
+            {
+                double x, y, near = 999; Ground.Spot(team, id, out x, out y);
+                for (int i = 0; i < ts.Length; i++) if (m.Players[i].Team != team) for (int s = Math.Max(0, t - 10); s <= t; s++) if (ts[i].Up(s)) near = Math.Min(near, ts[i].Far(s, x, y));
+                gaps.Add(near);
+            };
+            if (m.Brawl) foreach (var b in m.Bouts.Where(b => b.S.Winner == 0 || b.S.Winner == 1)) fell(1 - b.S.Winner, b.Id[1 - b.S.Winner], Math.Min(m.Dur, b.S.B));
+            else foreach (var o in Real(m).Where(o => Ground.Knows(o.Id))) fell(o.Team, o.Id, o.T);
+            gaps.Sort(); return gaps.Count >= (m.Brawl ? 3 : 4) && gaps[gaps.Count / 2] > 40;
+        }
+
         /// <summary>For each second, whether the player was at an enemy objective that was still standing, or hitting the mid boss.</summary>
         public static bool[] AtObjective(Match m, Track t, int team)
         {
@@ -244,7 +266,7 @@ namespace DeadlockReport
                 for (int s = Math.Max(0, a); s <= b && s < n; s++) if (!r[s] && t.Hp[s] > 0 && t.Far(s, x, y) < reach) r[s] = true;
             };
             if (m.Brawl) { foreach (var b in m.Bouts) mark(b.Id[foe], b.S.A, b.S.B); return r; }
-            foreach (var o in m.Objectives.Where(z => z.Team == foe && z.T != 1)) mark(o.Id, 0, o.T == 0 ? n : o.T);
+            foreach (var o in m.Objectives.Where(z => z.Team == foe && z.T != 1 && Ground.Knows(z.Id))) mark(o.Id, 0, o.T == 0 ? n : o.T);
             for (int s = 0; s < n; s++) if (t.Hp[s] > 0 && t.Fight(s) >= Track.Npc && t.Far(s, 0, 0) < 25) r[s] = true;
             return r;
         }

@@ -16,7 +16,7 @@ namespace DeadlockReport
         public static Action Changed;
         public static void Set(bool count) { Count = count; if (Changed != null) Changed(); }
 
-        public static bool Skip(Match m) { return !Count && m.Leavers.Count > 0; }
+        public static bool Skip(Match m) { return m.Empty || !Count && m.Leavers.Count > 0; }
         /// <summary>The matches to average over. If someone left every one of them, that is all of them: something is better than nothing.</summary>
         public static List<Match> Fair(List<Match> ms) { var l = ms.Where(m => !Skip(m)).ToList(); return l.Count == 0 ? ms : l; }
 
@@ -28,6 +28,7 @@ namespace DeadlockReport
         /// <summary>What happened, as a heading and a sentence.</summary>
         public static string[] Say(SteamData s, Match m)
         {
+            if (m.Empty) return new[] { "Called off before it began", "Nobody got to fight, so there's nothing to judge." };
             var l = m.Leavers; var me = s.Me(m); Func<Player, string> who = q => q == me ? "You" : s.NameOf(q) ?? Assets.Hero(q.Hero); if (l.Count == 0) return null;
             if (l.Count > 1) return new[] { l.Count + " players left early", string.Join(", ", l.Select(q => who(q) + (q == me ? "" : " (" + Side(m, me, q.Team) + ")") + " at " + Analysis.Clock(q.Left)).ToArray()) + "." };
             var p = l[0]; string side = Side(m, me, p.Team);
@@ -45,8 +46,8 @@ namespace DeadlockReport
             var t = Uneven.Say(s, m); if (t == null) return y; const float H = 46; float mid = y + H / 2, right = W - Pad - 16; Card(y, H); Box(Pad + 14, mid - 11, 22, 22, 11, Theme.Mix(Theme.Card, Theme.Award, .25)); Text("!", Pad + 25, mid, 14, true, Theme.Award, 0);
             if (s.Me(m) != null)
             {
-                if (again != null) right -= Link(Uneven.Count ? "Leave it out" : "Count it", right, mid, () => { Uneven.Set(!Uneven.Count); again(); }, LeftTip, 1) + 12;
-                string c = Uneven.Count ? "Counted in your averages" : "Not in your averages"; Text(c, right, mid, 12.5f, false, Theme.Dim, 1); right -= Width(c, 12.5f, false) + 20;
+                if (again != null && !m.Empty) right -= Link(Uneven.Count ? "Leave it out" : "Count it", right, mid, () => { Uneven.Set(!Uneven.Count); again(); }, LeftTip, 1) + 12;
+                string c = Uneven.Count && !m.Empty ? "Counted in your averages" : "Not in your averages"; Text(c, right, mid, 12.5f, false, Theme.Dim, 1); right -= Width(c, 12.5f, false) + 20;
             }
             float x = Pad + 48, w = Math.Min(Width(t[0], 14, true), (right - x) * .6f); Text(t[0], x, mid, 14, true, Theme.Ink, -1, w + 1); x += w + 12; Text(t[1], x, mid, Fit(t[1], 13, false, right - x), false, Theme.Soft, -1, right - x);
             return y + H + Theme.Gap;

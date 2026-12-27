@@ -226,7 +226,7 @@ namespace DeadlockReport
             return r.OrderBy(x => x.T).ToList();
         }
         /// <summary>"the Walker", "a Shrine".</summary>
-        public static string Name(string objective) { return objective.StartsWith("Patron") || objective == "Mid boss" ? "the " + (objective == "Mid boss" ? "mid boss" : objective) : objective == "Base Guardians" ? objective : "a " + objective; }
+        public static string Name(string objective) { return objective.StartsWith("Patron") || objective == "Mid boss" ? "the " + (objective == "Mid boss" ? "mid boss" : objective) : objective == "Base Guardians" ? objective : objective == "Objective" ? "an objective" : "a " + objective; }
 
         /// <summary>A death in a few sentences: the numbers, what made it a macro mistake, and what it cost.</summary>
         static string Why(Match m, Fall f)

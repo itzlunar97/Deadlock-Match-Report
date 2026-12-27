@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DeadlockReport
 {
@@ -29,6 +30,10 @@ namespace DeadlockReport
         const string copies = "ability_magician_copyult";          // Sinclair's fourth is somebody else's ultimate
 
         static readonly Dictionary<string, AbilityInfo> known = new Dictionary<string, AbilityInfo>();
+        /// <summary>Whether a name in the file is an ability's own, or that of a part of it, such as _dot for the damage over time.</summary>
+        public static bool Is(string source, string cls) { return cls != "" && source.StartsWith(cls, StringComparison.Ordinal) && (source.Length == cls.Length || source[cls.Length] == '_'); }
+        /// <summary>Forgets what names belong to, because there is a new ability to look for.</summary>
+        public static void Forget() { lock (known) known.Clear(); }
         /// <summary>The ability a name in the file belongs to, whoever's it is, or null.</summary>
         public static AbilityInfo Owner(string source)
         {
@@ -36,8 +41,7 @@ namespace DeadlockReport
             if (source.StartsWith("upgrade_", StringComparison.Ordinal)) return null;
             lock (known) if (known.TryGetValue(source, out a)) return a;
             foreach (var o in odd) if (source.StartsWith(o.Key, StringComparison.Ordinal)) a = Assets.AbilityByClass(o.Value);
-            // parts of an ability have its name with something behind it, such as _dot for the damage over time
-            if (a == null) foreach (var x in Assets.Abilities) if (source.Length > x.Class.Length && source[x.Class.Length] == '_' && source.StartsWith(x.Class, StringComparison.Ordinal) && (a == null || x.Class.Length > a.Class.Length)) a = x;
+            if (a == null) foreach (var x in Assets.Abilities.Concat(Fresh.Abilities)) if (Is(source, x.Class) && (a == null || x.Class.Length > a.Class.Length)) a = x;
             lock (known) if (known.Count < 5000) known[source] = a; return a;         // a damaged file can make up any number of names
         }
         /// <summary>Which part of this hero's kit a name belongs to, or -1 for the file's own sums ("Bullet", "Ability").</summary>
@@ -46,11 +50,16 @@ namespace DeadlockReport
             if (Array.IndexOf(Mx.Groups, source) >= 0) return -1;
             if (source.StartsWith("upgrade_", StringComparison.Ordinal)) return Items;
             var a = Owner(source);
-            if (a != null && a.Hero == hero) return a.Slot > 0 ? a.Slot - 1 : 3;                    // moves from the ultimate count as the ultimate
+            if (a != null && a.Hero == hero && !a.New) return a.Slot > 0 ? a.Slot - 1 : 3;          // moves from the ultimate count as the ultimate
             if (Array.IndexOf(late, source) >= 0) return Other;
             if (a != null) { var f = Assets.Four(hero); return f != null && f[3] != null && f[3].Class == copies ? 3 : Other; }
             if (source.StartsWith("ability_melee_", StringComparison.Ordinal) || source.StartsWith("citadel_ability_melee_", StringComparison.Ordinal)) return Melee;
             return source.StartsWith("citadel_weapon_", StringComparison.Ordinal) || source.IndexOf("_primary_weapon_", StringComparison.Ordinal) >= 0 ? Gun : Other;
+        }
+        /// <summary>The same for a player, whose hero can have abilities that aren't in the list.</summary>
+        public static int Part(Player p, string source)
+        {
+            var a = p.Own == null || Array.IndexOf(Mx.Groups, source) >= 0 ? null : Owner(source); int i = a == null ? -1 : Array.IndexOf(p.Own, a); return i >= 0 ? i : Part(p.Hero, source);
         }
 
         /// <summary>A name from the file in words, for what isn't an item. mine: the hero whose kit it is in.</summary>
