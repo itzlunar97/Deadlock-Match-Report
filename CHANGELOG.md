@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.7.3 (2026-12-26)
+
+Deadlock gets an update every few days, and the app has to keep up. This version is about the time in between: what you see when the game has something new and the app doesn't know it yet. We tried it on 83 real matches with 8 heroes, 40 items and 44 abilities taken out of the app's list, as if they had just come out. A real update can still surprise us. **If something new looks wrong in one of your matches, tell us** with **More > Send feedback**, with the hero or the item and the time in the match.
+
+New:
+
+- **New items, abilities and heroes show up right away.** An item that came with an update used to be missing from your build, with its damage put down to "an ability", and the app said that a new hero's abilities did nothing. Now they have their proper names, which the app finds in the match and in the Deadlock on your PC, and everything they did counts. Only pictures, prices and descriptions wait for the next version of the app, and the card says so.
+- **No guesses about a build with something new in it.** The app doesn't say you had no resist or no healing reduction when there's an item it doesn't know.
+- **A new match that can't be read is no longer just missing.** The app says so, and that it may need an update after one of Deadlock. That also goes for a match file that lost something central, such as all damage or all deaths. The app would have shown it with made-up praise like "You didn't die at all".
+- **The coach notices when the map has changed.** It knows by heart where Guardians, Walkers and Shrines stand. If an update moves them, the Macro tab now says so and gives no advice for those matches, instead of wrong advice. We tried this on 151 matches played since May 2025: with today's map there was no false alarm, and with everything 100 m off it noticed every time.
+
+Fixed:
+
+- **Items are judged by what they do once you have them.** What an item did per minute was counted from when you bought its first part, so a cheap part bought early made a good item look weak. In our test matches, four out of ten **Low output** marks on upgraded items were only there because of that.
+- **A match that was called off isn't a win or a loss.** Sometimes Deadlock ends a match after about two minutes, before anyone got to fight, for example because somebody never got in. The app still gave it a result and a grade, and could even say that you carried the damage. Now it says **Called off**, and the match stays out of your record, your averages and what goes to Discord by itself.
+- **Two upgrades at once aren't a sale.** With enough souls you can go from Extra Spirit straight to Boundless Spirit. The app said you had sold Extra Spirit and lost souls by it.
+- **Get missing matches** and **Get new matches online for this** only work if Deadlock keeps a log, which it does with `-condebug` in its launch options. The app never told you. The Discord window and the README do now.
+
+The Christmas event ended on 25 December. Your matches from it keep their holiday items, with names, pictures and what they do.
+
 ## 1.7.2 (2026-12-23)
 
 For Deadlock's Christmas update, which brought 67 free items and longer breaks in Street Brawl. We tried this version on 76 matches played since then, but an event changes a lot at once. **If an item or a round looks wrong in one of yours, tell us** with **More > Send feedback**, with the hero and the time in the match.

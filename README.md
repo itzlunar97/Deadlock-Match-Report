@@ -2,7 +2,7 @@
 
 A small Windows app that turns the Deadlock match files Steam already keeps on your PC into a clear report: a grade for every player, how you did against the lobby, what each of your abilities and items did, how well you aim and from how far away you fight, what went well and what to work on, and a macro coach that replays your deaths on the game's own map. Across all your matches it shows your heroes, habits, highlights and a weekly recap. Reports copy or post straight to Discord.
 
-It covers **Street Brawl and Standard** alike, and it's up to date with **Deadlock's Christmas update** of December 2026: the 67 holiday items and the longer breaks in Street Brawl. [See what's new](CHANGELOG.md).
+It covers **Street Brawl and Standard** alike, and it's ready for **Deadlock's updates**: new items, abilities and heroes show up by name, with everything they did, [on the day they come out](#when-deadlock-gets-an-update). [See what's new](CHANGELOG.md).
 
 **[Download the latest version](https://github.com/itzlunar97/Deadlock-Match-Report/releases/latest)**: one 8 MB `.exe`, nothing to install.
 
@@ -33,7 +33,9 @@ It covers **Street Brawl and Standard** alike, and it's up to date with **Deadlo
 2. In Deadlock, open your profile and click a match in your match history. Steam saves that match's stats on your PC.
 3. Switch back to the app. The match appears in the list on the left.
 
-The app keeps its own copy of every match, so they stay after Steam clears its cache. Matches you played but never opened show up as **Get missing matches**, which can fetch them from [deadlock-api.com](https://deadlock-api.com) if you allow it (see [Privacy](#privacy)).
+The app keeps its own copy of every match, so they stay after Steam clears its cache.
+
+It can also find matches you played but never opened, if Deadlock keeps a log. The game only does that when you ask it to: in Steam, right-click Deadlock, choose **Properties** and type `-condebug` in the launch options. Matches from then on show up as **Get missing matches**, which can fetch them from [deadlock-api.com](https://deadlock-api.com) if you allow it (see [Privacy](#privacy)).
 
 **More > Create desktop shortcut** adds a desktop shortcut that uses your Steam profile picture as its icon. Right-click it and choose **Pin to taskbar** to keep it there.
 
@@ -113,6 +115,8 @@ A match that sets a new personal best says so on its overview, in the shared ima
 A match that was played a player short says little about how you play. The app marks it with a **!** in the list, and its report says who left and when. It's left out of your averages, personal bests and comparisons. If you'd rather have these matches in, click **Count it** in the report or at the top of a page; one more click takes them out again.
 
 If a teammate left, the coach doesn't blame you for fighting with fewer players from then on.
+
+A match that Deadlock ends before anyone got to fight says **Called off**. It never counts, for a win or a loss or anything else.
 
 ## Weekly recap
 
@@ -237,7 +241,7 @@ The match Overview tab shows the build in brief: best item, biggest power spike 
 
 Comparisons get better the more matches you keep. Items whose effect isn't recorded on its own (plain stat items) are judged by how the match went.
 
-**Free items from the Broker**, such as the holiday items of December 2026, say so on their card, with a line about what they do. They don't count as souls spent, and nobody is told they got one early or late, because the game decides when they come. Every one of them has a random downside, but match files don't say which.
+**Free items from the Broker**, who came with the Christmas event of December 2026, say so on their card, with a line about what they do. They don't count as souls spent, and nobody is told they got one early or late, because the game decided when they came. Every one of them has a random downside, but match files don't say which. The event is over, and your matches from it keep their items, names and pictures.
 
 ![Cards for four free holiday items: how each one came, what it does, and how it did next to other builds with it](docs/images/holiday-items.png)
 
@@ -309,7 +313,7 @@ The same window has two switches. Both are off until you turn them on:
 
 The app has to be open for this, but it can be minimized. After a break it posts at most the three newest matches of the last 24 hours, so your channel is never flooded.
 
-Steam has no file of a match until you open it in Deadlock's match history. **Get new matches online for this** saves you that step: the app then gets each new match from deadlock-api.com.
+Steam has no file of a match until you open it in Deadlock's match history. **Get new matches online for this** saves you that step: the app then gets each new match from deadlock-api.com. It needs Deadlock's log to know which matches you played, so put `-condebug` in the game's launch options (see [Getting started](#getting-started)).
 
 ## Make it yours
 
@@ -351,6 +355,16 @@ From version 1.2.0 the app keeps itself up to date:
 
 Version 1.1.0 and older don't have the updater, so download 1.2.0 once by hand.
 
+### When Deadlock gets an update
+
+A match file only has numbers for its items, abilities and heroes, so the app has a list of what each one is. When an update brings something that isn't in that list yet, the app works out what it can on its own:
+
+- **Names** come from the match file and from the text files of the Deadlock on your PC.
+- **What they did** counts in full: damage, healing, kills, and how you did in games with them. A new hero has all four abilities on the Abilities tab.
+- **Pictures, prices and descriptions** are missing until the next version of the app, and the card says so. The app also doesn't tell you what your build lacked while there's something in it that it doesn't know.
+
+If an update moves Guardians, Walkers or Shrines, the Macro tab says that the map has changed and gives no advice for those matches, rather than wrong advice. If Valve changes the match files themselves, the app tells you when a new match can't be read. Everything else goes on as usual, and your older matches stay as they are.
+
 ## Feedback
 
 **Your feedback decides what this app becomes.** Its judgements come from rules tuned on 25 matches, most of them Street Brawl: which deaths were bad, which items did well, what counts as a highlight, which distance suits you. They will be wrong sometimes, and the only way to find out where is for players to say so.
@@ -362,6 +376,7 @@ Please [open an issue](https://github.com/itzlunar97/Deadlock-Match-Report/issue
 - an item or ability is rated Strong or Low output and that seems off,
 - an ability gets more or less credit for kills than it deserves,
 - a counter-item suggestion makes no sense for your hero,
+- something new from a Deadlock update has the wrong name or strange numbers,
 - an item from an event has the wrong name or description, or looks bought when it was free,
 - a highlight isn't one, or a great play is missing,
 - the aim numbers look wrong for your hero's gun,
@@ -374,7 +389,7 @@ A screenshot (the app's **Copy image** works), the hero you played and the time 
 
 ## Privacy
 
-- The app reads Deadlock match files from Steam's cache, your Steam friends' names from Steam's own files and the minimap from the Deadlock folder, all on your PC. It never writes to the Steam or Deadlock folder.
+- The app reads Deadlock match files from Steam's cache, your Steam friends' names from Steam's own files, and the minimap and the names of new items, abilities and heroes from the Deadlock folder, all on your PC. It never writes to the Steam or Deadlock folder.
 - **Get missing matches** and **Add match by ID** ask first, then send only the match number to deadlock-api.com, a community site not run by Valve. **Get new matches online for this**, in the Discord window, does the same for each new match without asking again.
 - **Compare with everyone** (only if you say yes) asks the same site how everyone did on a hero. It sends the hero and the mode, and nothing about you.
 - **Update checks** (only if you allow them, or when you choose **Check for updates**) ask GitHub for the latest release and send nothing about you. Like any website, deadlock-api.com and GitHub see your IP address.
@@ -387,7 +402,7 @@ A screenshot (the app's **Copy image** works), the hero you played and the time 
 
 `build.ps1` compiles the app with the C# compiler that ships with Windows; there is nothing to install. `build.ps1 -Test` also builds and runs the tests.
 
-The first build downloads the names, descriptions and pictures of heroes, abilities and items from deadlock-api.com into `assets\pack.zip`. After a patch changes them, run `tools\update-assets.ps1` and build again. The list has no texts for the items of an event, so those are in `tools\event-items.tsv`. It also names the version of the game whose list has them, because they leave the current one when the event is over and saved matches still need them.
+The first build downloads the names, descriptions and pictures of heroes, abilities and items from deadlock-api.com into `assets\pack.zip`. After a patch changes them, run `tools\update-assets.ps1` and build again. Until then `src/Fresh.cs` looks after whatever isn't in the list. The list has no texts for the items of an event, so those are in `tools\event-items.tsv`. It also names the version of the game whose list has them, because they leave the current one when the event is over and saved matches still need them.
 
 The map on the Macro tab comes from each player's own Deadlock folder (`src/GameMap.cs`), so it always matches the version of the game they play. Without the game, or for a match that doesn't fit its map, the app shows `assets\map.png` instead. That one holds no game art: `tools\make-map.ps1` draws it from where players walked in the matches saved on your PC, all added together. When Valve moves lanes or objectives, correct them in `Ground` (`src/Macro.cs`) and run it again.
 
